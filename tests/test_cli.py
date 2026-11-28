@@ -32,7 +32,7 @@ class CliTests(unittest.TestCase):
 
     def test_discovery_units_devices_and_validation(self):
         output = self.ok("list")
-        for expected in ("alpha:", "beta:", "foil_spec_um", "µm", "spectrum:mca", "counter:counter"):
+        for expected in ("alpha:", "beta:", "counting:", "foil_spec_um", "µm", "spectrum:mca", "counter:counter"):
             self.assertIn(expected, output)
         self.assertIn("valid alpha", self.ok("validate", "alpha"))
 
