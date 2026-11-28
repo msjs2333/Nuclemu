@@ -8,9 +8,10 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 
 1. [α 模型与谱数据](alpha.md)：ASTAR、单位、固定响应、刻度与旧厚度兼容。
 2. [β 模型与计数窗](beta.md)：有效吸收曲线、输入与窗关系、逐窗字段和本底分析边界。
-3. [公共架构与课程接口](../design/architecture.md)。
-4. [采集与保存语义](measurement-workflow.md)。
-5. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
+3. [放射性计数统计](counting.md)：固定工况的泊松模型、双窗输入与数据复验。
+4. [公共架构与课程接口](../design/architecture.md)。
+5. [采集与保存语义](measurement-workflow.md)。
+6. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
 
 ## 阅读与验证顺序
 
@@ -22,4 +23,4 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 
 课程作者可用 `python -m nuclemu gui --path D:\MyLabs` 加载可信课程模块；Python入口为 `from nuclemu.gui import launch`、`launch(paths=("课程目录",))`。
 
-Vue 3/TypeScript源码位于 `frontend/src/`。修改后在 `frontend/` 使用支持的Node.js版本运行 `npm ci`、`npm run build`，构建会检查类型并写入可离线资源 `nuclemu/static/`；源码和构建产物一起交付。学生机运行时从本机读取资源。学生正文为 `docs/student/alpha.md`、`docs/student/beta.md`，由 `frontend/src/studentMaterials.ts` 导入，目录简介读取首节“实验简介与目的”。修改正文后也需重新构建。
+Vue 3/TypeScript源码位于 `frontend/src/`。修改后在 `frontend/` 使用支持的Node.js版本运行 `npm ci`、`npm run build`，构建会检查类型并写入可离线资源 `nuclemu/static/`；源码和构建产物一起交付。学生机运行时从本机读取资源。学生正文为 `docs/student/alpha.md`、`docs/student/beta.md`、`docs/student/counting.md`，由 `frontend/src/studentMaterials.ts` 导入，目录简介读取首节“实验简介与目的”。修改正文后也需重新构建。

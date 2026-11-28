@@ -12,14 +12,15 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 |---|---|---|
 | Alpha energy loss in aluminium | Acquire a 1,024-channel spectrum, select a peak ROI, establish a two-point energy calibration, and follow the peak shift as foil thickness changes. | [Alpha energy loss](docs/student/alpha.md) |
 | Beta absorption | Measure background and transmitted counts with separate A/B windows for virtual repeated observations. Export integer counts and actual exposures, then calculate net rates and uncertainties locally. | [Beta absorption](docs/student/beta.md) |
+| Radioactive counting statistics | Record repeated counts at fixed conditions, compare sample mean and variance, and study how exposure changes relative fluctuations. | [Counting statistics](docs/student/counting.md) |
 
-These are the two built-in courses. The [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md) describe ten further experiments.
+These are the three built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
 ## Download the 0.0.1 prerelease
 
-See the [v0.0.1-pre.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1) for the prerelease packages and release notes. Choose the package for your system below.
+See the [v0.0.1-pre.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1) for the prerelease packages and release notes. The v0.0.1-pre.1 packages include the alpha and beta experiments. Counting statistics is available when running from the current source tree and will be included in a later package. Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
@@ -36,7 +37,7 @@ The packages include Python and the workbench resources. Target machines need a 
 
 1. Install the package for your system. Open **Nuclemu** from the Start menu, Applications or the Linux application menu. For the Linux portable archive, run `./nuclemu-desktop` in the extracted application directory.
 2. When the launcher shows **已就绪** (ready), choose **在浏览器中打开** (open in the default browser). Automatic browser opening is off by default. Keep the launcher open while working.
-3. Choose alpha or beta from the catalogue. In the apparatus view, select the source and foil, switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
+3. Choose an experiment from the catalogue. In the apparatus view, set the source and, where available, the foil. Switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
 4. Use **保存** (save) on the instrument to keep readings in the current experiment. In **实验记录** (experiment records), download the selected readings or the whole `.nuclemu` file to take your work away.
 
 See the [workbench guide](docs/student/gui.md) for acquisition, calibration, closing safely and reopening saved data.
