@@ -1,6 +1,7 @@
 <script lang="ts">
 import {computed, defineComponent, h} from 'vue'
 import type {VNodeChild} from 'vue'
+import {studentDocument} from './studentMaterials'
 
 type Block = {kind: 'heading'; level: number; text: string; id: string}
   | {kind: 'image'; alt: string; src: string}
@@ -60,7 +61,7 @@ function inline(text: string, openDocument?: (path: string) => void): VNodeChild
     if (match[0].startsWith('`')) parts.push(h('code', match[0].slice(1, -1)))
     else if (match[0].startsWith('**')) parts.push(h('strong', match[0].slice(2, -2)))
     else if (/^https?:\/\//i.test(match[3])) parts.push(h('a', {href: match[3], target: '_blank', rel: 'noopener noreferrer'}, match[2]))
-    else if (['gui.md', 'alpha.md', 'beta.md'].includes(match[3]) && openDocument) parts.push(h('button', {type: 'button', class: 'reader-document-link', onClick: () => openDocument(match[3])}, match[2]))
+    else if (openDocument && studentDocument(match[3])) parts.push(h('button', {type: 'button', class: 'reader-document-link', onClick: () => openDocument(match[3])}, match[2]))
     else parts.push(match[2])
     from = match.index! + match[0].length
   }
