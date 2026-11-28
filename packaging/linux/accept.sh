@@ -52,7 +52,7 @@ import json,time,urllib.request
 for attempt in range(100):
     try:
         with urllib.request.urlopen('http://127.0.0.1:18861/api/catalog',timeout=.5) as response:
-            assert {r['id'] for r in json.load(response)['experiments']} == {'alpha','beta'}
+            assert {r['id'] for r in json.load(response)['experiments']} == {'alpha', 'beta', 'counting'}
         break
     except OSError:
         time.sleep(.1)

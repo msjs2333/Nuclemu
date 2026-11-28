@@ -49,7 +49,7 @@ def main():
 
         with urlopen(url + 'api/catalog', timeout=10) as response:
             catalog = json.load(response)
-        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta'}
+        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting'}
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = set(re.findall(r'(?:href|src)="(/[^"]+)"', html))

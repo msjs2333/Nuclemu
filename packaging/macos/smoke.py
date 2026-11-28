@@ -108,7 +108,7 @@ def exercise(app, output, home):
                 break
             assert monotonic() < deadline, logs
         with urlopen(url + 'api/catalog', timeout=10) as response:
-            assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta'}
+            assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting'}
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = {urljoin(url, path) for path in re.findall(r'(?:href|src)="([^"#]+)', html)

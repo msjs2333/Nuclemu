@@ -32,7 +32,7 @@ with (args.output / 'desktop.log').open('w') as log:
     for attempt in range(150):
         try:
             with urlopen(url + 'api/catalog', timeout=.5) as response:
-                assert len(json.load(response)['experiments']) == 2
+                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting'}
             break
         except OSError:
             time.sleep(.2)

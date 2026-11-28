@@ -36,7 +36,9 @@ try {
     } while ($true)
     $url = $line.Matches[0].Value
     $catalog = Invoke-RestMethod ($url + 'api/catalog')
-    if ('alpha' -notin $catalog.experiments.id -or 'beta' -notin $catalog.experiments.id) { throw 'Missing built-in course' }
+    foreach ($course in @('alpha', 'beta', 'counting')) {
+        if ($course -notin $catalog.experiments.id) { throw "Missing built-in course: $course" }
+    }
     $homePage = Invoke-WebRequest $url -UseBasicParsing
     $assets = [regex]::Matches($homePage.Content, '(?:href|src)="(/[^"]+)"')
     foreach ($path in (@($assets | ForEach-Object { $_.Groups[1].Value }) + @('/draw.js','/cover-beta-absorption.webp'))) {
