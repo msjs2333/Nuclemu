@@ -118,6 +118,35 @@ class CliTests(unittest.TestCase):
             self.assertEqual([s["end_s"] - s["start_s"] for s in short], [5, 5])
             self.assertEqual([s["acquisition"] for s in short], [1, 2])
 
+    def test_counting_package_preserves_grouped_complete_windows(self):
+        from nuclemu.exchange import list_records, load_package
+
+        with TemporaryDirectory() as temporary:
+            for source, counts_a, counts_b in ((1, [25, 14, 18, 16, 19], [110]),
+                                                (0, [0, 1, 3, 0, 3], [6])):
+                with self.subTest(source_present=source):
+                    package = Path(temporary) / f"counting-{source}.nuclemu"
+                    self.ok("run", "counting", "--seed", "187", "--set", f"source_present={source}",
+                            "--enable-output", "counting_detector", "--enable-output", "counting_detector_b",
+                            "--window", "counter=1", "--window", "counter_b=5", "--duration", "5",
+                            "--package", str(package))
+                    saved = load_package(package)
+                    self.assertEqual(saved["definition"]["id"], "counting")
+                    records = list_records(saved)
+                    self.assertEqual(len(records), 1)
+                    members = records[0]["measurements"]
+                    self.assertCountEqual([(m["device"], m["exposure_s"]) for m in members],
+                                          [("counter", 5), ("counter_b", 5)])
+                    by_id = {item["id"]: item["document"] for item in saved["items"]}
+                    for member in members:
+                        device = member["device"]
+                        width, counts = (1, counts_a) if device == "counter" else (5, counts_b)
+                        windows = by_id[member["id"]]["windows"]
+                        self.assertEqual([w["counts"] for w in windows], [[n] for n in counts], device)
+                        self.assertEqual([(w["start_exposure_s"], w["end_exposure_s"], w["complete"])
+                                          for w in windows],
+                                         [(i * width, (i + 1) * width, True) for i in range(len(counts))], device)
+
     def test_portable_package_inspection_item_export_and_same_name_import(self):
         from nuclemu.exchange import load_item, load_package
         from zipfile import ZipFile
