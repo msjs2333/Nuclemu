@@ -192,7 +192,7 @@ EXPERIMENT = Experiment(
                   ("source_present",), illustration="source"),
         Component("foil", "foil", "箔架", "将纯铝箔固定在源与探测器之间。β 粒子穿过铝箔时发生能量损失与大角度多次散射；改变规格与片数可按总面密度比较吸收规律。",
                   ("foil_spec_um", "foil_count"), illustration="foil"),
-        Component("detector", "detector", "β 探测器", "将接收到的有效辐射转换为计数脉冲（本课高计数率下采用忽略死时间的理想快响应近似）。"
+        Component("detector", "detector", "β 探测器", "将接收到的有效辐射转换为计数脉冲。"
                   "输出开关仅控制送入计数器的电信号，不改变放射源状态。",
                   output=DETECTOR_OUTPUT, outputs=(DETECTOR_OUTPUT, DETECTOR_OUTPUT_B), illustration="beta-probe"),
         Component("counter", "instrument", "计数器", "在采集门开启的实际曝光内累计离散计数。本课 A、B 两通道提供同工况并行独立重复采样，"
