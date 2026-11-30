@@ -23,10 +23,26 @@ python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output
 
 - **固定种子 `seed=187` 复验命令**：
   - 5 s 逐窗基线（与 `tests/test_counting.py` 对齐）：上面给出的 `--seed 187 --duration 5` 命令在 `source_present=1` 时，A 窗 5 个 `1 s` 完整窗计数为 `[25, 14, 18, 16, 19]`，B 窗 1 个 `5 s` 完整窗计数为 `[110]`；改为 `--set source_present=0` 时，A 窗为 `[0, 1, 3, 0, 3]`，B 窗为 `[6]`。
-  - 长曝光统计复验（空源 60 s 与有源 300 s）：
+  - 长曝光统计复验（空源 60 s 与有源 300 s，各保存整场包以保留逐窗明细）：
     ```sh
-    python -m nuclemu run counting --seed 187 --set source_present=0 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 60
-    python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 300
+    python -m nuclemu run counting --seed 187 --set source_present=0 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 60 --package RCS-bg-60s.nuclemu
+    python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 300 --package RCS-src-300s.nuclemu
+    ```
+    从保存的整场包中读回 A/B 完整窗并复算下表统计量：
+    ```python
+    import math, statistics
+    from nuclemu.exchange import load_package
+
+    for path in ("RCS-bg-60s.nuclemu", "RCS-src-300s.nuclemu"):
+        for item in load_package(path)["items"]:
+            if item["kind"] != "measurement":
+                continue
+            doc = item["document"]
+            ws = [w["counts"][0] for w in doc["windows"] if w["complete"]]
+            T = doc["windows"][0]["end_exposure_s"] - doc["windows"][0]["start_exposure_s"]
+            mu, var = statistics.mean(ws), statistics.variance(ws)
+            print(path, doc["snapshot"]["device"], len(ws), f"{mu:.3f}", f"{var:.3f}",
+                  f"{var/mu:.3f}", f"{mu/T:.3f}", f"{math.sqrt(var)/mu*100:.1f}%", ws.count(0))
     ```
     对应固定种子 `seed = 187` 的完整窗统计结果如下：
 
