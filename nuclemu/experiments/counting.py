@@ -59,7 +59,7 @@ EXPERIMENT = Experiment(
         Component("source", "source", "源座", "源座固定参考源与探测器的相对位置。"
                   "空源座用于测量环境本底与低计数分布，装入参考源后读数同时包含源信号与环境本底。",
                   ("source_present",), illustration="source"),
-        Component("detector", "detector", "探测器", "固定几何与探测效率的脉冲辐射探测器（理想化无死时间模型），"
+        Component("detector", "detector", "探测器", "固定几何与探测效率的脉冲辐射探测器，"
                   "将探测到的辐射转换为计数信号。输出开关控制送往计数器的信号，采集门和曝光由计数器控制。",
                   output=DETECTOR_OUTPUT, outputs=(DETECTOR_OUTPUT, DETECTOR_OUTPUT_B),
                   illustration="beta-probe"),
@@ -73,7 +73,7 @@ EXPERIMENT = Experiment(
     ),
     guide=(
         "保持空源座，开启探测器输出，设 A 为 1 s、B 为 5 s 连续采集约 60–100 s 并保存，既测本底也获得低计数区样本。",
-        "清空后放入参考源，保持 A=1 s、B=5 s 连续采集（建议至少 30–60 个 B 窗完整窗），导出数据检验样本均值、方差与离散指数。",
+        "清空后放入参考源，保持 A=1 s、B=5 s 连续采集（建议至少 30–60 个 B 窗完整窗），导出数据检验样本均值、方差及其比值。",
         "低计数窗按单个整数绘制频数柱状图，高计数 B 窗按等宽区间分箱绘直方图，并比较 1 s 与 5 s 单窗相对涨落。",
         "暂停或保存时可保留部分窗，按实际曝光辨认；统计等长样本时仅选取工况一致的完整窗。",
     ),

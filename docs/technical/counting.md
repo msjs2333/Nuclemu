@@ -28,6 +28,14 @@ python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output
     python -m nuclemu run counting --seed 187 --set source_present=0 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 60
     python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 300
     ```
+    对应固定种子 `seed = 187` 的完整窗统计结果如下：
+
+    | 工况与窗长 | 完整窗数 `m` | 样本均值 `N̄` | 样本方差 `s²` | 离散指数 `s²/N̄` | 平均计数率 / s⁻¹ | 单窗相对涨落 `s/N̄` | 零计数窗数 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 空源 60 s · A 窗 `1 s` | 60 | 0.950 | 0.997 | 1.050 | 0.950 | 105.1% | 25 |
+    | 空源 60 s · B 窗 `5 s` | 12 | 4.833 | 3.970 | 0.821 | 0.967 | 41.2% | 0 |
+    | 有源 300 s · A 窗 `1 s` | 300 | 21.460 | 23.386 | 1.090 | 21.460 | 22.5% | 0 |
+    | 有源 300 s · B 窗 `5 s` | 60 | 106.817 | 92.593 | 0.867 | 21.363 | 9.0% | 0 |
 - 核对空源与有源两种条件，较长总曝光的平均率分别趋近 `1 s⁻¹` 和 `21 s⁻¹`。固定等长窗下比较样本均值与方差时，报告窗数、种子及预先选定的统计容差（如 `D = s²/N̄` 的 `±k√(2/(m − 1))` 范围）。观察到零计数或两观察值相等均属合法结果。
 - A 为 `1 s`、B 为 `5 s`，同开门并连续推进 `5 s`，将产生 A 五个完整窗和 B 一个完整窗。若 `3 s` 存盘，则 A 有三个完整窗，B 以 `3 s` 的实际曝光留存部分窗。由该记录续采时，检查 B 的原部分窗正常完成，旧快照保持原值。
 - 运行中改窗长在当前窗完成后生效。可在 B 的 `5 s` 窗已采 `3 s` 时暂停与保存，将后续窗长设为 `2 s`，再继续至累计 `7 s`。B 应依次形成 `0–5 s`、`5–7 s` 两窗。另测从已存部分窗载入的路径，接收仪器也应先补完原 `5 s` 窗，然后使用其已应用的后续窗长。
