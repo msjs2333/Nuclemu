@@ -155,8 +155,8 @@ def restore_definition(saved):
 EXPERIMENT = Experiment(
     id="beta",
     title="β 射线吸收",
-    description="测量本底，在相同几何下加入铝箔，比较单位时间内记录的净计数。"
-                "A、B 为同工况的独立虚拟重复观测。",
+    description="测量环境本底与不同厚度铝箔后的 β 透射计数，通过半对数图分析吸收曲线；"
+                "计数器 A、B 通道提供同工况并行独立重复采样。",
     parameters=(
         Parameter("source_present", "源座", "", 0, 0, 1, integer=True,
                   options=((0, "空源座"), (1, "β 源"))),
@@ -179,25 +179,24 @@ EXPERIMENT = Experiment(
     short_code="BABS",
     question="增加铝箔片数后，扣除本底的 β 计数率怎样变化？",
     guide=(
-        "在装置源座选择空源座，开启探测器输出，用计数器记录本底计数和实际曝光，例如 30 s。",
-        "放入 β 源。默认每片厚 100 µm，可测 0、1、2、4、8、12、14 片，每点例如 5 s。"
-        "50 µm 两片与 100 µm 一片面密度相同。总面密度超过 0.4 g/cm² 时属于教学外推。",
-        "同一计数器的 A、B 两窗可分别设置窗长，共用开始、暂停与继续。将 A 设为 1 s、B 设为 5 s，"
-        "比较各窗的实际曝光与整数计数；暂停后继续，核对读数沿本轮累计。",
-        "A、B 表示同一工况下两组独立的虚拟重复观测，不是同一批电脉冲的分接；允许偶然取得相同计数。",
-        "保存并导出本底和样品的逐窗记录，在本地按各自实际曝光求计数率、扣除本底并估计不确定度，"
-        "比较不同面密度下的透射变化。",
+        "保持空源座并开启探测器输出，在计数器记录环境本底与实际曝光（例如 30 s）并保存。",
+        "装入 β 源，使用默认 100 µm/片铝箔依次测量 0、1、2、4、8、12、14 片，每点定时 5 s；"
+        "50 µm 两片与 100 µm 一片面密度相同，总面密度超过 0.4 g/cm² 属教学外推。",
+        "计数器 A、B 两通道为仿真提供的同工况并行独立重复采样机制，可分别设窗长（如 A=1 s、B=5 s）并共用整机启停，"
+        "用于直观对比不同窗长下的泊松统计涨落。",
+        "保存并导出本底与各测点记录，在本地按实际曝光求净计数率与不确定度，"
+        "绘制半对数吸收曲线检验薄箔快衰段与厚箔缓变尾。",
     ),
     components=(
-        Component("source", "source", "β 源座", "放射性核素衰变可发射 β 粒子。本课源座与探测器的几何位置固定；"
-                  "空源座用于测环境本底，放入 β 源后比较穿过铝箔的有效计数。", ("source_present",), illustration="source"),
-        Component("foil", "foil", "箔架", "带电粒子穿过铝时会损失能量并发生散射。箔架把薄片固定在源与探测器之间；"
-                  "本课改变规格和片数，以总面密度比较透射计数率。", ("foil_spec_um", "foil_count"), illustration="foil"),
-        Component("detector", "detector", "β 探测器", "探测器把接收的有效辐射转换成可计数的电信号。"
-                  "本课固定几何和甄别条件，输出开关控制送入计数器的信号，不改变源的状态。",
+        Component("source", "source", "β 源座", "固定放射源位置。空源座用于测环境本底，装入 β 源后可测量连续能谱 β 粒子穿过铝箔的透射计数。",
+                  ("source_present",), illustration="source"),
+        Component("foil", "foil", "箔架", "将纯铝箔固定在源与探测器之间。β 粒子穿过铝箔时发生能量损失与大角度多次散射；改变规格与片数可按总面密度比较吸收规律。",
+                  ("foil_spec_um", "foil_count"), illustration="foil"),
+        Component("detector", "detector", "β 探测器", "将接收到的有效辐射转换为计数脉冲（本课高计数率下采用忽略死时间的理想快响应近似）。"
+                  "输出开关仅控制送入计数器的电信号，不改变放射源状态。",
                   output=DETECTOR_OUTPUT, outputs=(DETECTOR_OUTPUT, DETECTOR_OUTPUT_B), illustration="beta-probe"),
-        Component("counter", "instrument", "计数器", "计数器在采集门开启的实际曝光内累计离散计数。"
-                  "本课同台 A、B 两窗表示同工况的独立虚拟重复观测，分别设窗长，整机共同启停与保存读数。",
+        Component("counter", "instrument", "计数器", "在采集门开启的实际曝光内累计离散计数。本课 A、B 两通道提供同工况并行独立重复采样，"
+                  "可分别设置单次曝光窗长，整机同步启停、保存与清空。",
                   device="counter", devices=("counter", "counter_b"), illustration="counter"),
     ),
     connections=(
