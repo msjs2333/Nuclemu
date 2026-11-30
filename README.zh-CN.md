@@ -78,8 +78,8 @@ python -m nuclemu serve --gui --path examples/courses
 
 | 读者或任务 | 入口 |
 |---|---|
-| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [工作台操作](docs/student/gui.md) |
-| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) |
+| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [工作台操作](docs/student/gui.md) |
+| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) |
 | 课程开发与维护 | [技术参考](docs/technical/README.md) · [框架与接口](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | 范围与后续实验 | [交付规划](docs/design/plan.md) · [实验目录规划](docs/design/experiments.md) |
 | 美术贡献 | [贡献指南](docs/art/art-contributing.md) · [资产说明](docs/art/art-assets.md)（英文） |
