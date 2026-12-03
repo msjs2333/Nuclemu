@@ -38,6 +38,8 @@ class CountingBrowserTests(unittest.TestCase):
         reader = page.locator('#student-page-body')
         expect(reader).to_contain_text('简介与目的')
         expect(reader).to_contain_text('曝光')
+        expect(reader).to_contain_text('连续性修正')
+        expect(reader).to_contain_text('不能直接叠加原始概率密度')
         self.screenshot('counting-reader')
         reader.get_by_role('button', name='图形实验台', exact=True).click()
         expect(page.locator('#student-page-title')).to_have_text('图形操作说明')
