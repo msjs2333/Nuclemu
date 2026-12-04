@@ -72,6 +72,17 @@ class StudentReaderBrowserTests(unittest.TestCase):
         expect(field).to_have_value('2')
         self.assertEqual(self.state()['settings']['foil_count'], 0)
 
+    def test_alpha_reader_distinguishes_geometric_and_mass_range(self):
+        self.enter('alpha')
+        self.page.locator('[data-page=materials]').click()
+        body = self.page.locator('#student-page-body')
+        expect(body).to_be_visible()
+        expect(body).to_contain_text('S_ℓ(E) = −dE/dℓ')
+        expect(body).to_contain_text('S_m(E) = −dE/dx = S_ℓ(E)/ρ')
+        expect(body).to_contain_text('R_m(E) = ∫₀ᴱ dE\'/S_m(E\')')
+        expect(body).to_contain_text('x = R_m(E_without_foil) − R_m(E_with_foil)')
+        expect(body).to_contain_text('须乘密度才能与 ASTAR 的质量射程比较')
+
     def test_reader_return_keeps_running_counter_and_reports_actual_exposure(self):
         self.enter('beta')
         self.page.locator('[data-page=instrument]').click()

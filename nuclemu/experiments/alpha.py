@@ -133,7 +133,7 @@ def measure(settings: Mapping[str, float], start_s: float, end_s: float, rng: Ra
 EXPERIMENT = Experiment(
     id="alpha",
     title="α 粒子在铝箔中的能量损失",
-    description="采集无箔三峰参考谱，建立能量刻度；增加铝箔厚度后比较峰位。",
+    description="采集三峰 α 参考谱并建立能量刻度，逐次增加铝箔厚度以观察峰位移动、阻止非线性与射程阻停。",
     parameters=(
         Parameter("source_present", "源座", "", 0, 0, 1, integer=True,
                   options=((0, "空源座"), (1, "α 三峰参考源"))),
@@ -145,21 +145,21 @@ EXPERIMENT = Experiment(
     model=measure,
     question="α 粒子穿过铝箔后，谱峰能量怎样随箔厚变化？",
     guide=(
-        "放入 α 三峰参考源，片数设为 0。分别打开硅探测器输出与多道谱仪采集门，采集无箔参考谱。"
-        "教学源三条参考线的能量依次为 5.155、5.486 和 5.805 MeV。",
-        "用 ROI 分别圈住低能和高能两个孤立峰，以实测峰心和对应参考能量建立两点刻度。"
-        "用中间峰检验刻度，再保留这份参考谱。",
-        "选择 Al 单片规格并增加片数，用总厚度等于单片厚度乘片数核对工况；与无箔谱比较同一条线的峰心。"
-        "接近射程时谱线可能消失，此时记录峰区计数及实际曝光。",
+        "装入 α 三峰参考源，铝箔片数设为 0。分别开启硅探测器输出与多道谱仪采集门，采集无箔参考谱。"
+        "教学源三条单色主线分别对应 Pu-239（5.155 MeV）、Am-241（5.486 MeV）和 Cm-244（5.805 MeV）。",
+        "用 ROI 分别圈选低能与高能两个孤立峰，以实测峰心和参考能量建立两点线性刻度，"
+        "再用中间峰检验刻度并保存参考谱。",
+        "选择铝箔规格并按 5、10、15、20、25 µm（可选 30 µm）逐次增厚，跟踪同一谱线的峰位左移与峰距变化；"
+        "谱线在铝箔内阻停时峰区计数为零，应记录实际曝光并将峰位留空。",
     ),
     components=(
-        Component("source", "source", "源座", "源座固定放射源的位置。参考源中的核素衰变时放出 α 粒子；装入三峰参考源后，可以观察三条 α 谱线，取下源可以观察没有源信号时的读数。",
+        Component("source", "source", "源座", "源座固定放射源位置。装入三峰参考源可观测三条单色 α 主线；取下源用于确认无源信号工况。",
                   ("source_present",), illustration="source"),
-        Component("foil", "foil", "箔架", "箔架把薄箔固定在放射源和探测器之间。α 粒子穿过铝箔时通过电离和激发损失能量；先用空箔架采谱，再放入铝箔，观察同一条谱线的峰位怎样移动。",
+        Component("foil", "foil", "箔架", "箔架将纯铝箔固定在源与探测器之间。α 粒子穿过铝箔时通过电离与激发损失能量，且能量越低阻止本领越大；逐次加箔可观察峰移与射程阻停。",
                   ("foil_spec_um", "foil_count"), illustration="foil"),
-        Component("detector", "detector", "硅探测器", "α 粒子在硅中沉积能量并产生电荷，收集这些电荷形成电脉冲，脉冲幅度用于区分沉积能量。开启输出后，信号送到多道谱仪；采集还需在谱仪上开始。",
+        Component("detector", "detector", "硅探测器", "α 粒子在硅灵敏区沉积能量并产生与能量成正比的电脉冲。开启输出后信号送往多道谱仪，采集仍需在谱仪上启动。",
                   illustration="silicon", output=DETECTOR_OUTPUT),
-        Component("mca", "instrument", "多道谱仪", "多道谱仪按脉冲幅度把计数分入各道，形成能谱。选择一条孤立峰，可以读峰心并建立能量刻度。", device="mca", illustration="mca"),
+        Component("mca", "instrument", "多道谱仪", "多道谱仪按脉冲幅度将计数分入 0–1023 道形成能谱，支持 ROI 选峰计算重心与两点能量刻度。", device="mca", illustration="mca"),
     ),
     connections=(
         Connection("source", "foil", "particle", "入射 α 粒子"),

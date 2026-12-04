@@ -11,6 +11,7 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 3. [公共架构与课程接口](../design/architecture.md)。
 4. [采集与保存语义](measurement-workflow.md)。
 5. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
+6. [课程文档编写原则与要求](documentation-guide.md)：三层读者边界、核物理自洽核验、内置阅读器约束与联动检查清单。
 
 ## 阅读与验证顺序
 

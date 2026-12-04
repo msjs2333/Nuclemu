@@ -16,7 +16,7 @@
 
 ## 编写课程与维护软件
 
-- [实验技术参考](technical/README.md)收录两门课程的模型、单位和适用范围。核对采集轮次及导出字段时可查[测量流程](technical/measurement-workflow.md)和[文件交换](technical/exchange.md)。
+- [实验技术参考](technical/README.md)收录两门课程的模型、单位和适用范围。核对采集轮次及导出字段时可查[测量流程](technical/measurement-workflow.md)和[文件交换](technical/exchange.md)；编写或修订课程教材与文案时遵循[课程文档编写原则与要求](technical/documentation-guide.md)。
 - 从[课程架构与接口](design/architecture.md)和[可运行的课程模块](../examples/courses/)了解如何接入新实验。
 - 图像贡献者可查阅[绘图规范](art/art-contributing.md)、[素材索引](art/art-assets.md)和[工作台图像来源](art/runtime-artwork.md)。
 - [桌面包验收记录](release/desktop-release-delivery.md)列有各平台已测范围。[工作台验收](release/workbench-acceptance.md)记录装置、仪器和文件操作的检查场景。
