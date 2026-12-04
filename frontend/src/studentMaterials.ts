@@ -1,11 +1,19 @@
 import alpha from '../../docs/student/alpha.md?raw'
 import beta from '../../docs/student/beta.md?raw'
+import counting from '../../docs/student/counting.md?raw'
+import gui from '../../docs/student/gui.md?raw'
 import type {Course} from './types'
 
 type StudentCourse = Pick<Course, 'id'> | string
-const materials: Readonly<Record<string, string>> = {alpha, beta}
+const materials: ReadonlyMap<string, string> = new Map([
+  ['alpha.md', alpha], ['beta.md', beta], ['counting.md', counting], ['gui.md', gui],
+])
+export function studentDocument(path: string): string {
+  return materials.get(path) ?? ''
+}
 export function studentMarkdown(course: StudentCourse): string {
-  return materials[typeof course === 'string' ? course : course.id] ?? ''
+  const id = typeof course === 'string' ? course : course.id
+  return id === 'gui' ? '' : studentDocument(`${id}.md`)
 }
 export function studentIntro(course: StudentCourse): string {
   const lines = studentMarkdown(course).split(/\r?\n/)

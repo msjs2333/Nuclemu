@@ -12,12 +12,13 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 |---|---|---|
 | α 粒子在铝箔中的能量损失 | 采集 1,024 道谱，选择峰区 ROI，建立两点能量刻度，改变箔厚并跟踪谱峰移动。 | [α 能损实验](docs/student/alpha.md) |
 | β 射线吸收 | 用 A、B 两窗记录虚拟重复观测，分别测本底和透射计数。导出整数计数与实际曝光，在本地计算净率及不确定度。 | [β 吸收实验](docs/student/beta.md) |
+| 放射性计数统计 | 在固定工况重复取数，比较样本均值与方差，研究曝光窗长对相对涨落的影响。 | [计数统计实验](docs/student/counting.md) |
 
-目前内置这两门课。[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)另列后续十门实验。
+当前源码内置这三门课。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
 ## 下载 0.0.1 预发布
 
-预发布安装包和发布说明见 [v0.0.1-pre.1 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1)。请按系统与架构选择下列文件。
+预发布安装包和发布说明见 [v0.0.1-pre.1 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1)。v0.0.1-pre.1 安装包提供 α 能损和 β 吸收实验。放射性计数统计可从当前源码运行，将随之后的安装包提供。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
@@ -34,7 +35,7 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 
 1. 安装对应平台的包，从开始菜单、Applications 或 Linux 应用菜单打开 **Nuclemu**。Linux 便携包在解压后的程序目录运行 `./nuclemu-desktop`。
 2. 启动器显示“**已就绪**”后，点“**在浏览器中打开**”。默认不自动打开浏览器，实验期间保持启动器打开。
-3. 从目录进入 α 或 β，在装置页选择源和箔片、开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
+3. 从目录进入实验，在装置页选择源。有箔架的实验还可设置箔片。开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
 4. 在仪器上点“**保存**”留存读数，再到“**实验记录**”下载所选数据或整场 `.nuclemu` 文件，带走本次实验。
 
 采集、刻度、安全关闭与重开数据的具体操作见[工作台说明](docs/student/gui.md)。
@@ -77,8 +78,8 @@ python -m nuclemu serve --gui --path examples/courses
 
 | 读者或任务 | 入口 |
 |---|---|
-| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [工作台操作](docs/student/gui.md) |
-| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) |
+| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [工作台操作](docs/student/gui.md) |
+| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) |
 | 课程开发与维护 | [技术参考](docs/technical/README.md) · [框架与接口](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | 范围与后续实验 | [交付规划](docs/design/plan.md) · [实验目录规划](docs/design/experiments.md) |
 | 美术贡献 | [贡献指南](docs/art/art-contributing.md) · [资产说明](docs/art/art-assets.md)（英文） |

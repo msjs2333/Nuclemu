@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import MarkdownBody from './MarkdownBody.vue'
-import {studentMarkdown} from './studentMaterials'
-import gui from '../../docs/student/gui.md?raw'
-import alpha from '../../docs/student/alpha.md?raw'
-import beta from '../../docs/student/beta.md?raw'
+import {studentDocument, studentMarkdown} from './studentMaterials'
 import type {Course} from './types'
 
 const props = defineProps<{course: Course; status?: string; active: boolean}>()
@@ -12,10 +9,9 @@ const emit = defineEmits<{back: []}>()
 const body = ref<HTMLElement>()
 const current = ref('student-section-0')
 const documentPath = ref('')
-const documents: Record<string, string> = {'gui.md': gui, 'alpha.md': alpha, 'beta.md': beta}
 let lessonScroll = 0
 function openDocument(path: string) {
-  if (!documents[path]) return
+  if (!studentDocument(path)) return
   if (!documentPath.value) lessonScroll = window.scrollY
   documentPath.value = path
   window.scrollTo(0, 0)
@@ -38,7 +34,7 @@ async function observeSections() {
 }
 onMounted(() => { observeSections(); window.addEventListener('scroll', updateCurrent, {passive: true}); window.addEventListener('resize', updateCurrent) })
 onBeforeUnmount(() => { window.removeEventListener('scroll', updateCurrent); window.removeEventListener('resize', updateCurrent) })
-const source = computed(() => documents[documentPath.value] || studentMarkdown(props.course) ||
+const source = computed(() => studentDocument(documentPath.value) || studentMarkdown(props.course) ||
   [...new Set([props.course.description, ...props.course.guide].filter(Boolean))].join('\n\n'))
 const documentTitle = computed(() => documentPath.value === 'gui.md' ? '图形操作说明'
   : documentPath.value && documentPath.value !== props.course.id + '.md'
