@@ -13,14 +13,15 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Alpha energy loss in aluminium | Acquire a 1,024-channel spectrum, select a peak ROI, establish a two-point energy calibration, and follow the peak shift as foil thickness changes. | [Alpha energy loss](docs/student/alpha.md) |
 | Beta absorption | Measure background and transmitted counts with separate A/B windows for virtual repeated observations. Export integer counts and actual exposures, then calculate net rates and uncertainties locally. | [Beta absorption](docs/student/beta.md) |
 | Radioactive counting statistics | Record repeated counts at fixed conditions, compare sample mean and variance, and study how exposure changes relative fluctuations. | [Counting statistics](docs/student/counting.md) |
+| Compton scattering | Calibrate a 1,024-channel gamma spectrum with reference lines, acquire target-out background and multi-angle scattered spectra, estimate m_e c², and test the Klein-Nishina angular distribution after efficiency correction. | [Compton scattering](docs/student/compton.md) |
 
-These are the three built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+These are the four built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
 ## Download the 0.0.1 prerelease
 
-See the [v0.0.1-pre.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1) for the prerelease packages and release notes. The v0.0.1-pre.1 packages include the alpha and beta experiments. Counting statistics is available when running from the current source tree and will be included in a later package. Choose the package for your system below.
+See the [v0.0.1-pre.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1) for the prerelease packages and release notes. The v0.0.1-pre.1 packages include the alpha and beta experiments. Counting statistics and Compton scattering are available when running from the current source tree and will be included in a later package. Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
@@ -80,8 +81,8 @@ Course modules execute Python code. Load only directories you trust. The [techni
 
 | Reader or task | Entry points |
 |---|---|
-| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Workbench operations](docs/student/gui.md) |
-| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) |
+| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Workbench operations](docs/student/gui.md) |
+| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) |
 | Course authors and maintainers | [Technical reference](docs/technical/README.md) · [Architecture and interfaces](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | Scope and future experiments | [Delivery plan](docs/design/plan.md) · [Experiment catalogue](docs/design/experiments.md) |
 | Artwork contributors | [Contribution guide](docs/art/art-contributing.md) · [Asset notes](docs/art/art-assets.md) (English) |

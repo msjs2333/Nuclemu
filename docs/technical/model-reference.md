@@ -1,6 +1,6 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收和放射性计数统计三项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)与 [放射性计数统计](../student/counting.md)。
+本页列出 α 能损、β 吸收、放射性计数统计和康普顿散射四项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)与 [康普顿散射](../student/compton.md)。
 
 <a id="alpha"></a>
 
@@ -58,3 +58,20 @@ R = 1 + 20 × source_present
 其中 `source_present = 0` 表示空源座（有效本底率 1 s⁻¹），`source_present = 1` 表示放入参考源（净信号 20 s⁻¹，总率 21 s⁻¹）。在探测输出开启且工况稳定的实际曝光区间 `T` 内，单窗计数服从 `Poisson(R × T)`；工况变更时按分段曝光累加期望 `λ = Σ Rⱼ Δtⱼ`。探测器输出关闭时输入为零，但采集门开启仍累计实际曝光。
 
 A、B 两窗绑定独立输出通道，按同一有效率分别进行泊松抽样，代表同一工况下的双通道并行独立重复观测，可分别设定曝光窗长并允许偶然相等。常用课堂对照工况覆盖低计数区（空源 1 s、5 s，期望 `λ = 1、5`）与高计数区（有源 1 s、5 s，期望 `λ = 21、105`），可用离散指数 `D = s²/N̄` 检验泊松假设，并检验有源 5 s 与 1 s 单窗相对涨落比值趋近 `1/√5`。模型不模拟探测器死时间、高压漂移或坪区特性。详见 [计数统计模型与数据](counting.md)、[教师用书](../teacher/counting.md) 与 [计数统计测试](../../tests/test_counting.py)。
+
+<a id="compton"></a>
+
+## 康普顿散射的有效响应模型
+
+当前课程（ID `compton`，短码 `COMP`）采用 0.6617 MeV（Cs-137）单色非偏振 γ 光子与自由静止电子的单次康普顿散射模型，散射角范围 `20`–`135`°（整数，默认 `30`°），取电子静止能量 `m_e c² = 0.5110 MeV`、经典电子半径平方 `r_e² = 79.408 mb/sr`：
+
+```text
+E'(θ) = E₀ / [1 + (E₀ / m_e c²)(1 − cos θ)]
+dσ_KN/dΩ (θ) = (r_e² / 2) × (E'/E₀)² × (E'/E₀ + E₀/E' − sin² θ)   (mb/sr)
+ε_peak(E) = 0.15 + 0.85 × exp(−2.1 × E)                            (E 单位 MeV)
+R_peak(θ) = K × (dσ_KN/dΩ (θ)) × ε_peak(E'(θ)),   K = 2.0 s⁻¹/(mb/sr)
+```
+
+仅当 `source_mode = 1`（Cs-137 散射源）且 `target_present = 1`（铝散射柱）时产生散射全能峰；`source_mode = 2`（γ 刻度参考源）直接对准探测器（与散射体和角度无关），发射 Co-57（0.1221 MeV）、Na-22（0.5110 MeV）、Cs-137（0.6617 MeV）三条单色参考线，每线期望计数率均为 `30.0 s⁻¹`。高斯分辨标准差 `σ(E) = 0.018 × sqrt(E / 0.6617) MeV`，电子学映射 `0.001 MeV/道`（0–1023 道，舍弃非正与超量程事件）。所有源模式下存在 `6.0 s⁻¹` 环境本底，`source_mode = 1` 时额外叠加 `2.0 s⁻¹` 屏蔽漏射本底（无靶有源总本底 `8.0 s⁻¹`），道权重按 `w_k ∝ exp(−k / 350)` 归一化。
+
+模型不模拟探测器晶体内康普顿散射逃逸形成的康普顿连续台、周边屏蔽与结构材料大角度散射再入射晶体形成的反散射峰、电子束缚能多普勒展宽、散射体内二次散射与自吸收、探测臂有限张角非对称、电子学死时间与脉冲堆积。冻结 `SignalOutput.response` 字符串、理论预期核对表与复验入口见 [康普顿散射技术参考](compton.md)、[教师用书](../teacher/compton.md) 与 [康普顿散射设计稿](../design/compton-scattering.md)。公开物理依据见 [Geant4 Compton Scattering](https://geant4.web.cern.ch/documentation/dev/prm_html/PhysicsReferenceManual/electromagnetic/gamma_incident/compton/compton.html)、[NIST CODATA](https://physics.nist.gov/cuu/Constants/) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
