@@ -57,7 +57,7 @@ class WorkbenchServiceTests(unittest.TestCase):
         url = service.wait_ready(3)
         status, doc = self.request(url, '/api/catalog')
         self.assertEqual(status, 200)
-        self.assertEqual({e['id'] for e in doc['experiments']}, {'alpha', 'beta', 'counting'})
+        self.assertEqual({e['id'] for e in doc['experiments']}, {'alpha', 'beta', 'counting', 'rutherford'})
         self.assertEqual(service.status().phase, 'ready')
         self.assertIsNone(service.active_session())
         self.assertFalse(service.cancel_start())
