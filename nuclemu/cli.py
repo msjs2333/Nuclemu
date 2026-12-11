@@ -87,6 +87,16 @@ def parser():
             command.add_argument("--output", action="append", default=[], metavar="FILE",
                                  help="export the measured product to .csv or .json (repeatable)")
             command.add_argument("--package", metavar="FILE", help="save completed steps as a portable .nuclemu experiment")
+    calibrate = commands.add_parser("calibrate", help="save a two-point MeV calibration")
+    calibrate.add_argument("experiment")
+    calibrate.add_argument("--path", action="append", default=[], dest="paths", metavar="DIRECTORY",
+                           help="additional trusted experiment directory")
+    calibrate.add_argument("--device", metavar="KIND:ID", help="select one spectrum instrument")
+    calibrate.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                           help="instrument settings at which the reference spectrum was measured")
+    calibrate.add_argument("--points", nargs=4, type=float, required=True,
+                           metavar=("CHANNEL1", "MEV1", "CHANNEL2", "MEV2"))
+    calibrate.add_argument("--output", required=True, metavar="FILE", help="save the calibration to a JSON file")
     files = commands.add_parser("files", help="inspect, exchange and convert portable experiment files")
     operations = files.add_subparsers(dest="operation", required=True)
     inspect = operations.add_parser("inspect")
@@ -288,6 +298,17 @@ def _run(args, experiment):
         print(f"saved {args.package}")
 
 
+def _calibrate(args, experiment):
+    from .workbench import Workbench
+
+    device = _device(experiment, args.device or "spectrum")
+    workbench = Workbench(definitions={experiment.id: experiment})
+    workbench.bind_device(device.id)
+    workbench.configure(dict(_assignment(setting) for setting in args.set))
+    workbench.calibrate(*args.points).save(args.output)
+    print(f"saved {args.output}")
+
+
 def _same_path(left, right):
     left, right = Path(left).resolve(), Path(right).resolve()
     return left == right or (left.exists() and right.exists() and left.samefile(right))
@@ -382,6 +403,8 @@ def main(argv=None):
             raise ValueError(f"Unknown experiment {name!r}; use list to discover experiments")
         if args.command == "run":
             _run(args, definitions[name])
+        elif args.command == "calibrate":
+            _calibrate(args, definitions[name])
         else:
             for experiment in ([definitions[name]] if name else definitions.values()):
                 if args.command == "list":

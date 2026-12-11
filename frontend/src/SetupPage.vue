@@ -31,24 +31,47 @@ const controls = computed(() => {
 })
 const outputs = computed(() => props.course.components.filter(p => p.output))
 const foilThickness = computed(() => props.particleFlow?.thickness_um)
-function label(p: Part) { return p.illustration === 'foil' ? '箔架' : p.label }
+const comptonDiagram = computed(() => {
+  if (props.course.id !== 'compton') return undefined
+  const {source_mode, target_present, scattering_angle_deg} = props.settings
+  return {sourceMode: source_mode, targetPresent: target_present === 1, angleDeg: scattering_angle_deg}
+})
+function label(p: Part) {
+  return !comptonDiagram.value && p.illustration === 'foil' ? '箔架' : p.label
+}
 function dualCounter(p: Part) {
   return p.illustration === 'counter' && (p.devices ?? [p.device]).length === 2 &&
     (p.devices ?? []).every(id => props.course.devices.find(d => d.id === id)?.kind === 'counter')
 }
 const connections = computed(() => props.course.connections.filter(edge => edge.kind !== 'particle').map(edge => {
   const output = props.course.components.find(p => p.id === edge.source)?.output
-  return {...edge, active: edge.kind === 'particle' ? props.settings.source_present !== 0 : !output || props.outputEnabled[output]}
+  return {...edge, active: !output || props.outputEnabled[output]}
 }))
 const variants = computed(() => Object.fromEntries(props.course.components.flatMap(p => {
+  const compton = comptonDiagram.value
+  if (compton?.sourceMode === 0 && p.id === 'source') return [[p.id, 'source-empty']]
+  if (compton && !compton.targetPresent && p.id === 'target') return [[p.id, 'foil-empty']]
   if (p.illustration === 'source' && p.parameters.includes('source_present') && props.settings.source_present === 0) return [[p.id, 'source-empty']]
   if (p.illustration === 'foil' && p.parameters.includes('foil_count') && props.settings.foil_count === 0) return [[p.id, 'foil-empty']]
   if (dualCounter(p)) return [[p.id, 'counter-dual']]
   return []
 })))
 function status(p: Part) {
-  if (p.output) return props.outputEnabled[p.output] ? '探测开启' : '探测关闭'
+  const compton = comptonDiagram.value
+  if (p.output) {
+    const state = props.outputEnabled[p.output] ? '探测开启' : '探测关闭'
+    if (compton && p.id === 'detector') {
+      const direction = compton.sourceMode === 2 ? '刻度直达' : `${compton.angleDeg}°`
+      return `${direction} · ${state}`
+    }
+    return state
+  }
   if (p.kind === 'instrument' && p.device) return (p.devices ?? [p.device]).some(id => props.gates[id]) ? '采集中' : '待机'
+  if (compton && p.id === 'source') {
+    return props.course.parameters.find(parameter => parameter.key === 'source_mode')
+      ?.options?.find(option => option.value === compton.sourceMode)?.label ?? ''
+  }
+  if (compton && p.id === 'target') return compton.targetPresent ? '铝散射柱' : '无散射体'
   if (p.illustration === 'source' && p.parameters.includes('source_present')) return props.settings.source_present === 0 ? '空源座' : '已装源'
   if (p.illustration === 'foil' && p.parameters.includes('foil_count')) return props.settings.foil_count === 0 ? '空箔架' : `铝箔（Al）· ${props.settings.foil_count} 片`
   return ''
@@ -131,9 +154,11 @@ async function apply() {
     <div class="rig"><div class="apparatus-scene"><div class="section-title"><h2>装置示意</h2>
         <button v-if="overview || course.connections.length" id="show-connections" type="button" @click="help?.showModal()">装置与接线</button>
       </div>
-      <div id="apparatus" ref="diagram" class="apparatus" @load.capture="paint">
+      <div id="apparatus" ref="diagram" class="apparatus" :class="{'compton-apparatus': comptonDiagram}" @load.capture="paint">
         <canvas class="wiring" ref="wiring" aria-hidden="true"></canvas>
-        <ParticleFlow v-if="course.components.some(p => p.illustration === 'source')" :source-present="settings.source_present !== 0" :spectrum="course.devices.some(d => d.kind === 'spectrum')" :foil-present="(settings.foil_count ?? 0) > 0" :enabled="animate"/>
+        <ParticleFlow v-if="course.components.some(p => p.illustration === 'source')"
+          :source-present="settings.source_present !== 0" :spectrum="course.devices.some(d => d.kind === 'spectrum')"
+          :foil-present="(settings.foil_count ?? 0) > 0" :enabled="animate" :compton="comptonDiagram"/>
         <div v-for="p in course.components" :key="p.id" class="apparatus-part">
           <button type="button" class="part-select" :data-part="p.id" :data-kind="p.kind" :aria-pressed="p.id === selection" @click="choose(p)">
             <ApparatusFigure :parts="[p]" :variants="variants"/><span class="part-caption">{{ label(p) }}<small>{{ status(p) }}</small></span>
@@ -192,6 +217,7 @@ async function apply() {
 #setup .rig { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: stretch; min-height: calc(100dvh - 74px); }
 .apparatus-scene { display: flex; flex-direction: column; min-height: 0; }
 #setup .apparatus { flex: 1; height: auto; min-height: 320px; background-image: none; --rig-image-height: clamp(175px, 28vh, 270px); gap: 4px; padding: 12px 8px; }
+#setup .compton-apparatus { align-items: flex-start; padding-bottom: 180px; }
 .apparatus-part { flex: 1 1 0; min-width: 0; }
 #setup .apparatus .part-select { width: 100%; display: grid; grid-template-rows: var(--rig-image-height) 52px; align-items: start; padding: 0; border: 1px solid transparent; border-bottom-width: 4px; border-radius: 3px; }
 #setup .apparatus .part-select:hover { border-color: var(--line); background: var(--accent-soft); }

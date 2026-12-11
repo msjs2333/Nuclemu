@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import {onBeforeUnmount, onMounted, ref, watch} from 'vue'
-const props = defineProps<{sourcePresent: boolean; spectrum: boolean; foilPresent: boolean; enabled: boolean}>()
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
+type ComptonDiagram = {sourceMode: number; targetPresent: boolean; angleDeg: number}
+const props = defineProps<{
+  sourcePresent: boolean; spectrum: boolean; foilPresent: boolean; enabled: boolean; compton?: ComptonDiagram
+}>()
+const comptonLabel = computed(() => {
+  if (!props.compton) return undefined
+  const {sourceMode, targetPresent, angleDeg} = props.compton
+  if (sourceMode === 2) return 'γ 刻度参考源直达 NaI(Tl) 探测器'
+  if (sourceMode === 0) return `空源座，探测臂 ${angleDeg}°`
+  return targetPresent ? `入射 γ 光子经铝散射柱散射，探测角 ${angleDeg}°`
+    : `入射 γ 光子到达空靶位，探测臂 ${angleDeg}°`
+})
 const canvas = ref<HTMLCanvasElement>()
 let frame = 0
 // A qualitative apparatus illustration, independent of measurement data and random streams.
@@ -14,6 +25,7 @@ function geometry() {
   const bounds = surface.getBoundingClientRect()
   width = bounds.width; height = bounds.height; ratio = window.devicePixelRatio || 1
   surface.width = Math.round(width * ratio); surface.height = Math.round(height * ratio)
+  if (props.compton) { restart(); return }
   const root = surface.parentElement!
   const point = (illustration: string, output: boolean) => {
     const node = root.querySelector<HTMLElement>(`[data-illustration="${illustration}"]`)
@@ -26,15 +38,80 @@ function geometry() {
   detector = point('silicon', false) ?? point('beta-probe', false)
   restart()
 }
+function beam(g: CanvasRenderingContext2D, start: Point, end: Point, color: string, phase: number) {
+  const angle = Math.atan2(end.y - start.y, end.x - start.x)
+  g.strokeStyle = g.fillStyle = color
+  g.lineWidth = 1.5
+  g.beginPath(); g.moveTo(start.x, start.y); g.lineTo(end.x, end.y)
+  for (const offset of [-.5, .5]) {
+    g.moveTo(end.x, end.y)
+    g.lineTo(end.x - 8 * Math.cos(angle + offset), end.y - 8 * Math.sin(angle + offset))
+  }
+  g.stroke()
+  for (let i = 0; i < 3; i++) {
+    const fraction = (phase + i / 3) % 1
+    g.beginPath()
+    g.arc(start.x + fraction * (end.x - start.x), start.y + fraction * (end.y - start.y), 2.4, 0, Math.PI * 2)
+    g.fill()
+  }
+}
+function paintCompton(g: CanvasRenderingContext2D, {sourceMode, targetPresent, angleDeg}: ComptonDiagram, phase: number) {
+  const reference = sourceMode === 2
+  const angle = -angleDeg * Math.PI / 180
+  const radius = Math.min(width / 4, height * .64)
+  const target = {x: width / 2, y: height * .77}
+  const origin = {x: target.x - radius * 1.65, y: reference ? height * .4 : target.y}
+  const probe = reference ? {x: target.x + radius, y: origin.y}
+    : {x: target.x + radius * Math.cos(angle), y: target.y + radius * Math.sin(angle)}
+
+  if (!reference) {
+    // The angle is measured from the forward extension of the incident beam.
+    g.strokeStyle = '#8494a4'
+    g.lineWidth = 1
+    g.setLineDash([4, 4])
+    g.beginPath(); g.moveTo(target.x, target.y); g.lineTo(target.x + radius, target.y)
+    g.moveTo(target.x, target.y); g.lineTo(probe.x, probe.y); g.stroke()
+    g.setLineDash([])
+    const arc = radius * .33
+    g.beginPath(); g.arc(target.x, target.y, arc, angle, 0); g.stroke()
+    g.fillStyle = '#344758'
+    g.textAlign = 'center'
+    g.font = '13px system-ui, sans-serif'
+    g.fillText(`${angleDeg}°`, target.x + (arc + 20) * Math.cos(angle / 2),
+      target.y + (arc + 20) * Math.sin(angle / 2) - 4)
+  }
+  if (reference) beam(g, origin, probe, '#a95d28', phase)
+  if (sourceMode === 1) {
+    beam(g, origin, target, '#a95d28', phase)
+    if (targetPresent) beam(g, target, probe, '#246aab', phase)
+  }
+
+  g.fillStyle = g.strokeStyle = '#344758'
+  g.lineWidth = 1.5
+  g.textAlign = 'center'
+  g.font = '13px system-ui, sans-serif'
+  for (const [point, name, labelOffset, filled] of [
+    [origin, '源座', 20, sourceMode !== 0],
+    [target, targetPresent ? '铝散射柱' : '空靶位', 20, targetPresent],
+    [probe, 'NaI(Tl)', -9, true],
+  ] as const) {
+    g.beginPath(); g.arc(point.x, point.y, 3.5, 0, Math.PI * 2)
+    if (filled) g.fill()
+    else { g.clearRect(point.x - 3, point.y - 3, 6, 6); g.stroke() }
+    g.fillText(name, point.x, point.y + labelOffset)
+  }
+}
 function paint(now: number) {
   const g = canvas.value!.getContext('2d')!
   g.setTransform(ratio, 0, 0, ratio, 0, 0)
   g.clearRect(0, 0, width, height)
-  if (source && detector) {
+  const phase = props.enabled ? now / 2300 : .38
+  if (props.compton && width > 0 && height > 0) {
+    paintCompton(g, props.compton, phase)
+  } else if (source && detector) {
     const distance = detector.x - source.x
     const centre = Math.atan2(detector.y - source.y, distance)
     const spread = props.spectrum ? .16 : .34
-    const phase = props.enabled ? now / 2300 : .38
     const top = Math.max(14, Math.min(source.y, detector.y) - 92)
     const bottom = Math.min(height - 58, Math.max(source.y, detector.y) + 92)
     g.save(); g.beginPath(); g.rect(source.x - 28, top, distance + 42, bottom - top); g.clip()
@@ -80,7 +157,7 @@ function restart() {
   cancelAnimationFrame(frame); frame = 0
   if (canvas.value) paint(performance.now())
 }
-watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent], restart)
+watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent, props.compton], restart)
 onMounted(() => {
   resize = new ResizeObserver(geometry); resize.observe(canvas.value!)
   visibility = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; geometry() })
@@ -98,7 +175,11 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template><canvas ref="canvas" class="particle-flow" aria-hidden="true"></canvas></template>
+<template>
+  <canvas ref="canvas" class="particle-flow" :class="{'compton-flow': compton}"
+    :role="compton ? 'img' : undefined" :aria-label="comptonLabel" :aria-hidden="!compton"></canvas>
+</template>
 <style scoped>
 .particle-flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.compton-flow { top: auto; height: 180px; border-top: 1px solid #d9e1e8; }
 </style>
