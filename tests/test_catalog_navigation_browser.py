@@ -18,7 +18,8 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
     screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
     def test_two_and_twelve_courses_keep_four_slots_and_keyboard_entry(self):
-        self.server.app.definitions = discover()
+        builtins = discover()
+        self.server.app.definitions = {course: builtins[course] for course in ('alpha', 'beta')}
         self.page.reload()
         cards = self.page.locator('.course')
         expect(cards).to_have_count(2)
@@ -69,7 +70,7 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         buttons.nth(11).press('Enter')
         expect(self.page.locator('#workspace')).to_be_visible()
 
-    def test_external_material_and_three_public_documents(self):
+    def test_external_material_and_public_documents(self):
         original = self.server.app.definitions['records-test']
         self.server.app.definitions['records-test'] = replace(original,
             description='外部课程简介保留。', guide=('## 课程操作', '外部课程操作内容保留。',
@@ -85,7 +86,7 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(body).to_contain_text('选择课程与装置')
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
-        expect(links).to_have_count(2)
+        expect(links).to_have_count(4)
         links.first.click()
         expect(body).to_contain_text('实验简介与目的')
         expect(self.page.locator('#student-page-title')).to_contain_text('α')

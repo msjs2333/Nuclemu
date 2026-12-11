@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {onBeforeUnmount, onMounted, ref, watch} from 'vue'
-const props = defineProps<{sourcePresent: boolean; spectrum: boolean; foilPresent: boolean; enabled: boolean}>()
+const props = defineProps<{sourcePresent: boolean; spectrum: boolean; foilPresent: boolean;
+  scatteringAngle?: number; scattering?: boolean; enabled: boolean}>()
 const canvas = ref<HTMLCanvasElement>()
 let frame = 0
 // A qualitative apparatus illustration, independent of measurement data and random streams.
@@ -26,6 +27,15 @@ function geometry() {
   detector = point('silicon', false) ?? point('beta-probe', false)
   restart()
 }
+function beam(g: CanvasRenderingContext2D, from: Point, to: Point, phase: number, color: string) {
+  g.fillStyle = color; g.globalAlpha = .72
+  for (let i = 0; i < 6; i++) {
+    const position = (phase + i / 6) % 1
+    g.beginPath()
+    g.arc(from.x + (to.x - from.x)*position, from.y + (to.y - from.y)*position, 2, 0, Math.PI * 2)
+    g.fill()
+  }
+}
 function paint(now: number) {
   const g = canvas.value!.getContext('2d')!
   g.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -46,7 +56,10 @@ function paint(now: number) {
       g.globalAlpha = .42; g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill()
       g.globalAlpha = .28; g.beginPath(); g.moveTo(x - 3.5, y + 1); g.lineTo(x, y); g.stroke()
     }
-    if (props.sourcePresent) {
+    if (props.sourcePresent && props.scatteringAngle != null && foilIn && foilOut) {
+      beam(g, source, {x: detector.x, y: source.y}, phase, '#bd642e')
+      if (props.scattering) beam(g, {x: (foilIn.x + foilOut.x)/2, y: source.y}, detector, phase + .07, '#c88448')
+    } else if (props.sourcePresent) {
       const rays = props.spectrum ? 7 : 11
       for (let ray = 0; ray < rays; ray++) {
         const angle = centre + (ray / (rays - 1) - .5) * spread * 2
@@ -80,7 +93,7 @@ function restart() {
   cancelAnimationFrame(frame); frame = 0
   if (canvas.value) paint(performance.now())
 }
-watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent], restart)
+watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent, props.scatteringAngle, props.scattering], restart)
 onMounted(() => {
   resize = new ResizeObserver(geometry); resize.observe(canvas.value!)
   visibility = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; geometry() })
