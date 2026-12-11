@@ -93,8 +93,10 @@ try {
         if ($gui.HasExited -or (Get-Date) -gt $deadline) { throw 'Installed Start menu GUI did not become ready' }
         Start-Sleep -Milliseconds 100
     } while ($true)
-    foreach ($course in @('alpha', 'beta', 'counting')) {
-        if ($course -notin $catalog.experiments.id) { throw "GUI installed catalog missing: $course" }
+    $expectedCourses = @('alpha', 'beta', 'counting', 'compton')
+    $actualCourses = @($catalog.experiments.id | Sort-Object)
+    if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
+        throw "GUI installed catalog mismatch: $($actualCourses -join ',')"
     }
     $second = Start-Process "$app/nuclemu.exe" -ArgumentList 'serve','--gui' -WindowStyle Hidden -PassThru
     if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0 -or $gui.HasExited) { throw 'Second GUI entry did not reuse installed instance' }

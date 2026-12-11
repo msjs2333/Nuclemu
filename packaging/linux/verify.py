@@ -11,6 +11,12 @@ import subprocess
 from urllib.request import Request, urlopen
 
 
+def save_compton(invoke, path):
+    invoke('run', 'compton', '--set', 'source_mode=1', '--set', 'target_present=1',
+           '--set', 'scattering_angle_deg=45', '--enable-output', 'compton_detector',
+           '--seed', '187', '--duration', '3', '--package', path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cli', required=True, type=Path)
@@ -49,7 +55,7 @@ def main():
 
         with urlopen(url + 'api/catalog', timeout=10) as response:
             catalog = json.load(response)
-        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting'}
+        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting', 'compton'}
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = set(re.findall(r'(?:href|src)="(/[^"]+)"', html))
@@ -58,8 +64,11 @@ def main():
             with urlopen(url.rstrip('/') + asset, timeout=10) as response:
                 assert response.read(), asset
         measurements = {}
-        for sample in ('AEL', 'BABS'):
-            source = args.samples / (sample + '.nuclemu')
+        compton = args.output / 'COMP-measured.nuclemu'
+        save_compton(invoke, compton)
+        sources = {sample: args.samples / (sample + '.nuclemu') for sample in ('AEL', 'BABS')}
+        sources['COMP'] = compton
+        for sample, source in sources.items():
             listing = json.loads(invoke('files', 'inspect', source))
             record = next(r for r in listing['records'] if r['kind'] == 'measurement')
             exported = args.output / (sample + '.json')
@@ -88,6 +97,12 @@ def main():
                 assert all(w['complete'] for w in by_device['counter']['windows'])
                 assert len(by_device['counter_b']['windows']) == 1
                 assert not by_device['counter_b']['windows'][0]['complete']
+            if sample == 'COMP':
+                product, = products
+                counts = [sum(w['counts'][i] for w in product['windows']) for i in range(1024)]
+                assert state['definition']['id'] == 'compton' and state['definition']['short_code'] == 'COMP'
+                assert product['snapshot']['device'] == 'mca' and product['snapshot']['exposure_s'] == 3
+                assert len(counts) == 1024 and sum(counts) > 0
             # Re-export all items through this binary's service and reopen with CLI.
             request = Request(url + 'api/download', json.dumps(dict(session=session, scope='experiment')).encode(),
                               {'Content-Type': 'application/json'})

@@ -25,6 +25,7 @@ try {
     $cal | ConvertTo-Json | Set-Content -LiteralPath calibration.json -Encoding ASCII
     Invoke-Lab run alpha --set source_present=1 --enable-output alpha_detector --seed 187 --duration 3 --calibration calibration.json --package AEL.nuclemu
     Invoke-Lab run beta --set source_present=1 --enable-output beta_detector --seed 187 --window counter=1 --window counter_b=5 --duration 3 --package BABS.nuclemu
+    Invoke-Lab run compton --set source_mode=1 --set target_present=1 --set scattering_angle_deg=45 --enable-output compton_detector --seed 187 --duration 3 --package COMP.nuclemu
 
     $server = Start-Process -FilePath $exe -ArgumentList 'serve','--no-gui' -WorkingDirectory $out -PassThru -WindowStyle Hidden -RedirectStandardOutput "$out/service.out" -RedirectStandardError "$out/service.err"
     $deadline = (Get-Date).AddSeconds(30)
@@ -36,8 +37,10 @@ try {
     } while ($true)
     $url = $line.Matches[0].Value
     $catalog = Invoke-RestMethod ($url + 'api/catalog')
-    foreach ($course in @('alpha', 'beta', 'counting')) {
-        if ($course -notin $catalog.experiments.id) { throw "Missing built-in course: $course" }
+    $expectedCourses = @('alpha', 'beta', 'counting', 'compton')
+    $actualCourses = @($catalog.experiments.id | Sort-Object)
+    if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
+        throw "Unexpected built-in courses: $($actualCourses -join ',')"
     }
     $homePage = Invoke-WebRequest $url -UseBasicParsing
     $assets = [regex]::Matches($homePage.Content, '(?:href|src)="(/[^"]+)"')
@@ -45,7 +48,7 @@ try {
         $asset = Invoke-WebRequest ($url.TrimEnd('/') + $path) -UseBasicParsing
         if ($asset.RawContentLength -le 0) { throw "Missing asset: $path" }
     }
-    foreach ($sample in 'AEL','BABS') {
+    foreach ($sample in 'AEL','BABS','COMP') {
         $file = "$out/$sample.nuclemu"
         $inspection = Invoke-Lab files inspect $file | Out-String | ConvertFrom-Json
         $item = $inspection.records | Where-Object kind -eq measurement | Select-Object -First 1
@@ -61,7 +64,7 @@ try {
             }
             if (($channels | Measure-Object -Sum).Sum -le 0 -or $state.calibration.energy2 -ne 6 -or
                 ($channels -join ',') -ne ($state.selected_observation.counts -join ',')) { throw 'Spectrum or calibration mismatch' }
-        } else {
+        } elseif ($sample -eq 'BABS') {
             $a,$b = $products
             if ($a.snapshot.device -ne 'counter' -or $b.snapshot.device -ne 'counter_b' -or $a.snapshot.exposure_s -ne 3 -or $b.snapshot.exposure_s -ne 3 -or
                 $a.windows.Count -ne 3 -or $b.windows.Count -ne 1 -or $b.windows[0].complete -or $item.measurements.Count -ne 2) { throw 'Counter windows mismatch' }
@@ -72,11 +75,20 @@ try {
                     ForEach-Object { $_.counts[0] } | Measure-Object -Sum
                 if ($display.selected_observation.counts[0] -ne $expected.Sum) { throw "Counter readout mismatch: $($member.device)" }
             }
+        } else {
+            $channels = New-Object 'int[]' 1024
+            foreach ($window in $products[0].windows) {
+                for ($i = 0; $i -lt 1024; $i++) { $channels[$i] += $window.counts[$i] }
+            }
+            if ($state.definition.id -ne 'compton' -or $state.definition.short_code -ne 'COMP' -or
+                $products[0].snapshot.device -ne 'mca' -or $products[0].snapshot.exposure_s -ne 3 -or
+                ($channels | Measure-Object -Sum).Sum -le 0 -or $state.selected_observation.exposure_s -ne 3 -or
+                ($channels -join ',') -ne ($state.selected_observation.counts -join ',')) { throw 'Compton spectrum mismatch' }
         }
         $confirmation = Post-Lab 'api/action' @{session=$state.id; action='freeze'}
         $null = Post-Lab 'api/action' @{session=$state.id; action='discard'; confirmation_id=$confirmation.confirmation_id}
     }
-    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration and beta counter files reopened.'
+    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration, beta counter and compton spectrum files reopened.'
 } finally {
     if ($server -and !$server.HasExited) { $server.Kill(); $server.WaitForExit() }
     Pop-Location
