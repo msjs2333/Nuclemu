@@ -18,7 +18,8 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
 
     def test_builtin_overviews_open_independently_and_return_to_selection(self):
         source = Path('docs/student/apparatus-overview.md').read_text(encoding='utf-8')
-        for course, title in [('alpha', 'α 能量损失'), ('beta', 'β 吸收')]:
+        for course, title in [('alpha', 'α 能量损失'), ('beta', 'β 吸收'),
+                              ('counting', '放射性计数统计'), ('rutherford', '卢瑟福散射')]:
             with self.subTest(course=course):
                 self.enter(course)
                 self.page.locator('[data-part=detector]').click()

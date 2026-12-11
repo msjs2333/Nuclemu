@@ -1,12 +1,14 @@
 import alpha from '../../docs/student/alpha.md?raw'
 import beta from '../../docs/student/beta.md?raw'
 import counting from '../../docs/student/counting.md?raw'
+import rutherford from '../../docs/student/rutherford.md?raw'
 import gui from '../../docs/student/gui.md?raw'
 import type {Course} from './types'
 
 type StudentCourse = Pick<Course, 'id'> | string
 const materials: ReadonlyMap<string, string> = new Map([
-  ['alpha.md', alpha], ['beta.md', beta], ['counting.md', counting], ['gui.md', gui],
+  ['alpha.md', alpha], ['beta.md', beta], ['counting.md', counting],
+  ['rutherford.md', rutherford], ['gui.md', gui],
 ])
 export function studentDocument(path: string): string {
   return materials.get(path) ?? ''

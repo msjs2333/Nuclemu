@@ -34,7 +34,7 @@ defineExpose({focusExperiment})
     <div id="catalog-list"><section v-for="[group, courses] in groups" :key="group">
       <h2>{{ group }}</h2><div class="catalog-list">
       <article v-for="course in courses" :key="course.id" class="course">
-        <div class="illustration"><img v-if="covers[course.id]" :src="covers[course.id].src" :alt="covers[course.id].alt"><ApparatusFigure v-else :parts="course.components" :edges="course.connections"/></div>
+        <div class="illustration"><img v-if="covers[course.id]" :src="covers[course.id].src" :alt="covers[course.id].alt"><ApparatusFigure v-else :parts="course.components" :edges="course.connections" :foil-material="course.id === 'rutherford' ? null : undefined"/></div>
         <p v-if="covers[course.id]" class="course-caption">跨尺度定性示意，非按比例</p>
         <div class="course-body"><h3>{{ course.title }}</h3><p class="course-question course-intro">{{ studentIntro(course) || course.question }}</p></div>
         <div class="course-actions"><button ref="entryButtons" class="primary" :data-experiment="course.id" @click="emit('open', {experiment: course.id})">进入实验</button></div>

@@ -6,10 +6,10 @@ import ParticleFlow from './ParticleFlow.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import {apparatusOverview} from './apparatusOverview'
 import {errorMessage} from './api'
-import type {Act, Course, Part} from './types'
+import type {Act, Course, Part, State} from './types'
 
 const props = defineProps<{course: Course; settings: Record<string, number>; readonly: boolean; act: Act;
-  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; historicalMode?: boolean; particleFlow?: {thickness_um?: number; areal_density_g_cm2?: number} | null}>()
+  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; historicalMode?: boolean; particleFlow?: State['particle_flow']}>()
 const animate = ref(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
 const emit = defineEmits<{device: [id: string]; notice: [message: string]}>()
 const selection = ref<string | null>(null)
@@ -31,7 +31,10 @@ const controls = computed(() => {
 })
 const outputs = computed(() => props.course.components.filter(p => p.output))
 const foilThickness = computed(() => props.particleFlow?.thickness_um)
-function label(p: Part) { return p.illustration === 'foil' ? '箔架' : p.label }
+const rutherford = computed(() => props.course.id === 'rutherford')
+const scatteringAngle = computed(() => props.particleFlow?.scattering_angle_deg)
+const foilMaterial = computed(() => rutherford.value ? props.particleFlow?.target ?? null : undefined)
+function label(p: Part) { return p.illustration === 'foil' && !rutherford.value ? '箔架' : p.label }
 function dualCounter(p: Part) {
   return p.illustration === 'counter' && (p.devices ?? [p.device]).length === 2 &&
     (p.devices ?? []).every(id => props.course.devices.find(d => d.id === id)?.kind === 'counter')
@@ -42,14 +45,23 @@ const connections = computed(() => props.course.connections.filter(edge => edge.
 }))
 const variants = computed(() => Object.fromEntries(props.course.components.flatMap(p => {
   if (p.illustration === 'source' && p.parameters.includes('source_present') && props.settings.source_present === 0) return [[p.id, 'source-empty']]
+  if (rutherford.value && p.parameters.includes('target') && !foilMaterial.value) return [[p.id, 'foil-empty']]
   if (p.illustration === 'foil' && p.parameters.includes('foil_count') && props.settings.foil_count === 0) return [[p.id, 'foil-empty']]
   if (dualCounter(p)) return [[p.id, 'counter-dual']]
   return []
 })))
 function status(p: Part) {
-  if (p.output) return props.outputEnabled[p.output] ? '探测开启' : '探测关闭'
+  if (p.output) {
+    const output = props.outputEnabled[p.output] ? '探测开启' : '探测关闭'
+    return p.parameters.includes('scattering_angle_deg') && scatteringAngle.value != null
+      ? `${scatteringAngle.value}° · ${output}` : output
+  }
   if (p.kind === 'instrument' && p.device) return (p.devices ?? [p.device]).some(id => props.gates[id]) ? '采集中' : '待机'
   if (p.illustration === 'source' && p.parameters.includes('source_present')) return props.settings.source_present === 0 ? '空源座' : '已装源'
+  if (rutherford.value && p.parameters.includes('target')) {
+    return props.course.parameters.find(parameter => parameter.key === 'target')?.options
+      ?.find(option => option.value === props.settings.target)?.label ?? ''
+  }
   if (p.illustration === 'foil' && p.parameters.includes('foil_count')) return props.settings.foil_count === 0 ? '空箔架' : `铝箔（Al）· ${props.settings.foil_count} 片`
   return ''
 }
@@ -133,17 +145,20 @@ async function apply() {
       </div>
       <div id="apparatus" ref="diagram" class="apparatus" @load.capture="paint">
         <canvas class="wiring" ref="wiring" aria-hidden="true"></canvas>
-        <ParticleFlow v-if="course.components.some(p => p.illustration === 'source')" :source-present="settings.source_present !== 0" :spectrum="course.devices.some(d => d.kind === 'spectrum')" :foil-present="(settings.foil_count ?? 0) > 0" :enabled="animate"/>
+        <ParticleFlow v-if="course.components.some(p => p.illustration === 'source')" :source-present="settings.source_present !== 0"
+          :spectrum="course.devices.some(d => d.kind === 'spectrum')" :foil-present="(settings.foil_count ?? 0) > 0"
+          :scattering-angle="scatteringAngle" :scattering="particleFlow?.scattering" :enabled="animate"/>
         <div v-for="p in course.components" :key="p.id" class="apparatus-part">
           <button type="button" class="part-select" :data-part="p.id" :data-kind="p.kind" :aria-pressed="p.id === selection" @click="choose(p)">
-            <ApparatusFigure :parts="[p]" :variants="variants"/><span class="part-caption">{{ label(p) }}<small>{{ status(p) }}</small></span>
+            <ApparatusFigure :parts="[p]" :variants="variants" :foil-material="foilMaterial"
+              :scattering-angle="scatteringAngle"/><span class="part-caption">{{ label(p) }}<small>{{ status(p) }}</small></span>
           </button>
           <div class="part-entry">
             <button v-if="p.id === selection && p.kind === 'instrument' && p.device" id="open-instrument" type="button" @click="emit('device', p.device)">打开{{ label(p) }}</button>
           </div>
         </div>
       </div>
-      <div class="flow-note"><label><input v-model="animate" type="checkbox">动画</label></div>
+      <div class="flow-note"><label><input v-model="animate" type="checkbox">动画</label><span v-if="rutherford">散射路径示意，非按比例</span></div>
       </div>
       <aside id="component" class="setup-panel">
         <div class="setup-tabs" role="tablist" aria-label="装置工具">
@@ -228,6 +243,6 @@ async function apply() {
 .connections-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
 .connections-heading h2 { margin: 0; }
 #connections :deep(.markdown-body) { max-width: none; font-size: 15px; line-height: 1.75; }
-.flow-note { display: flex; align-items: baseline; padding: 10px 0 0; color: #536170; font-size: 13px; }
+.flow-note { display: flex; align-items: baseline; gap: 12px; padding: 10px 0 0; color: #536170; font-size: 13px; }
 .flow-note label { white-space: nowrap; }
 </style>

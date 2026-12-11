@@ -43,7 +43,7 @@ class CountingBrowserTests(unittest.TestCase):
         self.screenshot('counting-reader')
         reader.get_by_role('button', name='图形实验台', exact=True).click()
         expect(page.locator('#student-page-title')).to_have_text('图形操作说明')
-        expect(reader).to_contain_text('β 吸收与放射性计数统计中空源座')
+        expect(reader).to_contain_text('β 吸收、放射性计数统计与卢瑟福散射中空源座')
         expect(reader).to_contain_text('放射性计数统计为 RCS')
         page.locator('#reader-back-to-lesson').click()
         expect(reader).to_contain_text('简介与目的')
