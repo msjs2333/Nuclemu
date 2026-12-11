@@ -3,16 +3,28 @@ import {computed, defineComponent, h} from 'vue'
 import type {VNodeChild} from 'vue'
 import {studentDocument} from './studentMaterials'
 
+type ListItem = {text: string; code?: string}
 type Block = {kind: 'heading'; level: number; text: string; id: string}
   | {kind: 'image'; alt: string; src: string}
   | {kind: 'paragraph' | 'code'; text: string}
-  | {kind: 'list'; ordered: boolean; items: string[]}
+  | {kind: 'list'; ordered: boolean; items: ListItem[]}
   | {kind: 'table'; rows: string[][]}
+const fence = /^(\s*)```/
+const listItem = /^(\s*)(?:(\d+)\. |[-*] )(.+)$/
+function fencedCode(lines: string[], start: number, indent: number) {
+  const text: string[] = []
+  let end = start + 1
+  while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) {
+    const line = lines[end++]
+    text.push(line.slice(Math.min(indent, /^\s*/.exec(line)![0].length)))
+  }
+  return {text: text.join('\n'), next: Math.min(end + 1, lines.length)}
+}
 function blocks(source: string): Block[] {
   const lines = source.split(/\r?\n/), result: Block[] = []
   let i = 0, heading = 0
   const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
-  const startsBlock = (line: string) => /^(#{1,6}\s|```|!\[|\s*(?:[-*] |\d+\. )|\|)/.test(line)
+  const startsBlock = (line: string) => /^(#{1,6}\s|!\[|\s*(?:```|[-*] |\d+\. )|\|)/.test(line)
   while (i < lines.length) {
     const line = lines[i]
     if (!line.trim()) { i++; continue }
@@ -26,24 +38,31 @@ function blocks(source: string): Block[] {
         text: title[2], id: 'student-section-' + heading++})
       i++; continue
     }
-    if (line.startsWith('```')) {
-      const text: string[] = []; i++
-      while (i < lines.length && !lines[i].startsWith('```')) text.push(lines[i++])
-      if (i < lines.length) i++
-      result.push({kind: 'code', text: text.join('\n')}); continue
+    const opening = fence.exec(line)
+    if (opening) {
+      const code = fencedCode(lines, i, opening[1].length)
+      result.push({kind: 'code', text: code.text}); i = code.next; continue
     }
     if (line.trim().startsWith('|') && i + 1 < lines.length && cells(lines[i + 1]).every(cell => /^:?-+:?$/.test(cell))) {
       const rows = [cells(line)]; i += 2
       while (i < lines.length && lines[i].trim().startsWith('|')) rows.push(cells(lines[i++]))
       result.push({kind: 'table', rows}); continue
     }
-    const list = /^\s*(?:(\d+)\. |[-*] )(.+)$/.exec(line)
+    const list = listItem.exec(line)
     if (list) {
-      const ordered = !!list[1], items: string[] = []
+      const ordered = !!list[2], items: ListItem[] = []
       while (i < lines.length) {
-        const item = /^\s*(?:(\d+)\. |[-*] )(.+)$/.exec(lines[i])
-        if (!item || !!item[1] !== ordered) break
-        items.push(item[2]); i++
+        const item = listItem.exec(lines[i])
+        if (!item || !!item[2] !== ordered) break
+        const entry: ListItem = {text: item[3]}
+        i++
+        const nestedFence = fence.exec(lines[i] ?? '')
+        const contentIndent = item[1].length + (item[2] ? item[2].length + 2 : 2)
+        if (nestedFence && nestedFence[1].length >= contentIndent) {
+          const code = fencedCode(lines, i, nestedFence[1].length)
+          entry.code = code.text; i = code.next
+        }
+        items.push(entry)
       }
       result.push({kind: 'list', ordered, items}); continue
     }
@@ -79,7 +98,9 @@ export default defineComponent({
       if (block.kind === 'heading') return h('h' + block.level, {id: block.id}, renderInline(block.text))
       if (block.kind === 'paragraph') return h('p', renderInline(block.text))
       if (block.kind === 'code') return h('pre', [h('code', block.text)])
-      if (block.kind === 'list') return h(block.ordered ? 'ol' : 'ul', block.items.map(item => h('li', renderInline(item))))
+      if (block.kind === 'list') return h(block.ordered ? 'ol' : 'ul', block.items.map(item => h('li', [
+        ...renderInline(item.text), item.code === undefined ? null : h('pre', [h('code', item.code)]),
+      ])))
       if (block.kind === 'table') return h('div', {class: 'reader-table', tabindex: 0, role: 'region', 'aria-label': '学生记录表，可横向滚动'},
         [h('table', [h('thead', [h('tr', block.rows[0].map(cell => h('th', {scope: 'col'}, renderInline(cell))))]),
           h('tbody', block.rows.slice(1).map(row => h('tr', row.map(cell => h('td', renderInline(cell))))))])])
@@ -102,6 +123,6 @@ export default defineComponent({
 .markdown-body :deep(a) { color: var(--accent, #3859d9); text-underline-offset: 3px; }
 .markdown-body :deep(.reader-document-link) { display:inline; min-height:0; padding:0; border:0; border-radius:0; background:transparent; color:var(--accent, #3859d9); text-decoration:underline; text-underline-offset:3px; }
 .markdown-body :deep(.reader-table) { max-width: 100%; margin: 18px 0; overflow: auto; }
-.markdown-body :deep(table) { min-width: max-content; font-size: 14px; }
+.markdown-body :deep(table) { min-width: 100%; font-size: 14px; }
 .markdown-body :deep(td), .markdown-body :deep(th) { padding: 9px 12px; }
 </style>

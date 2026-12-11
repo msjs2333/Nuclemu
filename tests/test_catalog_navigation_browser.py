@@ -18,7 +18,8 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
     screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
     def test_two_and_twelve_courses_keep_four_slots_and_keyboard_entry(self):
-        self.server.app.definitions = discover()
+        definitions = discover()
+        self.server.app.definitions = {course: definitions[course] for course in ('alpha', 'beta')}
         self.page.reload()
         cards = self.page.locator('.course')
         expect(cards).to_have_count(2)
@@ -69,7 +70,7 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         buttons.nth(11).press('Enter')
         expect(self.page.locator('#workspace')).to_be_visible()
 
-    def test_external_material_and_three_public_documents(self):
+    def test_external_material_and_public_documents(self):
         original = self.server.app.definitions['records-test']
         self.server.app.definitions['records-test'] = replace(original,
             description='外部课程简介保留。', guide=('## 课程操作', '外部课程操作内容保留。',
@@ -85,12 +86,17 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(body).to_contain_text('选择课程与装置')
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
-        expect(links).to_have_count(2)
-        links.first.click()
+        expect(links).to_have_text(['α学生章', '康普顿散射学生章', 'β学生章', '计数统计学生章'])
+        body.get_by_role('button', name='α学生章', exact=True).click()
         expect(body).to_contain_text('实验简介与目的')
         expect(self.page.locator('#student-page-title')).to_contain_text('α')
         self.page.locator('#reader-back-to-lesson').click()
         expect(body).to_contain_text('外部课程操作内容保留。')
+        body.get_by_role('button', name='图形操作', exact=True).click()
+        body.get_by_role('button', name='康普顿散射学生章', exact=True).click()
+        expect(self.page.locator('#student-page-title')).to_have_text('康普顿散射')
+        expect(body).to_contain_text('Klein-Nishina')
+        self.page.locator('#reader-back-to-lesson').click()
         self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 1366)
         self.screenshot('external-student-materials-desktop')
         self.page.locator('#student-page-back').click()
