@@ -1,6 +1,7 @@
 """Historical spectrum bindings and live calibration survive separate file state."""
 
 from copy import deepcopy
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -75,6 +76,22 @@ class LiveCalibrationTests(unittest.TestCase):
         identity = self.measurement()
         live = self.apply(3)
         return identity, live
+
+    def test_loading_boolean_calibration_leaves_live_calibration_unchanged(self):
+        self.measurement()
+        self.call('select', device='a', index=None)
+        self.apply(6, save=False)
+        state = self.lab.state()
+        calibration = Calibration(self.definition.id, 'a', 1024, 0, 0, 1000, 12)
+        fields = dict(device='a', calibration_context=state['calibration_context'])
+        invalid_document = dict(calibration.document(), channel1=False, energy1=False, energy2=True)
+        with self.assertRaises(ValueError):
+            self.call('load_calibration', calibration=json.loads(json.dumps(invalid_document)), **fields)
+        self.assertEqual(self.lab.state()['calibration'], state['calibration'])
+        self.assertEqual(self.energy_at_500(), 3)
+
+        self.call('load_calibration', calibration=calibration.document(), **fields)
+        self.assertEqual(self.energy_at_500(), 6)
 
     def test_default_old_spectrum_current_selection_and_new_round_have_distinct_energies(self):
         identity, live = self.saved_six_live_three()

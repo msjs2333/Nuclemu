@@ -1,6 +1,7 @@
 """Shared experiment, instrument, readout and export controller contracts."""
 
 import csv
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -230,16 +231,20 @@ class WorkbenchTests(unittest.TestCase):
                     c.set_speed(value)
                 self.assertEqual(c.speed, 1.5)
 
-    def test_boolean_advance_leaves_active_measurement_unchanged(self):
+    def test_invalid_advance_leaves_active_measurement_unchanged(self):
         c = Workbench()
+        c.set_speed(2)
         c.start(device="mca")
         c.advance(.25)
         instrument = c.session.instrument("mca")
-        for elapsed in (False, True):
+        self.assertTrue(c.session.running)
+        for elapsed in (False, True, Decimal("sNaN"), Decimal("1e1000000"),
+                        Decimal("1e-10000000"), Decimal("-1e-10000000")):
             with self.subTest(elapsed=elapsed):
                 with self.assertRaises(ValueError):
                     c.advance(elapsed)
-                self.assertEqual(c.session.time_s, .25)
+                self.assertEqual(c.session.time_s, .5)
+                self.assertTrue(c.session.running)
                 self.assertEqual(c.session.instrument("mca"), instrument)
                 self.assertEqual(c.session.records, [])
 

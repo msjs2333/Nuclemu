@@ -57,8 +57,8 @@ class Calibration:
             raise ValueError("Invalid calibration conditions.")
         object.__setattr__(self, "conditions", pairs)
         values = (self.channel1, self.channel2, self.energy1, self.energy2)
-        if not all(isfinite(v) for v in values):
-            raise ValueError("Calibration points must be finite.")
+        if not all(not isinstance(value, bool) and isfinite(value) for value in values):
+            raise ValueError("Calibration points must be finite numbers.")
         if not (0 <= self.channel1 < self.channel2 < self.channels and
                 0 <= self.energy1 < self.energy2):
             raise ValueError("Use two increasing channels and energies within the instrument range.")

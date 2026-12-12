@@ -1,5 +1,6 @@
 """Fractional acquisition deadlines across the CLI, Web and Session."""
 
+from base64 import b64encode
 from decimal import Decimal
 
 import pytest
@@ -72,17 +73,75 @@ def test_cli_fractional_changes_finish_and_survive_reopening(tmp_path, duration,
     assert saved.counts == reference.counts
 
 
-@pytest.fixture
-def web_compton(tmp_path):
-    now = [100.01]
+def open_web_compton(tmp_path, initial_tick):
+    now = [initial_tick]
     app = Application({"compton": EXPERIMENT}, str(tmp_path), lambda: now[0])
-    opened = app.open(dict(experiment="compton", seed=SEED))
+    app.open(dict(experiment="compton", seed=SEED))
 
     def action(name, **fields):
-        return app.request("/api/action", dict(session=opened["id"], action=name, **fields))
+        return app.request("/api/action", dict(session=app.lab.id, action=name, **fields))
 
     action("configure", values=SETTINGS)
     return app, action, now
+
+
+@pytest.fixture
+def web_compton(tmp_path):
+    return open_web_compton(tmp_path, 100.01)
+
+
+@pytest.mark.parametrize(("duration", "speed"), [(0.7, 5), (0.3, 1.5)])
+def test_web_angle_change_at_rounded_deadline(tmp_path, duration, speed):
+    app, action, now = open_web_compton(tmp_path, 0)
+    action("speed", speed=speed)
+    action("output", output="compton_detector", enabled=True)
+    action("start", device="mca", duration=duration)
+
+    now[0] = duration / speed
+    changed = action("configure", values=dict(scattering_angle_deg=135))
+    reference = reference_session(str(duration))
+    expected = MeasurementView(reference).product()["segments"]
+    counts = reference.instrument("mca").counts
+    assert changed["settings"]["scattering_angle_deg"] == 135
+    assert changed["time_s"] == duration
+
+    def assert_finished(state):
+        instrument = state["instrument"]
+        assert not state["gates"]["mca"]
+        assert instrument["stop_reason"] == "time_limit"
+        assert instrument["exposure_s"] == instrument["readable_exposure_s"] == duration
+        assert instrument["counts"] == counts
+        assert state["product"]["segments"] == expected
+
+    assert_finished(changed)
+    for tick in (0.21, 0.25, 1):
+        now[0] = tick
+        refreshed = app.state()
+        assert refreshed["time_s"] == float(Decimal(str(tick)) * Decimal(str(speed)))
+        assert_finished(refreshed)
+
+    action("snapshot", device="mca")
+    _, _, payload = app.request("/api/download", dict(session=app.lab.id, scope="experiment"))
+    frozen = action("freeze")
+    action("discard", confirmation_id=frozen["confirmation_id"])
+    reopened = app.request("/api/open_package", dict(file=b64encode(payload).decode()))
+    assert reopened["time_s"] == speed
+    assert not reopened["gates"]["mca"]
+    assert not reopened["output_enabled"]["compton_detector"]
+    assert reopened["product"]["segments"] == expected
+    saved, = reopened["snapshots"]
+    assert saved["exposure_s"] == duration
+
+    action("speed", speed=1)
+    action("output", output="compton_detector", enabled=True)
+    action("start", device="mca", duration=0.25)
+    now[0] = 1.25
+    continued = app.state()
+    assert continued["time_s"] == speed + 0.25
+    assert continued["instrument"]["stop_reason"] == "time_limit"
+    assert continued["instrument"]["readable_exposure_s"] == 0.25
+    assert continued["product"]["segments"][:-1] == expected
+    assert continued["product"]["segments"][-1]["settings"]["scattering_angle_deg"] == 135
 
 
 @pytest.mark.parametrize("poll_in_batches", [False, True], ids=["single-refresh", "split-refreshes"])

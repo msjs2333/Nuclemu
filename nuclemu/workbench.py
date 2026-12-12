@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import UUID
 
 from .catalog import discover
-from .core import Session, _UNCHANGED
+from .core import Session, _UNCHANGED, _duration_decimal
 from .results import Calibration, MeasurementView, net_count_rate, roi_centroid, save_product, snapshot_product
 
 
@@ -164,11 +164,7 @@ class Workbench:
 
     def advance(self, wall_seconds):
         if not self.paused:
-            if isinstance(wall_seconds, bool):
-                raise ValueError("Expected a duration in seconds")
-            if not isinstance(wall_seconds, (int, float, Decimal)):
-                raise TypeError("Expected a duration in seconds")
-            elapsed = wall_seconds if isinstance(wall_seconds, Decimal) else Decimal(str(wall_seconds))
+            elapsed = _duration_decimal(wall_seconds)
             self.session.advance(elapsed * Decimal(str(self.speed)))
 
     def product(self):
