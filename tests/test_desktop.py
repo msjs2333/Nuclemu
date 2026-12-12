@@ -129,7 +129,8 @@ class DesktopTkTests(unittest.TestCase):
             self.assertFalse(start.called)
             self.until(lambda: window.url is not None)
         with urlopen(window.url + 'api/catalog', timeout=3) as response:
-            self.assertEqual({c['id'] for c in json.load(response)['experiments']}, {'alpha', 'beta', 'counting'})
+            self.assertEqual({c['id'] for c in json.load(response)['experiments']},
+                             {'alpha', 'beta', 'counting', 'rutherford'})
         window.copy_button.invoke()
         self.assertEqual(self.root.clipboard_get(), window.url)
         with patch('nuclemu.desktop.webbrowser.open', return_value=False) as opened:

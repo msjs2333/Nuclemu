@@ -25,6 +25,7 @@ try {
     $cal | ConvertTo-Json | Set-Content -LiteralPath calibration.json -Encoding ASCII
     Invoke-Lab run alpha --set source_present=1 --enable-output alpha_detector --seed 187 --duration 3 --calibration calibration.json --package AEL.nuclemu
     Invoke-Lab run beta --set source_present=1 --enable-output beta_detector --seed 187 --window counter=1 --window counter_b=5 --duration 3 --package BABS.nuclemu
+    Invoke-Lab run rutherford --set source_present=1 --set target=1 --set scattering_angle_deg=20 --enable-output rutherford_detector --seed 42 --window counter=1 --duration 2.5 --package RUTH.nuclemu
 
     $server = Start-Process -FilePath $exe -ArgumentList 'serve','--no-gui' -WorkingDirectory $out -PassThru -WindowStyle Hidden -RedirectStandardOutput "$out/service.out" -RedirectStandardError "$out/service.err"
     $deadline = (Get-Date).AddSeconds(30)
@@ -36,8 +37,10 @@ try {
     } while ($true)
     $url = $line.Matches[0].Value
     $catalog = Invoke-RestMethod ($url + 'api/catalog')
-    foreach ($course in @('alpha', 'beta', 'counting')) {
-        if ($course -notin $catalog.experiments.id) { throw "Missing built-in course: $course" }
+    $expectedCourses = @('alpha', 'beta', 'counting', 'rutherford')
+    $actualCourses = @($catalog.experiments.id | Sort-Object)
+    if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
+        throw "Unexpected built-in courses: $($actualCourses -join ',')"
     }
     $homePage = Invoke-WebRequest $url -UseBasicParsing
     $assets = [regex]::Matches($homePage.Content, '(?:href|src)="(/[^"]+)"')
@@ -45,7 +48,7 @@ try {
         $asset = Invoke-WebRequest ($url.TrimEnd('/') + $path) -UseBasicParsing
         if ($asset.RawContentLength -le 0) { throw "Missing asset: $path" }
     }
-    foreach ($sample in 'AEL','BABS') {
+    foreach ($sample in 'AEL','BABS','RUTH') {
         $file = "$out/$sample.nuclemu"
         $inspection = Invoke-Lab files inspect $file | Out-String | ConvertFrom-Json
         $item = $inspection.records | Where-Object kind -eq measurement | Select-Object -First 1
@@ -61,7 +64,7 @@ try {
             }
             if (($channels | Measure-Object -Sum).Sum -le 0 -or $state.calibration.energy2 -ne 6 -or
                 ($channels -join ',') -ne ($state.selected_observation.counts -join ',')) { throw 'Spectrum or calibration mismatch' }
-        } else {
+        } elseif ($sample -eq 'BABS') {
             $a,$b = $products
             if ($a.snapshot.device -ne 'counter' -or $b.snapshot.device -ne 'counter_b' -or $a.snapshot.exposure_s -ne 3 -or $b.snapshot.exposure_s -ne 3 -or
                 $a.windows.Count -ne 3 -or $b.windows.Count -ne 1 -or $b.windows[0].complete -or $item.measurements.Count -ne 2) { throw 'Counter windows mismatch' }
@@ -72,11 +75,22 @@ try {
                     ForEach-Object { $_.counts[0] } | Measure-Object -Sum
                 if ($display.selected_observation.counts[0] -ne $expected.Sum) { throw "Counter readout mismatch: $($member.device)" }
             }
+        } else {
+            $product = $products[0]
+            $windows = @($product.windows)
+            $completeFlags = ($windows | ForEach-Object { [bool]$_.complete }) -join ','
+            $durations = ($windows | ForEach-Object { [Math]::Round([double]$_.end_exposure_s - [double]$_.start_exposure_s, 6) }) -join ','
+            $expected = ($windows | ForEach-Object { $_.counts[0] } | Measure-Object -Sum).Sum
+            if ($state.definition.id -ne 'rutherford' -or $state.definition.short_code -ne 'RUTH' -or
+                $product.snapshot.device -ne 'counter' -or $product.snapshot.exposure_s -ne 2.5 -or
+                $windows.Count -ne 3 -or $completeFlags -ne 'True,True,False' -or $durations -ne '1,1,0.5' -or
+                $expected -le 0 -or $state.selected_observation.exposure_s -ne 2.5 -or
+                $state.selected_observation.counts[0] -ne $expected) { throw 'Rutherford counter windows mismatch' }
         }
         $confirmation = Post-Lab 'api/action' @{session=$state.id; action='freeze'}
         $null = Post-Lab 'api/action' @{session=$state.id; action='discard'; confirmation_id=$confirmation.confirmation_id}
     }
-    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration and beta counter files reopened.'
+    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration, beta dual-window and rutherford counter files reopened.'
 } finally {
     if ($server -and !$server.HasExited) { $server.Kill(); $server.WaitForExit() }
     Pop-Location

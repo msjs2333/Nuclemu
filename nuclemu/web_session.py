@@ -438,6 +438,8 @@ class WebLab:
                             rows.append(dict(index=i, error=analysis_error(error)))
                 self._counter_analysis, self._counter_analysis_key = rows, key
         flow = w.session.particle_flow
+        flow_fields = ('scattering_angle_deg', 'target', 'scattering') if w.current == 'rutherford' else (
+            'thickness_um', 'areal_density_g_cm2')
         result = dict(id=self.id, experiment=w.current, definition=self.info,
                     seed=w.seed, settings=self.settings(), time_s=self.time_s(),
                     running=instrument.running if instrument else w.session.running,
@@ -450,7 +452,7 @@ class WebLab:
                         for part in self.info['components']
                         if part['kind'] == 'instrument' and (part.get('devices') or part.get('device'))
                         and w.session.experiment.outputs},
-                    particle_flow=({key: flow[key] for key in ('thickness_um', 'areal_density_g_cm2') if key in flow}
+                    particle_flow=({key: flow[key] for key in flow_fields if key in flow}
                                    if flow is not None else None),
                     **self.counter_window_payload(window_cursor, instruments),
                     snapshots=self._snapshot_summaries,

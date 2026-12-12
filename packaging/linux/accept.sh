@@ -34,6 +34,7 @@ headless /usr/bin/nuclemu "$evidence/installed-candidate0"
 student sh -c 'mkdir -p "$HOME/.nuclemu" "$HOME/Documents/Lab files"; printf "%s\n" "{\"port\":18861,\"open_browser\":false}" > "$HOME/.nuclemu/launcher.json"'
 student cp "$samples/AEL.nuclemu" '/home/student/Documents/Lab files/AEL.nuclemu'
 student cp "$samples/BABS.nuclemu" '/home/student/Documents/Lab files/BABS.nuclemu'
+student cp "$evidence/installed-candidate0/RUTH.nuclemu" '/home/student/Documents/Lab files/RUTH.nuclemu'
 sha256sum /home/student/.nuclemu/launcher.json /home/student/Documents/'Lab files'/*.nuclemu > "$evidence/user-before.sha256"
 
 dpkg -i "$artifacts/nuclemu_0.0.1-1_amd64.deb"
@@ -52,7 +53,9 @@ import json,time,urllib.request
 for attempt in range(100):
     try:
         with urllib.request.urlopen('http://127.0.0.1:18861/api/catalog',timeout=.5) as response:
-            assert {r['id'] for r in json.load(response)['experiments']} == {'alpha', 'beta', 'counting'}
+            courses = {row['id']: row for row in json.load(response)['experiments']}
+            assert courses.keys() == {'alpha', 'beta', 'counting', 'rutherford'}
+            assert courses['rutherford']['short_code'] == 'RUTH'
         break
     except OSError:
         time.sleep(.1)

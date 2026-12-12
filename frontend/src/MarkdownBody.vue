@@ -6,7 +6,7 @@ import {studentDocument} from './studentMaterials'
 type Block = {kind: 'heading'; level: number; text: string; id: string}
   | {kind: 'image'; alt: string; src: string}
   | {kind: 'paragraph' | 'code'; text: string}
-  | {kind: 'list'; ordered: boolean; items: string[]}
+  | {kind: 'list'; start?: number; items: string[]}
   | {kind: 'table'; rows: string[][]}
 function blocks(source: string): Block[] {
   const lines = source.split(/\r?\n/), result: Block[] = []
@@ -39,13 +39,13 @@ function blocks(source: string): Block[] {
     }
     const list = /^\s*(?:(\d+)\. |[-*] )(.+)$/.exec(line)
     if (list) {
-      const ordered = !!list[1], items: string[] = []
+      const start = list[1] === undefined ? undefined : Number(list[1]), items: string[] = []
       while (i < lines.length) {
         const item = /^\s*(?:(\d+)\. |[-*] )(.+)$/.exec(lines[i])
-        if (!item || !!item[1] !== ordered) break
+        if (!item || (item[1] === undefined) !== (start === undefined)) break
         items.push(item[2]); i++
       }
-      result.push({kind: 'list', ordered, items}); continue
+      result.push({kind: 'list', start, items}); continue
     }
     const paragraph = [line]; i++
     while (i < lines.length && lines[i].trim() && !startsBlock(lines[i])) paragraph.push(lines[i++])
@@ -79,7 +79,8 @@ export default defineComponent({
       if (block.kind === 'heading') return h('h' + block.level, {id: block.id}, renderInline(block.text))
       if (block.kind === 'paragraph') return h('p', renderInline(block.text))
       if (block.kind === 'code') return h('pre', [h('code', block.text)])
-      if (block.kind === 'list') return h(block.ordered ? 'ol' : 'ul', block.items.map(item => h('li', renderInline(item))))
+      if (block.kind === 'list') return h(block.start === undefined ? 'ul' : 'ol', {start: block.start},
+        block.items.map(item => h('li', renderInline(item))))
       if (block.kind === 'table') return h('div', {class: 'reader-table', tabindex: 0, role: 'region', 'aria-label': '学生记录表，可横向滚动'},
         [h('table', [h('thead', [h('tr', block.rows[0].map(cell => h('th', {scope: 'col'}, renderInline(cell))))]),
           h('tbody', block.rows.slice(1).map(row => h('tr', row.map(cell => h('td', renderInline(cell))))))])])

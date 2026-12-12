@@ -7,6 +7,8 @@ import subprocess
 import time
 from urllib.request import Request, urlopen
 
+from verify import save_rutherford
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--samples', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
@@ -32,7 +34,7 @@ with (args.output / 'desktop.log').open('w') as log:
     for attempt in range(150):
         try:
             with urlopen(url + 'api/catalog', timeout=.5) as response:
-                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting'}
+                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'rutherford'}
             break
         except OSError:
             time.sleep(.2)
@@ -55,10 +57,19 @@ with (args.output / 'desktop.log').open('w') as log:
     time.sleep(2)
     subprocess.run(['scrot', str(args.output / 'default-browser.png')], check=True, timeout=10)
     samples = []
-    for name in ('AEL', 'BABS'):
-        path = args.samples / (name + '.nuclemu')
+    rutherford = args.output / 'RUTH.nuclemu'
+    save_rutherford(lambda *args: subprocess.run(['/usr/bin/nuclemu', *args], check=True, timeout=30), rutherford)
+    sources = {name: args.samples / (name + '.nuclemu') for name in ('AEL', 'BABS')}
+    sources['RUTH'] = rutherford
+    for name, path in sources.items():
         state = post('open_package', file=base64.b64encode(path.read_bytes()).decode())
         assert state['portable_loaded']
+        if name == 'RUTH':
+            assert state['definition']['id'] == 'rutherford' and state['definition']['short_code'] == 'RUTH'
+            measurement, = state['saved_measurements']
+            assert measurement['device'] == 'counter'
+            assert state['selected_observation']['exposure_s'] == 2.5
+            assert state['selected_observation']['counts'][0] > 0
         subprocess.run(['xdotool', 'windowactivate', '--sync', browser], check=True, timeout=10)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+r'], check=True, timeout=5)
         time.sleep(1)
