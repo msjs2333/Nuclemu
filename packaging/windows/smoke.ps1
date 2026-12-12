@@ -25,6 +25,7 @@ try {
     $cal | ConvertTo-Json | Set-Content -LiteralPath calibration.json -Encoding ASCII
     Invoke-Lab run alpha --set source_present=1 --enable-output alpha_detector --seed 187 --duration 3 --calibration calibration.json --package AEL.nuclemu
     Invoke-Lab run beta --set source_present=1 --enable-output beta_detector --seed 187 --window counter=1 --window counter_b=5 --duration 3 --package BABS.nuclemu
+    Invoke-Lab run compton --set source_mode=1 --set target_present=1 --set scattering_angle_deg=45 --enable-output compton_detector --seed 187 --duration 3 --package COMP.nuclemu
     Invoke-Lab run rutherford --set source_present=1 --set target=1 --set scattering_angle_deg=20 --enable-output rutherford_detector --seed 42 --window counter=1 --duration 2.5 --package RUTH.nuclemu
 
     $server = Start-Process -FilePath $exe -ArgumentList 'serve','--no-gui' -WorkingDirectory $out -PassThru -WindowStyle Hidden -RedirectStandardOutput "$out/service.out" -RedirectStandardError "$out/service.err"
@@ -37,7 +38,7 @@ try {
     } while ($true)
     $url = $line.Matches[0].Value
     $catalog = Invoke-RestMethod ($url + 'api/catalog')
-    $expectedCourses = @('alpha', 'beta', 'counting', 'rutherford')
+    $expectedCourses = @('alpha', 'beta', 'counting', 'compton', 'rutherford')
     $actualCourses = @($catalog.experiments.id | Sort-Object)
     if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
         throw "Unexpected built-in courses: $($actualCourses -join ',')"
@@ -48,7 +49,7 @@ try {
         $asset = Invoke-WebRequest ($url.TrimEnd('/') + $path) -UseBasicParsing
         if ($asset.RawContentLength -le 0) { throw "Missing asset: $path" }
     }
-    foreach ($sample in 'AEL','BABS','RUTH') {
+    foreach ($sample in 'AEL','BABS','COMP','RUTH') {
         $file = "$out/$sample.nuclemu"
         $inspection = Invoke-Lab files inspect $file | Out-String | ConvertFrom-Json
         $item = $inspection.records | Where-Object kind -eq measurement | Select-Object -First 1
@@ -75,6 +76,15 @@ try {
                     ForEach-Object { $_.counts[0] } | Measure-Object -Sum
                 if ($display.selected_observation.counts[0] -ne $expected.Sum) { throw "Counter readout mismatch: $($member.device)" }
             }
+        } elseif ($sample -eq 'COMP') {
+            $channels = New-Object 'int[]' 1024
+            foreach ($window in $products[0].windows) {
+                for ($i = 0; $i -lt 1024; $i++) { $channels[$i] += $window.counts[$i] }
+            }
+            if ($state.definition.id -ne 'compton' -or $state.definition.short_code -ne 'COMP' -or
+                $products[0].snapshot.device -ne 'mca' -or $products[0].snapshot.exposure_s -ne 3 -or
+                ($channels | Measure-Object -Sum).Sum -le 0 -or $state.selected_observation.exposure_s -ne 3 -or
+                ($channels -join ',') -ne ($state.selected_observation.counts -join ',')) { throw 'Compton spectrum mismatch' }
         } else {
             $product = $products[0]
             $windows = @($product.windows)
@@ -90,7 +100,7 @@ try {
         $confirmation = Post-Lab 'api/action' @{session=$state.id; action='freeze'}
         $null = Post-Lab 'api/action' @{session=$state.id; action='discard'; confirmation_id=$confirmation.confirmation_id}
     }
-    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration, beta dual-window and rutherford counter files reopened.'
+    Write-Output 'PASS: packaged catalog, alpha spectrum/calibration, beta dual-window, compton spectrum and rutherford counter files reopened.'
 } finally {
     if ($server -and !$server.HasExited) { $server.Kill(); $server.WaitForExit() }
     Pop-Location

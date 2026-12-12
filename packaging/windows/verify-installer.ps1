@@ -93,7 +93,7 @@ try {
         if ($gui.HasExited -or (Get-Date) -gt $deadline) { throw 'Installed Start menu GUI did not become ready' }
         Start-Sleep -Milliseconds 100
     } while ($true)
-    $expectedCourses = @('alpha', 'beta', 'counting', 'rutherford')
+    $expectedCourses = @('alpha', 'beta', 'counting', 'compton', 'rutherford')
     $actualCourses = @($catalog.experiments.id | Sort-Object)
     if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
         throw "GUI installed catalog mismatch: $($actualCourses -join ',')"

@@ -87,6 +87,9 @@ def exercise(app, output, home):
     command('run', 'beta', '--set', 'source_present=1', '--enable-output', 'beta_detector',
         '--seed', '187', '--window', 'counter=1', '--window', 'counter_b=5',
         '--duration', '3', '--package', 'BABS.nuclemu')
+    command('run', 'compton', '--set', 'source_mode=1', '--set', 'target_present=1',
+        '--set', 'scattering_angle_deg=45', '--enable-output', 'compton_detector',
+        '--seed', '187', '--duration', '3', '--package', 'COMP.nuclemu')
     command('run', 'rutherford', '--set', 'source_present=1', '--set', 'target=1',
         '--set', 'scattering_angle_deg=20', '--enable-output', 'rutherford_detector',
         '--seed', '42', '--window', 'counter=1', '--duration', '2.5', '--package', 'RUTH.nuclemu')
@@ -111,7 +114,7 @@ def exercise(app, output, home):
                 break
             assert monotonic() < deadline, logs
         with urlopen(url + 'api/catalog', timeout=10) as response:
-            assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'rutherford'}
+            assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = {urljoin(url, path) for path in re.findall(r'(?:href|src)="([^"#]+)', html)
@@ -122,7 +125,7 @@ def exercise(app, output, home):
             with urlopen(asset, timeout=10) as response:
                 assert response.read(), asset
         readings = {}
-        for name in ('AEL', 'BABS', 'RUTH'):
+        for name in ('AEL', 'BABS', 'COMP', 'RUTH'):
             file = output / (name + '.nuclemu')
             inspection = json.loads(command('files', 'inspect', file))
             record = next(row for row in inspection['records'] if row['kind'] == 'measurement')
@@ -148,6 +151,14 @@ def exercise(app, output, home):
                     assert display['selected_observation']['counts'][0] == sum(w['counts'][0] for w in product['windows'])
                 readings[name] = dict(exposure_s=3, a_windows=3, b_partial_windows=1,
                     counts=[sum(w['counts'][0] for w in p['windows']) for p in products])
+            elif name == 'COMP':
+                product, = products
+                counts = [sum(window['counts'][i] for window in product['windows']) for i in range(1024)]
+                assert state['definition']['id'] == 'compton' and state['definition']['short_code'] == 'COMP'
+                assert product['snapshot']['device'] == 'mca' and product['snapshot']['exposure_s'] == 3
+                assert state['selected_observation']['counts'] == counts and sum(counts) > 0
+                assert state['selected_observation']['exposure_s'] == 3
+                readings[name] = dict(channels=1024, counts=sum(counts), exposure_s=3)
             else:
                 product, = products
                 windows = product['windows']
@@ -216,7 +227,7 @@ def main():
     old_result = exercise(target, out / 'revision-1', home)
     saved = out / 'student-files'
     saved.mkdir()
-    for name in ('AEL.nuclemu', 'BABS.nuclemu', 'RUTH.nuclemu'):
+    for name in ('AEL.nuclemu', 'BABS.nuclemu', 'COMP.nuclemu', 'RUTH.nuclemu'):
         shutil.copy2(out / 'revision-1' / name, saved / name)
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in saved.iterdir()}
     # macOS drag replacement removes the old bundle; only program files live here.
