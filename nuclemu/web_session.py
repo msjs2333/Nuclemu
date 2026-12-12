@@ -3,6 +3,7 @@
 from copy import deepcopy
 from base64 import b64decode
 from dataclasses import asdict
+from decimal import Decimal
 from io import StringIO
 import json
 import sqlite3
@@ -194,7 +195,7 @@ class WebLab:
 
     def sync(self):
         now = self.clock()
-        elapsed = now - self.last_tick
+        elapsed = Decimal(str(now)) - Decimal(str(self.last_tick))
         self.last_tick = now
         if not self.frozen and not self.readonly:
             self.work.advance(elapsed)

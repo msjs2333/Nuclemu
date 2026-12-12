@@ -147,6 +147,8 @@ python -m unittest discover -s tests -p "test_cli*.py" -v
 
 新实验默认空源；有源采集须显式设置 `source_present=1` 并开启探测输出。`--window DEVICE=SECONDS` 可重复，为各仪器设置读数窗长。`--change "SECONDS,KEY=VALUE,..."` 的时刻从本轮开始计，必须严格位于 `--duration` 内；到时调用公共设置入口，采集门保持开启。相同时刻的参数写在同一个 change 中。它不与 `--step` 或 `--background` 混用。
 
+`SECONDS` 可以写成无单位的小数。CLI 先按十进制时刻求差，再逐段推进至换工况时刻和定时终点。输入按 1 s 基准边界、换工况、定时到期及统计窗结束等时刻结算。累计可读曝光与计数可包含已结算的部分窗，最近完整统计窗的读数在该窗完成时更新。
+
 ```powershell
 python -m nuclemu run beta --seed 42 --set source_present=1 --set foil_spec_um=100 --set foil_count=0 --enable-output beta_detector --window counter=1 --window counter_b=5 --duration 5 --change "2.5,foil_count=4" --package beta-windows.nuclemu
 python -m nuclemu files inspect beta-windows.nuclemu

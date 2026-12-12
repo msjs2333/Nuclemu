@@ -670,12 +670,13 @@ class Session:
             if self._instruments is not None:
                 self._instruments.note_settings(changed)
 
-    def advance(self, seconds: Number) -> None:
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+    def advance(self, seconds: Number | Decimal) -> None:
+        """Advance the physical clock by a duration in seconds."""
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float, Decimal)):
             raise ValueError("Expected a duration in seconds")
-        if not isfinite(seconds) or seconds < 0:
+        finite = seconds.is_finite() if isinstance(seconds, Decimal) else isfinite(seconds)
+        if not finite or seconds < 0:
             raise ValueError("Duration must be finite and nonnegative")
-        # Decimal arithmetic keeps ten advances of 0.1 s on the 1 s boundary.
         target = self._future_time(seconds)
         if self._instruments is not None:
             self._instruments.advance(target)
@@ -695,10 +696,17 @@ class Session:
                 self._next_window += 1
         self._time = target
 
-    def _future_time(self, seconds: Number) -> Decimal:
-        target = self._time + Decimal(str(seconds))
+    def _future_time(self, seconds: Number | Decimal) -> Decimal:
+        if isinstance(seconds, Decimal):
+            # Check the binary64 clock range before adding a large Decimal.
+            if not isfinite(seconds):
+                raise ValueError("Duration is outside the physical clock range")
+            delta = seconds
+        else:
+            delta = Decimal(str(seconds))
+        target = self._time + delta
         resolved = float(target)
-        if not isfinite(resolved) or (seconds > 0 and resolved <= float(self._time)):
+        if not isfinite(resolved) or (delta > 0 and resolved <= float(self._time)):
             raise ValueError("Duration is below the physical clock resolution or outside its range")
         return target
 

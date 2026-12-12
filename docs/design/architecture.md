@@ -18,6 +18,8 @@
 
 每场实验有一个实验室坐标时刻 `t_lab`，由会话内核推进。变速改变墙钟等待时间；模型可在同一物理区间内按窗积分、按道抽样或处理有时间关联的事件。世界暂停时状态冻结，关采集门只停止记录，已活化样品仍会衰变。
 
+CLI 按十进制换工况时刻求相邻时刻之差，Web 按十进制墙钟时刻求差，再乘当前倍率。所得时长用于推进实验室时钟。曝光按开门区间累计，输入每次结算后更新累计可读曝光与计数，其中可包含当前统计窗已结算的部分。最近完整统计窗的读数在统计窗完成时更新。
+
 ### 图形和命令行的公共调用
 
 两个入口由 `discover(paths)` 取得实验定义，再创建 `Session(experiment, seed)`。命令行可以一次推进整段曝光，图形端可以分多次推进。设置值、开始与停止操作都落在实验室时钟上。下面用 α 谱仪核对同轮暂停续采与清空后的新轮次：
@@ -123,9 +125,9 @@ assert session.instrument("a").exposure_s == 10
 
 初始探测输出和仪器门均关闭。`set_output` 只控制探测输出，`start` / `stop` 的 `device` 只控制指定仪器；省略 `device` 时作用于全部仪器，不改变探测开关。`running` 表示至少一台仪器在采集，`clock_running` 表示至少有探测输出或仪器需要时间。所有需求停止后 `advance` 保持原时刻；若最后一个定时门在一次大步推进中途结束，则停在到期点。探测器单独运行也推进时间，关闭的仪器不累计曝光；仪器开门而输入关闭时仍累计曝光和合法的零计数。
 
-`instrument(id)` 返回不可变状态，含 `running`、该仪器的测量轮次 `acquisition`、当前开门周期 `cycle`、累计有效 `exposure_s` 和 `remaining_s`。状态曝光包含尚未封闭的末窗；`counts` 与 `readable_exposure_s` 则只表示已封闭、可以一起报告的累计读数与曝光。原有无参数的 `active_acquisition` 在所有活动门编号相同时返回该编号，否则返回 `None`；独立仪器的命令应使用 `instrument(id)`，并用 `cycle` 识别不同开门周期。
+`instrument(id)` 返回不可变状态，含 `running`、该仪器的测量轮次 `acquisition`、当前开门周期 `cycle`、累计有效 `exposure_s` 和 `remaining_s`。`exposure_s` 包含尚未结算的曝光。`counts` 与 `readable_exposure_s` 成对表示已结算的累计读数与曝光。原有无参数的 `active_acquisition` 在所有活动门编号相同时返回该编号，否则返回 `None`；独立仪器的命令应使用 `instrument(id)`，并用 `cycle` 识别不同开门周期。
 
-独立门的输入结算使用 1 s 基准区间，操作时刻和仪器窗边界可进一步细分该区间；每台仪器的计数统计窗由自己的 `window_s` 决定，例如 β 的 A 为 1 s、B 为 5 s，不能把输入结算区间当作两窗的显示读数。刷新不会结算新的输入；设置、探测开关和实际门变更先结清操作时刻前的区间，再应用操作。在上述理想分接测试中，两台同时开门的仪器逐窗读数相等，A 的两个连续 5 s 门的总数等于同期 B 的一个 10 s 门。相同种子和完整操作时间线在不同刷新、变速和推进批次下得到相同读数。区间模型不提供脉冲到达时刻，也不支持事后任意切开已累计的窗。
+独立门的输入结算使用 1 s 基准区间，实际操作、定时到期和仪器窗结束也可划定结算边界。每台仪器的计数统计窗由自己的 `window_s` 决定，例如 β 的 A 为 1 s、B 为 5 s。刷新按既有边界推进。设置、探测开关和实际门变更先结清操作时刻前的区间，再应用操作。在上述理想分接测试中，两台同时开门的仪器逐窗读数相等，A 的两个连续 5 s 门的总数等于同期 B 的一个 10 s 门。相同种子和完整操作时间线在不同刷新、变速和推进批次下得到相同读数。区间模型不提供脉冲到达时刻，也不支持事后任意切开已累计的窗。
 
 这项复现约定要求物理操作时间线也相同。另一台仪器在窗内开关门会增加区间边界；统计率模型因此可能在相同种子下产生不同的具体样本，而其区间分布仍由模型规定。例如同为 B 采集 10 s，增加 A 在 2.4 s 关门的操作，B 的固定种子计数可改变。同一场中实际共用输入的仪器仍逐区间严格相等，前后区间的计数严格相加。此接口没有固定的潜在事件流；需要跨不同门操作保持同一条事件实现的课程，须另行提供相应的信号模型。
 
@@ -141,7 +143,7 @@ assert session.instrument("a").exposure_s == 10
 
 执行 `python -m examples.acquisition_rounds` 可核对以下流程：42、47、18 次的三个完整 1 s 窗，在目标 100 次时得到 107 次、3 s；每 0.1 s 一个确定性脉冲，手停 2.4 s 再续采 0.6 s，保持同一轮次并得到 30 次、3 s。暂停期间输入不属于这台仪器。操作引起的部分窗只累计读数，不提前触发定计数判停；例如统计窗为 2 s，即使手动暂停于 1.5 s 时已超过计数目标，仍能续采到完整 2 s 窗再判停。
 
-`snapshot(device, cache=True, writer=None)` 保存当时已经可读的累计状态，不调用模型、不停门。返回不可变 `Snapshot`，含快照 ID、设备、轮次、按键时刻 `time_s`、读数对应的 `exposure_s`、累计 `counts` 和保留工况的 `segments`；`cache=False` 仅查看，`Session.snapshots` 仅含显式保存的快照。可注入 `writer(snapshot)`，成功后才加入缓存；失败不加入快照，也不停门或丢弃读数。采到 3 s 和 5 s 保存两次，旧快照保持 3 s。若在 5.4 s 保存而最后已读窗截止 5 s，保存的是 5 s 的读数和曝光。`results.snapshot_product(experiment, snapshot, seed)` 将其转换为可导出的测量产品。快照不以当前门时钟代替实际已有数据的曝光。
+`snapshot(device, cache=True, writer=None)` 保存当时已经可读的累计状态，不调用模型、不停门。返回不可变 `Snapshot`，含快照 ID、设备、轮次、按键时刻 `time_s`、读数对应的 `exposure_s`、累计 `counts` 和保留工况的 `segments`；`cache=False` 仅查看，`Session.snapshots` 仅含显式保存的快照。可注入 `writer(snapshot)`，成功后才加入缓存；失败不加入快照，也不停门或丢弃读数。采到 3 s 和 5 s 保存两次，旧快照保持 3 s。若在 5.4 s 保存而输入已结算至 5 s，保存的是 5 s 的读数和曝光。`results.snapshot_product(experiment, snapshot, seed)` 将其转换为可导出的测量产品。快照不以当前门时钟代替实际已有数据的曝光。
 
 清空确认使用 `request = begin_clear(device)`，再调用 `finish_clear(device, request.token, choice, writer=None)`，其中 `choice` 为 `save`、`discard` 或 `cancel`。开始确认时只结清并暂缓目标仪器，返回固定读数和防止旧确认生效的 token，其他仪器和探测输出继续运行。`save` 可先调用 `writer(snapshot)` 写入外部缓存，成功后加入显式快照并清空当前仪器；`discard` 直接清空，均保留已有快照和历史记录。取消或写入异常恢复原轮次、读数和剩余曝光，异常仍报告给调用方。重复提交已结束的 token 报错。程序执行独立重测可直接用 `clear(device=...)`；省略设备表示清全部仪器。
 
@@ -151,7 +153,7 @@ assert session.instrument("a").exposure_s == 10
 
 `results.round_document(info)` 将轮次元数据转为 JSON 安全结构，包含初始目标及 `target_changes`。`configuration_document(session)` 提供初始设置、全实验按序生效的设置与输出开关变化，以及末态；轮次间的变更也会记录。文件读取层可将已验证的元数据、快照和配置历史转换为 `acquisition` 中的公开不可变数据类，再调用 `Session.reopen(experiment, seed=0, *, settings, time_s=0, rounds=(), snapshots=(), configuration_history=(), acquisition_settings=None, random_stream=None)`。`acquisition_settings` 按设备提供 `duration_s`、`count_limit`、`window_s`，作为待机时的采集设置载入；`random_stream` 携带已保存的随机流方案、种子和代次，重开时递增代次并派生新流，供后续新测量复验。工厂验证曝光、通道、累计计数、设备及轮次关联，只接受当前课程的规范设置；历史设置保留在原记录中，不经实时命令转换。重开后所有门和探测输出关闭，当前曝光和计数为零；按开始才建立新轮，编号接在原设备最后轮次之后，快照编号也继续分配。重开不恢复随机源进度，不补造未保存的末段，也不表示从原随机过程精确续跑。
 
-所有入口用 `Session.configure(values)` 提交一次设置批次。框架先调用课程可选的 `Experiment.normalize_settings`，完整验证后结清一次旧工况并统一更新；单键 `set` 使用相同边界。课程回调只负责本课程旧实时命令的转换和歧义诊断，档案读取保留原始设置，不通过此 setter 迁移历史。失败批次不改变配置、已得统计、门状态或随机源。
+所有入口用 `Session.configure(values)` 提交一次设置批次。框架先调用课程可选的 `Experiment.normalize_settings`，完整验证后结清一次旧工况并统一更新；单键 `set` 使用相同边界。课程回调只负责本课程旧实时命令的转换和歧义诊断，档案读取保留原始设置，不通过此 setter 迁移历史。失败批次不改变配置、已得统计、门状态或随机源。Web 和 Workbench 的参数设置、开始时长和仿真倍率支持无单位的数字字符串，布尔值会被拒绝。
 
 ### 具名选项、本底识别与课程分组
 
