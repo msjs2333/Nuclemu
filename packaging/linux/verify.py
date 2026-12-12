@@ -17,6 +17,12 @@ def save_compton(invoke, path):
            '--seed', '187', '--duration', '3', '--package', path)
 
 
+def save_rutherford(invoke, path):
+    invoke('run', 'rutherford', '--set', 'source_present=1', '--set', 'target=1',
+           '--set', 'scattering_angle_deg=20', '--enable-output', 'rutherford_detector',
+           '--seed', '42', '--window', 'counter=1', '--duration', '2.5', '--package', path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cli', required=True, type=Path)
@@ -55,7 +61,7 @@ def main():
 
         with urlopen(url + 'api/catalog', timeout=10) as response:
             catalog = json.load(response)
-        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting', 'compton'}
+        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = set(re.findall(r'(?:href|src)="(/[^"]+)"', html))
@@ -65,9 +71,12 @@ def main():
                 assert response.read(), asset
         measurements = {}
         compton = args.output / 'COMP-measured.nuclemu'
+        rutherford = args.output / 'RUTH-measured.nuclemu'
         save_compton(invoke, compton)
+        save_rutherford(invoke, rutherford)
         sources = {sample: args.samples / (sample + '.nuclemu') for sample in ('AEL', 'BABS')}
         sources['COMP'] = compton
+        sources['RUTH'] = rutherford
         for sample, source in sources.items():
             listing = json.loads(invoke('files', 'inspect', source))
             record = next(r for r in listing['records'] if r['kind'] == 'measurement')
@@ -103,6 +112,14 @@ def main():
                 assert state['definition']['id'] == 'compton' and state['definition']['short_code'] == 'COMP'
                 assert product['snapshot']['device'] == 'mca' and product['snapshot']['exposure_s'] == 3
                 assert len(counts) == 1024 and sum(counts) > 0
+            if sample == 'RUTH':
+                product, = products
+                windows = product['windows']
+                assert state['definition']['id'] == 'rutherford' and state['definition']['short_code'] == 'RUTH'
+                assert product['snapshot']['device'] == 'counter' and product['snapshot']['exposure_s'] == 2.5
+                assert [w['complete'] for w in windows] == [True, True, False]
+                assert [w['end_exposure_s'] - w['start_exposure_s'] for w in windows] == [1, 1, .5]
+                assert sum(w['counts'][0] for w in windows) > 0
             # Re-export all items through this binary's service and reopen with CLI.
             request = Request(url + 'api/download', json.dumps(dict(session=session, scope='experiment')).encode(),
                               {'Content-Type': 'application/json'})

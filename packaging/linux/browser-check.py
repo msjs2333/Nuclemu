@@ -7,7 +7,7 @@ import subprocess
 import time
 from urllib.request import Request, urlopen
 
-from verify import save_compton
+from verify import save_compton, save_rutherford
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--samples', type=Path, required=True)
@@ -34,7 +34,7 @@ with (args.output / 'desktop.log').open('w') as log:
     for attempt in range(150):
         try:
             with urlopen(url + 'api/catalog', timeout=.5) as response:
-                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'compton'}
+                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
             break
         except OSError:
             time.sleep(.2)
@@ -58,9 +58,13 @@ with (args.output / 'desktop.log').open('w') as log:
     subprocess.run(['scrot', str(args.output / 'default-browser.png')], check=True, timeout=10)
     samples = []
     compton = args.output / 'COMP.nuclemu'
-    save_compton(lambda *args: subprocess.run(['/usr/bin/nuclemu', *args], check=True, timeout=30), compton)
+    rutherford = args.output / 'RUTH.nuclemu'
+    invoke = lambda *args: subprocess.run(['/usr/bin/nuclemu', *args], check=True, timeout=30)
+    save_compton(invoke, compton)
+    save_rutherford(invoke, rutherford)
     sources = {name: args.samples / (name + '.nuclemu') for name in ('AEL', 'BABS')}
     sources['COMP'] = compton
+    sources['RUTH'] = rutherford
     for name, path in sources.items():
         state = post('open_package', file=base64.b64encode(path.read_bytes()).decode())
         assert state['portable_loaded']
@@ -70,6 +74,12 @@ with (args.output / 'desktop.log').open('w') as log:
             assert measurement['device'] == 'mca'
             assert state['selected_observation']['exposure_s'] == 3
             assert len(state['selected_observation']['counts']) == 1024 and sum(state['selected_observation']['counts']) > 0
+        if name == 'RUTH':
+            assert state['definition']['id'] == 'rutherford' and state['definition']['short_code'] == 'RUTH'
+            measurement, = state['saved_measurements']
+            assert measurement['device'] == 'counter'
+            assert state['selected_observation']['exposure_s'] == 2.5
+            assert state['selected_observation']['counts'][0] > 0
         subprocess.run(['xdotool', 'windowactivate', '--sync', browser], check=True, timeout=10)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+r'], check=True, timeout=5)
         time.sleep(1)

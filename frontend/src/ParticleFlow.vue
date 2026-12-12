@@ -2,7 +2,8 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 type ComptonDiagram = {sourceMode: number; targetPresent: boolean; angleDeg: number}
 const props = defineProps<{
-  sourcePresent: boolean; spectrum: boolean; foilPresent: boolean; enabled: boolean; compton?: ComptonDiagram
+  sourcePresent: boolean; spectrum: boolean; foilPresent: boolean;
+  scatteringAngle?: number; scattering?: boolean; enabled: boolean; compton?: ComptonDiagram
 }>()
 const comptonLabel = computed(() => {
   if (!props.compton) return undefined
@@ -38,7 +39,7 @@ function geometry() {
   detector = point('silicon', false) ?? point('beta-probe', false)
   restart()
 }
-function beam(g: CanvasRenderingContext2D, start: Point, end: Point, color: string, phase: number) {
+function comptonBeam(g: CanvasRenderingContext2D, start: Point, end: Point, color: string, phase: number) {
   const angle = Math.atan2(end.y - start.y, end.x - start.x)
   g.strokeStyle = g.fillStyle = color
   g.lineWidth = 1.5
@@ -80,10 +81,10 @@ function paintCompton(g: CanvasRenderingContext2D, {sourceMode, targetPresent, a
     g.fillText(`${angleDeg}°`, target.x + (arc + 20) * Math.cos(angle / 2),
       target.y + (arc + 20) * Math.sin(angle / 2) - 4)
   }
-  if (reference) beam(g, origin, probe, '#a95d28', phase)
+  if (reference) comptonBeam(g, origin, probe, '#a95d28', phase)
   if (sourceMode === 1) {
-    beam(g, origin, target, '#a95d28', phase)
-    if (targetPresent) beam(g, target, probe, '#246aab', phase)
+    comptonBeam(g, origin, target, '#a95d28', phase)
+    if (targetPresent) comptonBeam(g, target, probe, '#246aab', phase)
   }
 
   g.fillStyle = g.strokeStyle = '#344758'
@@ -99,6 +100,15 @@ function paintCompton(g: CanvasRenderingContext2D, {sourceMode, targetPresent, a
     if (filled) g.fill()
     else { g.clearRect(point.x - 3, point.y - 3, 6, 6); g.stroke() }
     g.fillText(name, point.x, point.y + labelOffset)
+  }
+}
+function beam(g: CanvasRenderingContext2D, from: Point, to: Point, phase: number, color: string) {
+  g.fillStyle = color; g.globalAlpha = .72
+  for (let i = 0; i < 6; i++) {
+    const position = (phase + i / 6) % 1
+    g.beginPath()
+    g.arc(from.x + (to.x - from.x)*position, from.y + (to.y - from.y)*position, 2, 0, Math.PI * 2)
+    g.fill()
   }
 }
 function paint(now: number) {
@@ -123,7 +133,10 @@ function paint(now: number) {
       g.globalAlpha = .42; g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill()
       g.globalAlpha = .28; g.beginPath(); g.moveTo(x - 3.5, y + 1); g.lineTo(x, y); g.stroke()
     }
-    if (props.sourcePresent) {
+    if (props.sourcePresent && props.scatteringAngle != null && foilIn && foilOut) {
+      beam(g, source, {x: detector.x, y: source.y}, phase, '#bd642e')
+      if (props.scattering) beam(g, {x: (foilIn.x + foilOut.x)/2, y: source.y}, detector, phase + .07, '#c88448')
+    } else if (props.sourcePresent) {
       const rays = props.spectrum ? 7 : 11
       for (let ray = 0; ray < rays; ray++) {
         const angle = centre + (ray / (rays - 1) - .5) * spread * 2
@@ -157,7 +170,7 @@ function restart() {
   cancelAnimationFrame(frame); frame = 0
   if (canvas.value) paint(performance.now())
 }
-watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent, props.compton], restart)
+watch(() => [props.enabled, props.sourcePresent, props.spectrum, props.foilPresent, props.scatteringAngle, props.scattering, props.compton], restart)
 onMounted(() => {
   resize = new ResizeObserver(geometry); resize.observe(canvas.value!)
   visibility = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; geometry() })

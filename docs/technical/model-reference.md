@@ -1,6 +1,6 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计和康普顿散射四项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)与 [康普顿散射](../student/compton.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射和卢瑟福散射五项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)与 [卢瑟福散射](../student/rutherford.md)。
 
 <a id="alpha"></a>
 
@@ -75,3 +75,19 @@ R_peak(θ) = K × (dσ_KN/dΩ (θ)) × ε_peak(E'(θ)),   K = 2.0 s⁻¹/(mb/sr)
 仅当 `source_mode = 1`（Cs-137 散射源）且 `target_present = 1`（铝散射柱）时产生散射全能峰；`source_mode = 2`（γ 刻度参考源）直接对准探测器（与散射体和角度无关），发射 Co-57（0.1221 MeV）、Na-22（0.5110 MeV）、Cs-137（0.6617 MeV）三条单色参考线，每线期望计数率均为 `30.0 s⁻¹`。高斯分辨标准差 `σ(E) = 0.018 × sqrt(E / 0.6617) MeV`，电子学映射 `0.001 MeV/道`（0–1023 道，舍弃非正与超量程事件）。所有源模式下存在 `6.0 s⁻¹` 环境本底，`source_mode = 1` 时额外叠加 `2.0 s⁻¹` 屏蔽漏射本底（无靶有源总本底 `8.0 s⁻¹`），道权重按 `w_k ∝ exp(−k / 350)` 归一化。
 
 模型不模拟探测器晶体内康普顿散射逃逸形成的康普顿连续台、周边屏蔽与结构材料大角度散射再入射晶体形成的反散射峰、电子束缚能多普勒展宽、散射体内二次散射与自吸收、探测臂有限张角非对称、电子学死时间与脉冲堆积。冻结 `SignalOutput.response` 字符串、理论预期核对表与复验入口见 [康普顿散射技术参考](compton.md)、[教师用书](../teacher/compton.md) 与 [康普顿散射设计稿](../design/compton-scattering.md)。公开物理依据见 [Geant4 Compton Scattering](https://geant4.web.cern.ch/documentation/dev/prm_html/PhysicsReferenceManual/electromagnetic/gamma_incident/compton/compton.html)、[NIST CODATA](https://physics.nist.gov/cuu/Constants/) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
+
+<a id="rutherford"></a>
+
+## 卢瑟福散射的有效单次库仑散射模型
+
+当前课程（ID `rutherford`，短码 `RUTH`）采用真空固定靶、无反冲、单次库仑散射近似，入射粒子为 ²⁴¹Am 准直 α 束（`E_α = 5.486 MeV`，`z = 2`），常数取 CODATA 推荐值 `αħc = 1.4399645 MeV·fm`（保留至 7 位小数）与定义精确值 `N_A = 6.02214076 × 10²³ mol⁻¹`。薄靶厚度均取 `t = 1.0 µm = 1.0 × 10⁻⁴ cm`：金箔（Au，`Z = 79`，`ρ = 19.32 g/cm³`，`M = 196.96657 g/mol`，`n_Au t = 5.907 × 10¹⁸ cm⁻²`）与铝箔（Al，`Z = 13`，`ρ = 2.70 g/cm³`，`M = 26.98154 g/mol`，`n_Al t = 6.026 × 10¹⁸ cm⁻²`）。金箔卢瑟福截面点角度前置因子为 `1.0749 b/sr`。
+
+探测器准直圆孔对靶心半角 `α_a = 2.0°`（立体角 `ΔΩ = 2π(1 − cos α_a) = 3.828 × 10⁻³ sr`），开放标称散射角为 `10°–45°` 整数角（避开 `0°` 奇点与直射束晕区）。模型在 `10°–45°` 各整数角上以等立体角（`cos ρ` 均匀、`nr = 20, nphi = 48`）二维中点网格预计算孔径平均截面 `⟨dσ_R/dΩ⟩(θ₀)`，在 `10°` 处相对加密收敛值偏差约 `3.08 × 10⁻⁶`（有限张角使 `10°` 净率比点角度公式高出约 `8.5%`）。
+
+有效准直束流 `I_0 = 5.0 × 10⁶ s⁻¹`（含固定灵敏效率），真空室本底率 `R_bg = 0.2 s⁻¹`（空源或无靶均为 `0.2 s⁻¹`），总期望率为：
+
+```text
+R(θ₀) = 0.2 + I_0 · (n_t t) · ΔΩ · ⟨dσ_R / dΩ⟩(θ₀)    (s⁻¹)
+```
+
+仅当 `source_present = 1` 且 `target ∈ {1, 2}` 时包含散射项；单窗计数器在各有效曝光区间内按 `Poisson(R · Δt)` 独立抽样。同角度下 Au/Al 期望净率比等于 `(79/13)² × (n_Au t / n_Al t) ≈ 36.20`。模型明确不模拟箔内能损、Molière 多次小角散射、核反冲修正（Al 在 `10°–20°` 区间 `< 2%`）、电子屏蔽与探测器死时间。详见 [卢瑟福散射技术参考](rutherford.md) 与 [教师用书](../teacher/rutherford.md)。

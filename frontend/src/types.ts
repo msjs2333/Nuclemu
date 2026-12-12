@@ -73,7 +73,8 @@ export interface State {
     window_prefix_exposure_s?: number; window_prefix_counts?: number[]} | null
   instruments: Record<string, NonNullable<State['instrument']> & {running: boolean; exposure_s: number; remaining_s: number | null}>
   counter_windows: Record<string, {number: number; start_exposure_s: number; end_exposure_s: number; counts: number[]; complete: boolean; parts: {start_s: number; end_s: number; settings: Record<string, number>}[]}[]>
-  particle_flow: {thickness_um?: number; areal_density_g_cm2?: number} | null
+  particle_flow: {thickness_um?: number; areal_density_g_cm2?: number; scattering_angle_deg?: number;
+    target?: 'Au' | 'Al' | null; scattering?: boolean} | null
   calibration_context: CalibrationContext
   calibrated_devices: string[]
   draft_error?: string

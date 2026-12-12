@@ -7,7 +7,7 @@ type ListItem = {text: string; code?: string}
 type Block = {kind: 'heading'; level: number; text: string; id: string}
   | {kind: 'image'; alt: string; src: string}
   | {kind: 'paragraph' | 'code'; text: string}
-  | {kind: 'list'; ordered: boolean; items: ListItem[]}
+  | {kind: 'list'; start?: number; items: ListItem[]}
   | {kind: 'table'; rows: string[][]}
 const fence = /^(\s*)```/
 const listItem = /^(\s*)(?:(\d+)\. |[-*] )(.+)$/
@@ -50,7 +50,8 @@ function blocks(source: string): Block[] {
     }
     const list = listItem.exec(line)
     if (list) {
-      const ordered = !!list[2], items: ListItem[] = []
+      const start = list[2] === undefined ? undefined : Number(list[2]), ordered = start !== undefined
+      const items: ListItem[] = []
       while (i < lines.length) {
         const item = listItem.exec(lines[i])
         if (!item || !!item[2] !== ordered) break
@@ -64,7 +65,7 @@ function blocks(source: string): Block[] {
         }
         items.push(entry)
       }
-      result.push({kind: 'list', ordered, items}); continue
+      result.push({kind: 'list', start, items}); continue
     }
     const paragraph = [line]; i++
     while (i < lines.length && lines[i].trim() && !startsBlock(lines[i])) paragraph.push(lines[i++])
@@ -98,7 +99,7 @@ export default defineComponent({
       if (block.kind === 'heading') return h('h' + block.level, {id: block.id}, renderInline(block.text))
       if (block.kind === 'paragraph') return h('p', renderInline(block.text))
       if (block.kind === 'code') return h('pre', [h('code', block.text)])
-      if (block.kind === 'list') return h(block.ordered ? 'ol' : 'ul', block.items.map(item => h('li', [
+      if (block.kind === 'list') return h(block.start === undefined ? 'ul' : 'ol', {start: block.start}, block.items.map(item => h('li', [
         ...renderInline(item.text), item.code === undefined ? null : h('pre', [h('code', item.code)]),
       ])))
       if (block.kind === 'table') return h('div', {class: 'reader-table', tabindex: 0, role: 'region', 'aria-label': '学生记录表，可横向滚动'},

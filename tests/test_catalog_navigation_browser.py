@@ -86,7 +86,7 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(body).to_contain_text('选择课程与装置')
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
-        expect(links).to_have_text(['α学生章', '康普顿散射学生章', 'β学生章', '计数统计学生章'])
+        expect(links).to_have_text(['α学生章', '康普顿散射学生章', 'β学生章', '计数统计学生章', '卢瑟福散射学生章'])
         body.get_by_role('button', name='α学生章', exact=True).click()
         expect(body).to_contain_text('实验简介与目的')
         expect(self.page.locator('#student-page-title')).to_contain_text('α')

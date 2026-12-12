@@ -46,15 +46,17 @@ function joinLayout(root: HTMLElement, figure: HTMLElement) {
 }
 function layout(root: HTMLElement) {
   const images = Array.from(root.querySelectorAll<HTMLImageElement>('.rig-cell img'))
+  const scatteringRig = images.some(image => image.dataset.scatteringAngle !== undefined)
   const metrics = images.map(image => {
     const box = silhouettes[image.dataset.asset!] ?? silhouettes[image.dataset.illustration!]
     const cell = image.parentElement!
     const [width,height,left,top,right,foot] = box
     const cellWidth = cell.clientWidth, cellHeight = cell.clientHeight
-    const scale = Math.min(cellWidth * .90 / (right-left), cellHeight * .82 / (foot-top))
-    return {image,cellWidth,cellHeight,width,height,left,right,foot,scale,
+    const physical = ['source','foil','silicon','beta-probe'].includes(image.dataset.illustration!)
+    const scale = Math.min(cellWidth * .90 / (right-left), cellHeight * (scatteringRig && physical ? .62 : .82) / (foot-top))
+    return {image,cellWidth,cellHeight,width,height,left,top,right,foot,scale,physical,
       beam: foot-height*Number(image.dataset.beamY),
-      physical: ['source','foil','silicon','beta-probe'].includes(image.dataset.illustration!)}
+      scatteringAngle: image.dataset.scatteringAngle}
   })
   const physical = metrics.filter(m => m.physical)
   const beamHeight = physical.length ? Math.min(...physical.map(m => m.beam*m.scale)) : 0
@@ -62,18 +64,28 @@ function layout(root: HTMLElement) {
     symbol, height: symbol.parentElement!.clientHeight,
   }))
   for (const m of metrics) {
-    const scale = m.physical ? beamHeight/m.beam : m.scale
+    let scale = m.physical ? beamHeight/m.beam : m.scale
+    let top = m.cellHeight*.90-m.foot*scale
+    if (m.scatteringAngle !== undefined) {
+      // Leave headroom for the raised detector and compress its travel to fit the scene.
+      scale *= .8
+      const detectorBeam = m.foot - m.beam
+      const directBeamY = m.cellHeight*.90 - beamHeight
+      const availableLift = Math.max(0, directBeamY - (detectorBeam - m.top)*scale - m.cellHeight*.04)
+      const lift = availableLift * Math.tan(Number(m.scatteringAngle) * Math.PI / 180)
+      top = directBeamY - detectorBeam*scale - lift
+    }
     // All physical feet sit on the same plane, including instruments whose
     // transparent canvases have very different bottom padding.
     Object.assign(m.image.style, {
       width: `${m.width*scale}px`, height: `${m.height*scale}px`,
       left: `${(m.cellWidth-(m.right+m.left)*scale)/2}px`,
-      top: `${m.cellHeight*.90-m.foot*scale}px`,
+      top: `${top}px`,
     })
     const material = m.image.parentElement!.querySelector<HTMLElement>('.foil-material')
     if (material) Object.assign(material.style, {
       left: `${(m.cellWidth-(m.right+m.left)*scale)/2 + m.width*scale*.53}px`,
-      top: `${m.cellHeight*.90-m.foot*scale + m.height*scale*.44}px`,
+      top: `${top + m.height*scale*.44}px`,
     })
   }
   for (const {symbol, height} of symbols) {
@@ -93,7 +105,9 @@ import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {drawConnections} from '/draw.js'
 import type {Part, Edge} from './types'
 
-const props = defineProps<{parts: Part[]; edges?: Edge[]; variants?: Record<string, string>}>()
+const props = defineProps<{parts: Part[]; edges?: Edge[]; variants?: Record<string, string>;
+  foilMaterial?: string | null; scatteringAngle?: number}>()
+const material = computed(() => props.foilMaterial === undefined ? 'Al' : props.foilMaterial)
 const nodes = computed(() => props.parts.map(part => {
   const asset = props.variants?.[part.id] ?? part.illustration ?? ''
   return {part, asset, port: ports.get(asset) ?? ports.get(part.illustration ?? '')}
@@ -110,6 +124,7 @@ onMounted(() => {
 onBeforeUnmount(() => shared?.release())
 watch(() => props.parts.map(p => `${p.id}:${p.illustration}`).join('|'), paint, {flush: 'post'})
 watch(() => props.variants, paint, {flush: 'post'})
+watch(() => props.scatteringAngle, paint, {flush: 'post'})
 watch(() => props.edges, edges => {
   if (wiring.value && edges) drawConnections(wiring.value, edges)
 }, {flush: 'post'})
@@ -121,9 +136,10 @@ watch(() => props.edges, edges => {
     <div v-for="{part, asset, port} in nodes" :key="part.id" class="rig-cell">
       <img v-if="port" :data-node="part.id" :data-illustration="part.illustration" :data-asset="asset" :data-in-x="port.inX" :data-out-x="port.outX"
         :data-beam-y="port.beamY" :data-out-y="port.outY"
+        :data-scattering-angle="part.parameters.includes('scattering_angle_deg') ? scatteringAngle : undefined"
         :src="'/rig-' + asset + '.webp'" alt="" draggable="false">
       <div v-else class="rig-symbol" :data-node="part.id">{{ part.label }}</div>
-      <span v-if="port && part.illustration === 'foil' && asset !== 'foil-empty'" class="foil-material">Al</span>
+      <span v-if="port && part.illustration === 'foil' && asset !== 'foil-empty' && material" class="foil-material">{{ material }}</span>
     </div>
   </div>
 </template>
