@@ -2,11 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from math import isclose, isfinite
 from types import MappingProxyType
 
 from .acquisition import (ConfigurationChange, InstrumentWindow, RoundInfo, SettingChange, Snapshot,
-                          TargetChange, WindowChange, _check_snapshot_binding, _check_window_length)
+                          TargetChange, WindowChange, _check_snapshot_binding, _window_deadline)
 from .core import Measurement, SignalBinding
 from .responses import response_id
 
@@ -180,16 +181,17 @@ def load_history(experiment, time_s, rounds, snapshots, history):
                 or any(type(v) is not int or v < 0 or v > total for v, total in zip(prefix_counts, item.counts))):
             raise ValueError("Imported unknown-window prefix has invalid exposure or counts")
         windows, window_counts, last_exposure = [], list(prefix_counts), prefix
+        deadline = Decimal(str(prefix))
         for number, window in enumerate(item.windows, 1):
             if (not isinstance(window, InstrumentWindow) or window.device != item.device
                     or type(window.acquisition) is not int or window.acquisition != item.acquisition
                     or type(window.number) is not int or window.number != number
-                    or type(window.complete) is not bool or (not window.complete and number != len(item.windows))):
+                    or (not window.complete and number != len(item.windows))):
                 raise ValueError("Imported instrument window has invalid identity")
             a = _number(window.start_exposure_s, "window start exposure")
             b = _number(window.end_exposure_s, "window end exposure", positive=True)
-            _check_window_length(a, b, window.window_s, window.complete)
-            if not isclose(a, last_exposure, abs_tol=1e-10) or not a < b <= item.exposure_s + 1e-10:
+            deadline = _window_deadline(deadline, b, window.window_s, window.complete)
+            if not isclose(a, last_exposure, abs_tol=1e-10):
                 raise ValueError("Imported instrument window exposure is not continuous")
             if len(window.counts) != channels or any(type(v) is not int or v < 0 for v in window.counts):
                 raise ValueError("Imported instrument window has invalid counts")

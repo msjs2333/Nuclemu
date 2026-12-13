@@ -31,14 +31,18 @@ def _validate_random_stream(seed, stream):
         raise ValueError("Unsupported or invalid saved random stream")
 
 
-def _validate_round_random_streams(session_stream, round_streams):
+def _validate_round_random_streams(session_stream, rounds):
     """Check that native rounds belong to the saved session's generation history."""
     generation = session_stream["generation"]
     seeds_by_generation = {generation: session_stream["seed"]}
-    for stream in round_streams:
+    previous = {}
+    for device, _, stream in sorted(rounds, key=lambda row: row[1]):
         seed = stream.get("seed") if isinstance(stream, Mapping) else None
         _validate_random_stream(seed, stream)
         round_generation = stream["generation"]
+        if round_generation < previous.get(device, 0):
+            raise ValueError("Saved random stream generation went backward on the same instrument")
+        previous[device] = round_generation
         if round_generation > generation:
             raise ValueError("Saved round random stream generation is newer than the session generation")
         if seeds_by_generation.setdefault(round_generation, seed) != seed:
@@ -504,7 +508,7 @@ class Session:
         from .restoration import load_history
         loaded_rounds, loaded_snapshots, loaded_changes = load_history(
             experiment, time_s, rounds, snapshots, configuration_history)
-        _validate_round_random_streams(random_stream, (info.random_stream for info in loaded_rounds))
+        _validate_round_random_streams(random_stream, ((r.device, r.acquisition, r.random_stream) for r in loaded_rounds))
         session._derive_random_stream(seed, random_stream["generation"] + 1)
         session._settings.update(checked)
         session._time = Decimal(str(time_s))

@@ -8,6 +8,7 @@ from contextlib import closing
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from decimal import Decimal
 import csv
 from io import BytesIO, StringIO
 from hashlib import sha256
@@ -23,7 +24,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4, uuid5
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
-from .acquisition import _check_window_length
+from .acquisition import _window_deadline
 from .axes import Axis
 from .catalog import describe
 from .core import SignalBinding, _validate_random_stream, _validate_round_random_streams
@@ -273,6 +274,12 @@ def _settings_document(settings):
         raise ValueError("Saved measurement settings must contain finite named values")
 
 
+def _window_exposure(window):
+    # A short final interval can have two identical rounded cumulative readings.
+    elapsed = window["end_exposure_s"] - window["start_exposure_s"]
+    return elapsed or sum(p["end_s"] - p["start_s"] for p in window["parts"])
+
+
 def _check_product(product, signal_input, native_signal=None):
     if not isinstance(product, dict) or product.get("format") != MEASUREMENT_FORMAT:
         raise ValueError("Unsupported Nuclemu measurement format")
@@ -339,12 +346,12 @@ def _check_product(product, signal_input, native_signal=None):
             raise ValueError("Invalid unknown window prefix")
     if windows:
         end_exposure = prefix["exposure_s"]
+        deadline = Decimal(str(end_exposure))
         totals = list(prefix_counts) if end_exposure else [0] * devices[snapshot["device"]]["channels"]
         for number, window in enumerate(windows, 1):
             _number(window["start_exposure_s"], "window start exposure")
             _number(window["end_exposure_s"], "window end exposure", positive=True)
-            _check_window_length(window["start_exposure_s"], window["end_exposure_s"],
-                                 window.get("window_s"), window["complete"])
+            deadline = _window_deadline(deadline, window["end_exposure_s"], window.get("window_s"), window["complete"])
             if (window["device"] != snapshot["device"] or window["number"] != number
                     or type(window["number"]) is not int or type(window["acquisition"]) is not int
                     or window["acquisition"] != snapshot["acquisition"]
@@ -356,7 +363,7 @@ def _check_product(product, signal_input, native_signal=None):
             part_product = dict(product, segments=window["parts"])
             part_product.pop("windows", None)
             part_product.pop("window_prefix", None)
-            part_product["snapshot"] = dict(snapshot, exposure_s=end_exposure-window["start_exposure_s"])
+            part_product["snapshot"] = dict(snapshot, exposure_s=_window_exposure(window))
             _check_product(part_product, signal_input, native_signal)
             counts = [sum(p["readings"][snapshot["device"]][i] for p in window["parts"])
                       for i in range(len(totals))]
@@ -488,7 +495,8 @@ def _validate_document(doc, *, bundle_probe):
         if not bundle_probe:
             stream = doc.get("random_stream")
             _validate_random_stream(doc.get("seed"), stream)
-            _validate_round_random_streams(stream, (row.get("random_stream") for row in doc["rounds"]))
+            _validate_round_random_streams(stream, ((r["device"], r["acquisition"], r.get("random_stream"))
+                                                    for r in doc["rounds"]))
         info = doc["definition"]
         _definition_bindings(info)
         devices = _named(info["devices"], "instruments")
@@ -886,11 +894,12 @@ def _measurement_rows(product, calibration=None):
     if product.get("windows"):
         for window in product["windows"]:
             parts = _json(window["parts"])
+            exposure = _window_exposure(window)
             axis = product["devices"][window["device"]]["axis"]
             for channel, count in enumerate(window["counts"]):
                 yield dict(experiment=product["experiment"], device=window["device"],
                     window=window["number"], channel=channel, counts=count,
-                    exposure_s=window["end_exposure_s"]-window["start_exposure_s"],
+                    exposure_s=exposure,
                     parts=parts if channel == 0 else "", **physical_row(axis, calibration, channel))
     else:
         for segment in product["segments"]:

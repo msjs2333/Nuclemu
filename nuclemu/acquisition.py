@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from math import fsum, isfinite, ulp
+from math import isfinite
 from types import MappingProxyType
 
 from .axes import Axis
@@ -71,21 +71,17 @@ def _check_snapshot_binding(snapshot, device, *, response=None):
         raise ValueError("Saved measurement response does not match the instrument contract")
 
 
-def _check_window_length(start, end, length, complete):
-    """Check the nominal length against the saved binary64 exposure boundaries."""
-    if (type(length) not in (int, float) or not isfinite(length) or length <= 0
-            or end <= start or type(complete) is not bool):
+def _window_deadline(start: Decimal, end, length, complete) -> Decimal:
+    """Carry the same cumulative decimal deadline as the acquisition clock."""
+    if type(length) not in (int, float) or not isfinite(length) or length <= 0 or type(complete) is not bool:
         raise ValueError("Invalid instrument window length or exposure")
-    if complete:
-        # At zero the endpoint and length are the same value. Otherwise each
-        # of the three values was rounded independently from acquisition time.
-        rounding_error = (ulp(start) + ulp(end) + ulp(length)) / 2 if start else 0
-        if abs(fsum((end, -start, -length))) <= rounding_error:
-            return
-    elif end < float(Decimal(str(start)) + Decimal(str(length))):
-        # The remaining exposure must survive the persisted deadline's precision.
-        return
-    raise ValueError("Instrument window exposure does not match its length and completion state")
+    deadline = start + Decimal(str(length))
+    # A complete window reports its rounded deadline. A partial one can
+    # still have time remaining even when both round to the same float.
+    valid = end == float(deadline) if complete else start < Decimal(str(end)) < deadline
+    if not valid:
+        raise ValueError("Instrument window exposure does not match its length and completion state")
+    return deadline
 
 
 @dataclass(frozen=True)
@@ -707,17 +703,19 @@ class InstrumentAcquisition:
         loaded.initial_window = float(receiver_window)
         loaded.window_prefix_exposure = source.window_prefix_exposure_s if source.windows else source.exposure_s
         loaded.window_prefix_counts = source.window_prefix_counts if source.windows else source.counts
-        if windows and not windows[-1].complete:
-            partial = windows.pop()
+        partial = windows.pop() if windows and not windows[-1].complete else None
+        # Only the prefix and nominal lengths are clock inputs. Individual
+        # exposure endpoints have already been rounded for display and storage.
+        loaded.window_start = sum((Decimal(str(w.window_s)) for w in windows),
+                                  Decimal(str(loaded.window_prefix_exposure)))
+        if partial:
             loaded.window_parts = list(partial.parts)
             loaded.window_counts = partial.counts
-            loaded.window_start = Decimal(str(partial.start_exposure_s))
             loaded.window = Decimal(str(partial.window_s))
-            loaded.next_check = loaded.window_start + loaded.window
             loaded.pending_window = receiver_window if receiver_window != loaded.window else None
         else:
-            loaded.window_start = loaded.readable_exposure
-            loaded.next_check = loaded.readable_exposure + receiver_window
+            loaded.exposure = loaded.readable_exposure = loaded.window_start
+        loaded.next_check = loaded.window_start + loaded.window
         loaded.windows = windows
         return loaded
 

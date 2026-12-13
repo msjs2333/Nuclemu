@@ -3,6 +3,7 @@
 from copy import deepcopy
 import csv
 from dataclasses import replace
+from decimal import Decimal
 from io import StringIO
 import json
 from math import nextafter
@@ -268,6 +269,59 @@ def test_decimal_windows_round_trip_at_binary64_cutoffs(complete):
         document["items"][0]["document"]["windows"][-1]["complete"] = False
         with pytest.raises(ValueError, match="completion"):
             validate_document(document)
+
+
+def test_partial_window_retains_accumulated_deadline_across_cli_and_reload(tmp_path):
+    length, duration = "0.06666666666666667", "0.3333333333333333"
+    path = tmp_path / "r.nuclemu"
+    subprocess.run([sys.executable, "-m", "nuclemu", "run", "counting", "--seed", "187",
+                    "--device", "counter", "--enable-output", "counting_detector",
+                    "--window", f"counter={length}", "--duration", duration, "--package", str(path)],
+                   check=True)
+    document = load_package(path)
+    reopened = reopen_session(document, COUNTING)
+    source = Session(COUNTING, seed=187)
+    source.set_output("counting_detector", True)
+    source.start(float(duration), device="counter", window_s=float(length))
+    source.advance(Decimal(duration))
+    snapshot = source.snapshot("counter")
+    assert snapshot.windows == reopened.snapshots[0].windows
+    assert [w.complete for w in snapshot.windows] == [True] * 4 + [False]
+    remaining = 5 * Decimal(length) - Decimal(duration)
+    assert remaining == Decimal("5e-17")
+    for receiver, saved in ((Session(COUNTING), snapshot), (reopened, reopened.snapshots[0])):
+        receiver.load_measurement("counter", saved)
+        receiver.configure_acquisition("counter", duration_s=None)
+        receiver.start(device="counter")
+        receiver.advance(remaining)
+        continued = receiver.snapshot("counter")
+        assert len(continued.windows) == 5
+        assert continued.windows[-1].complete
+        assert continued.exposure_s == float(5 * Decimal(length))
+        resaved = load_package(package_bytes(capture_session(receiver)))
+        assert reopen_session(resaved, COUNTING).snapshots[-1] == continued
+
+
+@pytest.mark.parametrize("duration", [0.13333333333333333, 0.33333333333333337])
+def test_partial_window_at_nonzero_clock_can_round_to_either_boundary(duration):
+    source = Session(COUNTING)
+    source.set_output("counting_detector", True)
+    source.advance(.02)
+    source.start(duration, device="counter", window_s=1/15)
+    source.advance(duration)
+    saved = source.snapshot("counter")
+    assert not saved.windows[-1].complete
+    doc = capture_session(source)
+    raw = export_item(doc, doc["items"][0]["id"], "csv")
+    rows = list(csv.DictReader(StringIO(raw.decode().split("\n", 1)[1])))
+    assert float(rows[-1]["exposure_s"]) > 0
+    decoded = decode_measurement(raw, COUNTING, "counter").snapshot
+    assert decoded.windows == saved.windows
+    receiver = Session(COUNTING)
+    receiver.load_measurement("counter", decoded)
+    receiver.start(device="counter")
+    receiver.advance(.1)
+    assert receiver.snapshot("counter").windows[len(saved.windows)-1].complete
 
 
 if __name__ == "__main__":

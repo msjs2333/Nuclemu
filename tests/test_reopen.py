@@ -245,5 +245,30 @@ def test_reopen_rejects_disagreeing_seeds_within_a_generation(current_generation
                        rounds=rounds, random_stream=stream)
 
 
+def test_native_generations_follow_device_acquisition_even_when_rows_are_reordered():
+    doc = load_package(Path(__file__).resolve().parents[1] / "packaging" / "samples" / "RCS.nuclemu")
+    for _ in range(2):
+        session = reopen_session(doc, COUNTING)
+        session.set_output("counting_detector", True)
+        session.start(4, device="counter")
+        session.advance(4)
+        session.snapshot("counter")
+        doc = capture_session(session, doc)
+    doc["rounds"].reverse()
+    validate_document(doc)
+    last = next(row for row in doc["rounds"] if row["device"] == "counter")
+    assert last["acquisition"] == 3
+    last["random_stream"]["generation"] = 0
+    for generation in (2, 1):
+        doc["random_stream"]["generation"] = generation
+        with pytest.raises(ValueError, match="generation.*backward"):
+            reopen_session(doc, COUNTING)
+    rounds = list(session.rounds)
+    rounds[-1] = replace(rounds[-1], random_stream=last["random_stream"])
+    with pytest.raises(ValueError, match="generation.*backward"):
+        Session.reopen(COUNTING, seed=session.seed, settings=session.settings, time_s=session.time_s,
+                       rounds=rounds, random_stream=session.random_stream)
+
+
 if __name__ == "__main__":
     unittest.main()
