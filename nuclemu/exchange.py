@@ -77,10 +77,12 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
         doc = dict(previous, items=list(previous["items"]))
     else:
         doc = dict(format=FORMAT, id=str(uuid4()), items=[], analysis={})
-    saved_definition = _copy(definition) if definition is not None else current
+    saved_definition = _copy(definition if definition is not None else current)
     if definition is not None:
         _check_session_binding(saved_definition, current)
-    doc.update(definition=_copy(saved_definition),
+    # Action targets come from the registered apparatus when the file is opened.
+    saved_definition.pop("bindings", None)
+    doc.update(definition=saved_definition,
                seed=session.seed, random_stream=session.random_stream, configuration=configuration_document(session),
                rounds=[round_document(r) for r in session.rounds],
                device=device or doc.get("device", session.experiment.devices[0].id),
@@ -221,10 +223,10 @@ def _device_contract(device):
     kind, channels, axis = device["kind"], device["channels"], device["axis"]
     if type(channels) is not int or channels < 1:
         raise ValueError("Instrument channels must be positive integers")
-    if kind == "spectrum":
-        axis = Axis.from_document(axis)
-    elif axis is not None or (kind == "counter" and channels != 1):
+    if kind == "counter" and (axis is not None or channels != 1):
         raise ValueError("Invalid saved instrument binding, axis or channel count")
+    if kind == "spectrum" or axis is not None:
+        axis = Axis.from_document(axis)
     parameters = device.get("calibration_parameters", ())
     if (not isinstance(parameters, (list, tuple))
             or any(not isinstance(key, str) or not key for key in parameters)

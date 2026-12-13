@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from nuclemu.catalog import describe
 from nuclemu.core import Session
 from nuclemu.experiments.alpha import EXPERIMENT
 from nuclemu.experiments.beta import EXPERIMENT as BETA
@@ -124,6 +125,21 @@ class DownloadNameTests(unittest.TestCase):
         self.assertRegex(prefix, r"^[A-Za-z0-9][A-Za-z0-9_-]*_20261112-150405-\d{6}$")
         labels = [measurement_label(definition, d["id"]) for d in definition["devices"]]
         self.assertEqual(labels, ["spectrum-left_path", "spectrum-right_path"])
+
+    def test_older_definition_and_extra_binding_metadata_use_declared_members(self):
+        definition = describe(BETA)
+        del definition["bindings"]
+        members = ("counter", "counter_b")
+        self.assertEqual([measurement_label(definition, device) for device in members], ["counts-A", "counts-B"])
+        definition["bindings"] = {"instruments": [{"id": "fake", "devices": list(reversed(members))}]}
+        self.assertEqual([measurement_label(definition, device) for device in members], ["counts-A", "counts-B"])
+
+    def test_mixed_chassis_uses_standalone_device_names(self):
+        definition = dict(devices=[dict(id="left", kind="counter"), dict(id="right", kind="counter"),
+                                  dict(id="mca", kind="spectrum")], components=[
+            dict(id="mixed", label="Rack", devices=["mca", "left", "right"])])
+        self.assertEqual([measurement_label(definition, device) for device in ("left", "right", "mca")],
+                         ["counts-left", "counts-right", "spectrum"])
 
 
 if __name__ == "__main__":

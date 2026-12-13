@@ -31,8 +31,8 @@ export async function downloadProducts(data: unknown) {
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
-export function downloadExperiment(session: string) {
-  return downloadProducts({session, scope: 'experiment'})
+export function downloadExperiment(session: string, confirmation_id?: number) {
+  return downloadProducts({session, scope: 'experiment', confirmation_id})
 }
 export async function filePayload(file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer())

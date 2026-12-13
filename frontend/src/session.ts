@@ -1,5 +1,5 @@
 import {onBeforeUnmount, onMounted, ref, shallowRef} from 'vue'
-import {api, ApiError, errorMessage, filePayload} from './api'
+import {api, ApiError, downloadExperiment, errorMessage, filePayload} from './api'
 import type {Act, Catalog, Open, Page, State, Segment} from './types'
 
 type Snapshot = Omit<State, 'product' | 'counter_windows'> & (
@@ -151,6 +151,12 @@ export function useSession() {
       throw e
     }
   }
+  async function downloadForExit() {
+    const session = state.value?.id, round = confirmationId
+    if (!session || round === null) return false
+    await downloadExperiment(session, round)
+    return session === state.value?.id && round === confirmationId
+  }
   function cancelExit() {
     const session = state.value?.id, round = confirmationId
     return serial(async () => {
@@ -246,5 +252,5 @@ export function useSession() {
     window.removeEventListener('pageshow', resume)
     window.removeEventListener('popstate', navigate)
   })
-  return {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, cancelExit, finish, setPage}
+  return {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, downloadForExit, cancelExit, finish, setPage}
 }

@@ -183,10 +183,10 @@ class Workbench:
     def configure_acquisition(self, *, device=None, **targets):
         self.session.configure_acquisition(self.lab.device if device is None else device, **targets)
 
-    def advance(self, wall_seconds):
+    def advance(self, wall_seconds, *, max_samples=None):
         if not self.paused:
             elapsed = _duration_decimal(wall_seconds)
-            self.session.advance(elapsed * Decimal(str(self.speed)))
+            self.session.advance(elapsed * Decimal(str(self.speed)), max_samples=max_samples)
 
     def product(self):
         return self.lab.view.product()

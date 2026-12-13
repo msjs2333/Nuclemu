@@ -80,6 +80,7 @@ EXPERIMENT = Experiment(
              SignalOutput(DETECTOR_OUTPUT_B, "β 重复观测 B", response=
                          "与 A 相同的双成分有效平均响应；B 独立泊松重复，含独立本底涨落，不再乘效率。")),
     particle_flow=particle_flow,
+    public_flow_fields=("thickness_um", "areal_density_g_cm2"),
     short_code="BABS",
     question="增加铝箔片数后，扣除本底的 β 计数率怎样变化？",
     guide=(

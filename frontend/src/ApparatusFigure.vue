@@ -1,22 +1,4 @@
 <script lang="ts">
-// Ports refer to the original transparent image, not its visible bounding box.
-const ports = new Map(Object.entries({
-  source:       {inX: .36, outX: .65, beamY: .255, outY: .255},
-  foil:         {inX: .31, outX: .72, beamY: .48, outY: .48},
-  silicon:      {inX: .085, outX: .945, beamY: .42, outY: .325},
-  'beta-probe': {inX: .06, outX: .97, beamY: .45, outY: .35},
-  mca:          {inX: .025, outX: .95, beamY: .60, outY: .52},
-  counter:      {inX: .05, outX: .94, beamY: .53, outY: .53},
-  // The dual-window housing has no drawn socket: these are schematic edge anchors.
-  'counter-dual': {inX: 12 / 426, outX: 399 / 426, beamY: .53, outY: .53},
-}))
-// Visible image bounds measured at opacity > 180/255, excluding soft shadows.
-const silhouettes: Record<string, number[]> = {
-  source: [420,480,43,34,366,444], foil: [442,480,28,18,409,463],
-  silicon: [496,430,22,55,469,388], 'beta-probe': [510,450,16,63,495,415],
-  mca: [560,416,7,56,533,361], counter: [426,480,12,47,403,428],
-  'counter-dual': [426,480,11,46,399,426],
-}
 // Setup has a figure per selectable part; the catalog has one for the whole rig.
 // Coordinate once per root, with a single read phase followed by style writes.
 const layouts = new WeakMap<HTMLElement, {observer: ResizeObserver; schedule: () => void; cancel: () => void; users: number}>()
@@ -48,11 +30,10 @@ function layout(root: HTMLElement) {
   const images = Array.from(root.querySelectorAll<HTMLImageElement>('.rig-cell img'))
   const scatteringRig = images.some(image => image.dataset.scatteringAngle !== undefined)
   const metrics = images.map(image => {
-    const box = silhouettes[image.dataset.asset!] ?? silhouettes[image.dataset.illustration!]
     const cell = image.parentElement!
-    const [width,height,left,top,right,foot] = box
+    const [width,height,left,top,right,foot] = image.dataset.bounds!.split(',').map(Number)
     const cellWidth = cell.clientWidth, cellHeight = cell.clientHeight
-    const physical = ['source','foil','silicon','beta-probe'].includes(image.dataset.illustration!)
+    const physical = image.dataset.alignBeam === 'true'
     const scale = Math.min(cellWidth * .90 / (right-left), cellHeight * (scatteringRig && physical ? .62 : .82) / (foot-top))
     return {image,cellWidth,cellHeight,width,height,left,top,right,foot,scale,physical,
       beam: foot-height*Number(image.dataset.beamY),
@@ -104,14 +85,14 @@ function layout(root: HTMLElement) {
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {drawConnections} from '/draw.js'
 import type {Part, Edge} from './types'
+import type {RigFigures} from './adapters/coursePresentation'
+import {hasIllustration, rigImage} from './adapters/rigAssets'
 
-const props = defineProps<{parts: Part[]; edges?: Edge[]; variants?: Record<string, string>;
-  foilMaterial?: string | null; scatteringAngle?: number}>()
-const material = computed(() => props.foilMaterial === undefined ? 'Al' : props.foilMaterial)
-const nodes = computed(() => props.parts.map(part => {
-  const asset = props.variants?.[part.id] ?? part.illustration ?? ''
-  return {part, asset, port: ports.get(asset) ?? ports.get(part.illustration ?? '')}
-}))
+const props = defineProps<{parts: Part[]; edges?: Edge[]; figures?: RigFigures; labels?: ReadonlyMap<string, string>}>()
+const nodes = computed(() => props.parts.map(part => ({
+  part, image: props.figures?.[part.id] ??
+    (hasIllustration(part.illustration) ? rigImage(part.illustration) : undefined),
+})))
 const figure = ref<HTMLElement>()
 const wiring = ref<HTMLCanvasElement>()
 let shared: ReturnType<typeof joinLayout> | undefined
@@ -122,9 +103,7 @@ onMounted(() => {
   if (wiring.value && props.edges) drawConnections(wiring.value, props.edges)
 })
 onBeforeUnmount(() => shared?.release())
-watch(() => props.parts.map(p => `${p.id}:${p.illustration}`).join('|'), paint, {flush: 'post'})
-watch(() => props.variants, paint, {flush: 'post'})
-watch(() => props.scatteringAngle, paint, {flush: 'post'})
+watch(nodes, paint, {flush: 'post'})
 watch(() => props.edges, edges => {
   if (wiring.value && edges) drawConnections(wiring.value, edges)
 }, {flush: 'post'})
@@ -133,13 +112,13 @@ watch(() => props.edges, edges => {
 <template>
   <div ref="figure" class="rig-figure" aria-hidden="true" @load.capture="paint">
     <canvas v-if="edges?.length" ref="wiring" class="rig-lines"></canvas>
-    <div v-for="{part, asset, port} in nodes" :key="part.id" class="rig-cell">
-      <img v-if="port" :data-node="part.id" :data-illustration="part.illustration" :data-asset="asset" :data-in-x="port.inX" :data-out-x="port.outX"
-        :data-beam-y="port.beamY" :data-out-y="port.outY"
-        :data-scattering-angle="part.parameters.includes('scattering_angle_deg') ? scatteringAngle : undefined"
-        :src="'/rig-' + asset + '.webp'" alt="" draggable="false">
-      <div v-else class="rig-symbol" :data-node="part.id">{{ part.label }}</div>
-      <span v-if="port && part.illustration === 'foil' && asset !== 'foil-empty' && material" class="foil-material">{{ material }}</span>
+    <div v-for="{part, image} in nodes" :key="part.id" class="rig-cell">
+      <img v-if="image" :data-node="part.id" :data-illustration="image.illustration" :data-asset="image.asset"
+        :data-in-x="image.port.inX" :data-out-x="image.port.outX" :data-beam-y="image.port.beamY" :data-out-y="image.port.outY"
+        :data-bounds="image.bounds.join(',')" :data-align-beam="image.alignBeam"
+        :data-scattering-angle="image.angle" :src="'/rig-' + image.asset + '.webp'" alt="" draggable="false">
+      <div v-else class="rig-symbol" :data-node="part.id">{{ labels?.get(part.id) ?? part.label }}</div>
+      <span v-if="image?.material" class="foil-material">{{ image.material }}</span>
     </div>
   </div>
 </template>

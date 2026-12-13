@@ -7,6 +7,7 @@ from math import isfinite
 from types import MappingProxyType
 
 from .axes import Axis
+from .bindings import switch_output_groups
 from .core import Measurement, SignalBinding, _UNCHANGED
 from .responses import is_response_id, response_id
 
@@ -194,10 +195,18 @@ class _Gate:
     window_changes: list = field(default_factory=list)
 
 
+class WindowResolutionError(ValueError):
+    """A statistical window cannot be represented on the physical clock."""
+
+
+class SamplingLimitError(ValueError):
+    """An advance reached its sampling budget before the target time."""
+
+
 def _require_window_resolution(start: Decimal, end: Decimal) -> None:
     resolved = float(end)
     if not isfinite(resolved) or resolved <= float(start):
-        raise ValueError("Statistical window is below the physical clock resolution or outside its range")
+        raise WindowResolutionError("Statistical window is below the physical clock resolution or outside its range")
 
 
 class InstrumentAcquisition:
@@ -222,10 +231,7 @@ class InstrumentAcquisition:
             if devices:
                 signal = SignalBinding(output, tuple(devices))
                 self._signals.update(dict.fromkeys(devices, signal))
-        self._output_groups = {key: (key,) for key in self.enabled}
-        for part in session.experiment.components:
-            if part.outputs:
-                self._output_groups.update((key, part.outputs) for key in part.outputs)
+        self._output_groups = switch_output_groups(session.experiment)
         self.begin = session._time
         self.next_window = None
         self.snapshots = []
@@ -327,7 +333,9 @@ class InstrumentAcquisition:
                 elapsed = self._elapsed(g)
                 in_progress = elapsed > g.window_start
                 effective = g.next_check if in_progress else g.readable_exposure
-                next_check = self._checked_window_end(g, effective, requested)
+                # An unused instrument stores a preset. Its physical origin
+                # and clock resolution only become known when the gate opens.
+                next_check = self._checked_window_end(g, effective, requested) if g.current else requested
                 if requested == g.window:
                     g.pending_window = None
                 elif in_progress:
@@ -534,7 +542,7 @@ class InstrumentAcquisition:
     def will_sample(self, target):
         return self.clock_running and float(min(self._sample_deadlines()[1])) <= float(target)
 
-    def advance(self, target):
+    def advance(self, target, *, max_samples=None):
         target_time = float(target)
         while self.clock_running:
             open_gates, deadlines = self._sample_deadlines()
@@ -542,6 +550,10 @@ class InstrumentAcquisition:
             if instant > target_time:
                 self.session._time = target
                 return
+            if max_samples is not None:
+                if max_samples == 0:
+                    raise SamplingLimitError("Sampling limit reached before the requested time")
+                max_samples -= 1
             due_windows = {device for device, _, window_at in open_gates if float(window_at) == instant}
             for device, g, window_at in open_gates:
                 if device in due_windows:

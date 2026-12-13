@@ -107,7 +107,7 @@ const instrument = computed(() => props.state.definition.devices.find(d => d.id 
 const binding = computed(() => instrumentBinding(props.state.definition, instrument.value.id))
 const group = computed(() => binding.value.devices.length > 1 ? binding.value.component : undefined)
 const targets = computed(() => instrumentDevices(props.state.definition))
-const chassis = computed(() => props.state.definition.components.filter(p => p.kind === 'instrument' && p.device))
+const chassis = computed(() => props.state.definition.bindings.instruments)
 const groupRunning = computed(() => group.value ? group.value.devices!.some(id => props.state.gates[id]) : props.state.running)
 const groupActions = computed(() => binding.value.component ? props.state.instrument_groups?.[binding.value.component.id] : undefined)
 const hasExposure = computed(() => group.value ? group.value.devices!.some(id => (props.state.instruments[id]?.exposure_s ?? 0) > 0) : !!props.state.instrument?.readable_exposure_s)
@@ -116,11 +116,17 @@ const status = computed(() => group.value ? groupRunning.value ? '采集中' : h
   : props.state.instrument?.acquisition ? '手动暂停' : '等待开始')
 const formEdited = ref(false), formConflict = ref(false), acquisitionError = ref('')
 const applyingTarget = ref(false)
-let formExpected: Record<string, number | null> = {}
+let formExpected: ReturnType<typeof appliedTargets>
 function appliedTargets() {
+  const targets = binding.value.devices.map(({id}) => {
+    const {duration_s, count_limit} = props.state.instruments[id]
+    return {duration_s, count_limit}
+  })
+  const first = targets[0]
+  if (group.value) return targets.every(t => t.duration_s === first.duration_s && t.count_limit === first.count_limit)
+    ? first : targets
   const target = props.state.instrument
-  return {duration_s: target?.duration_s ?? null, count_limit: target?.count_limit ?? null,
-    ...(!group.value ? {window_s: target?.next_window_s ?? target?.window_s ?? 1} : {})}
+  return {...first, window_s: target?.next_window_s ?? target?.window_s ?? 1}
 }
 function appliedSettings() {
   const target = props.state.instrument
@@ -136,7 +142,7 @@ function syncForm() {
   acquisitionError.value = ''
 }
 const formScope = computed(() => props.state.id + '/' + props.state.device)
-watch([formScope, () => JSON.stringify(appliedSettings())], (next, previous) => {
+watch([formScope, () => JSON.stringify(appliedTargets())], (next, previous) => {
   if (!previous || next[0] !== previous[0] || !formEdited.value) syncForm()
   else formConflict.value = true
 }, {immediate: true})
@@ -164,7 +170,7 @@ async function start() {
   }
   const device = instrument.value.id, session = props.state.id, fields = acquisitionTargets(), component = group.value?.id
   const edited = formEdited.value
-  const expected = {...formExpected}
+  const expected = formExpected
   emit('task', async () => {
     if (edited) {
       try {
@@ -200,12 +206,13 @@ function acquisitionTargets() { return {duration_s: mode.value === 'timed' ? dur
 function configureTarget() {
   if (applyingTarget.value) return
   const component = group.value?.id, device = instrument.value.id, session = props.state.id
+  const expected = formConflict.value ? appliedTargets() : formExpected
   const fields = component ? {component, duration_s: acquisitionTargets().duration_s, count_limit: acquisitionTargets().count_limit}
     : {device, ...(props.state.running ? {window_s: windowSize.value} : acquisitionTargets())}
   applyingTarget.value = true
   emit('task', async () => {
     try {
-      await props.act(component ? 'instrument_group_config' : 'instrument_config', fields, session)
+      await props.act(component ? 'instrument_group_config' : 'instrument_config', {...fields, expected}, session)
       await nextTick()
       if (props.state.id === session && props.state.device === device) syncForm()
     } finally { applyingTarget.value = false }
@@ -246,7 +253,7 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
 
 <template>
   <section id="instrument" ref="workspace" tabindex="-1" class="page">
-    <nav v-if="chassis.length > 1" class="chassis-navigation" aria-label="仪器"><button v-for="part in chassis" :key="part.id" :data-instrument="part.id" :aria-current="binding.component?.id === part.id ? 'true' : undefined" @click="run('device', {device: part.device})">{{ part.label }}</button></nav>
+    <nav v-if="chassis.length > 1" class="chassis-navigation" aria-label="仪器"><button v-for="part in chassis" :key="part.id" :data-instrument="part.id" :aria-current="binding.component.id === part.id ? 'true' : undefined" @click="run('device', {device: part.devices[0]})">{{ part.label }}</button></nav>
     <div class="instrument-workspace" :class="{'spectrum-layout': instrument.kind === 'spectrum'}" :style="{'--controls-width': controlsWidth + 'px'}">
     <main class="instrument-display">
     <SpectrumPanel v-if="instrument.kind === 'spectrum'" :key="instrument.id" :course="state.definition" :device="instrument" :segments="state.product.segments"
@@ -257,7 +264,16 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
       :instrument="state.instrument"
       :roi-result="state.roi_result" :roi-context="state.roi_context" :session="state.id" :act="act" @task="emit('task', $event)"/>
     <CounterPanel v-else-if="instrument.kind === 'counter'" :course="state.definition" :device="instrument"
-      :state="state" @window-change="(device, seconds) => run('window_config', {component: group?.id, device, window_s: seconds})"/>
+      :state="state" @window-change="(device, seconds, expected) => run('window_config', {component: group?.id, device, window_s: seconds, expected})"/>
+    <section v-else-if="state.instrument" class="generic-readout">
+      <h2>{{ instrument.label }}</h2>
+      <p v-if="instrument.axis">{{ instrument.axis.quantity }} / {{ instrument.axis.unit }} · 原始道号</p>
+      <p>累计读数 · 实际曝光 {{ fmt(state.instrument.readable_exposure_s) }} s</p>
+      <table>
+        <thead><tr><th>道号</th><th>计数</th></tr></thead>
+        <tbody><tr v-for="(count, i) in state.instrument.counts" :key="i"><td>{{ i }}</td><td>{{ count }}</td></tr></tbody>
+      </table>
+    </section>
     <p v-if="state.readout_error" id="readout-error" class="notice" role="status">{{ state.readout_error }}</p>
     </main>
     <div v-if="instrument.kind === 'spectrum'" class="controls-divider" role="separator" aria-label="调整仪器操作栏宽度" aria-orientation="vertical" :aria-valuenow="controlsWidth" :aria-valuemin="280" :aria-valuemax="560" tabindex="0" @pointerdown="resizeControls" @pointermove="moveControls" @pointerup="resizeStart = null" @lostpointercapture="resizeStart = null" @keydown="resizeKey"></div>
@@ -286,6 +302,7 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
       <div id="acquisition-fields" v-show="tool === 'acquisition' || instrument.kind !== 'spectrum'" class="acquisition-fields" :role="instrument.kind === 'spectrum' ? 'tabpanel' : undefined" :aria-labelledby="instrument.kind === 'spectrum' ? 'acquisition-tool-tab' : undefined">
         <div class="snapshot-actions"><button id="save-current" :disabled="openingSave || !hasExposure || state.instrument?.clearing" @click="nameMeasurement">保存</button>
           <button id="clear" :disabled="state.instrument?.clearing" @click="run('begin_clear_group', {component: binding.component?.id, device: state.device})">清空</button></div>
+        <p v-if="Array.isArray(appliedTargets())" class="notice">各窗目标不同，应用设置会同时更新各窗目标。</p>
         <p v-if="formConflict || acquisitionError" id="acquisition-error" role="alert">{{ acquisitionError || '采集设置已在其他页面更新，请核对后重新应用输入。' }}</p>
         <label>采集方式 <select id="mode" v-model="mode" :disabled="groupRunning" @change="editForm"><option value="manual">普通</option><option value="timed">定时</option><option value="count">定计数</option></select></label>
         <label v-if="mode === 'timed'">目标曝光 / s <input ref="durationInput" id="duration" v-model.number="duration" type="number" min="0.000001" step="any" required :disabled="groupRunning" @input="editForm"></label>
@@ -349,6 +366,8 @@ dt { color:#52616d; } dd { margin:0; font-variant-numeric:tabular-nums; white-sp
 .load-measurement { border:0; border-top:1px solid #c5ccd3; margin:8px 0 0; padding:12px 0 0; display:grid; gap:8px; }
 .load-measurement legend { font-size:14px; font-weight:600; }
 .device-select { display:grid; gap:6px; margin-bottom:12px; }
-.chassis-navigation { display:flex; gap:8px; margin-bottom:8px; }
+.generic-readout { overflow:auto; max-height:calc(100dvh - 180px); }
+.generic-readout table { width:100%; font-variant-numeric:tabular-nums; text-align:right; }
+.chassis-navigation { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
 .chassis-navigation [aria-current=true] { font-weight:700; border-color:#2956a1; }
 </style>

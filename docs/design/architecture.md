@@ -69,7 +69,18 @@ session.set_output("alpha_detector", False)
 
 当前本地目录按单个 Python 文件加载实验定义。可从已安装的 Python 包导入共用模型，并以模块的 `__file__` 定位旁边的参考数据。目录本身不会加入 Python 的模块搜索路径；多文件课程库可安装为包，再由目录中的实验定义导入。
 
-Web 目录读取 `Experiment` 的 `question` 和 `guide` 展示测量问题与步骤。部件用 `Component.parameters` 绑定参数，探测器用 `Component.output` 绑定信号输出，仪器用 `Component.device` 或 `devices` 绑定读出实例。按装置顺序声明部件，用 `Connection` 明确照射路径（`particle`）和信号连线（`signal`）。已声明的装置图需能定位每个参数和设备。省略装置图的模块自动生成参数区和各设备入口。
+Web 目录读取 `Experiment` 的 `question` 和 `guide` 展示测量问题与步骤。部件可用 `Component.parameters` 绑定参数，用 `Component.output` 绑定信号输出，用 `Component.device` 或 `devices` 绑定读出仪器。`Connection` 描述照射路径（`particle`）、信号连线（`signal`）或自定义连接。允许只画部分装置，未分配的参数、开关和仪器仍有独立入口。省略装置图时，目录按信号输入生成接线。
+
+`bindings.derive_bindings` 按部件声明顺序推导操作目标，再按定义顺序补齐余下的设备和输出。CLI、Web 及下载命名共用这套规则。Vue 从目录的 `bindings.instruments` 和 `bindings.switches` 读取结果。整场重开时依据本机注册的课程重新推导，文件不能指定动作目标。
+
+- 单台仪器用设备 ID 切换和开关门。一个部件声明多台计数器时，按 `devices` 顺序形成一组计数窗，整组操作用绑定 ID。重复图示只产生一个操作目标，优先采用第一个成员尚未归组的完整计数组。
+- 混合机箱和多台谱仪按设备分面板。每台保留自己的门、曝光和测量记录。部件的 `kind` 不决定仪器能力，设备的 `kind` 决定读出面板。自定义设备默认显示逐道计数。
+- `frontend/src/adapters/coursePresentation.ts` 按课程 ID 注册专属插图和动画。学生资料与装置概览也按 ID 索引。没有专属资料时，工作台显示接线表和本地课程的文字说明，支持学生阅读器的 Markdown 子集。原始 HTML 作为文本显示。
+- `particle_flow` 可包含内部模型数据，默认不向页面提供。课程作者用 `Experiment.public_flow_fields` 明确选出需要展示的几何量或装置状态，例如铝箔厚度。请勿列入待测量或理论计数率。
+
+多页共用同一个现场。设置操作携带本页已见的值，只比较正在修改的字段。停止操作核对开门周期，保存、清空和载入确认各自核对令牌。退出弹窗绑定开始确认时的轮次，另一页取消后再发起退出时，旧弹窗不能下载或丢弃新一轮现场。
+
+Web 每次刷新最多结算 10 000 个采样边界。还有到期边界或下一个统计窗已无法由物理时钟分辨时，工作台暂停在最后已结算时刻并提示原因。可调整统计窗、倍率或停止采集，再显式恢复仿真。暂停期间仍可下载整场文件或退出。普通 Python 和 CLI 推进不设这项刷新预算。
 
 部件可用 `Component.illustration` 选择内置设备插图。源座、箔架、硅探头、β 探头、多道谱仪和计数器分别对应 `source`、`foil`、`silicon`、`beta-probe`、`mca` 和 `counter`。省略此项或使用未知图名时，界面以部件名称标记连接节点。仪器面板和测量始终由设备绑定决定。
 
@@ -107,7 +118,7 @@ EXPERIMENT = Experiment(
 
 响应说明属于内部课程定义。目录和交换文件用 [SHA-256 响应标识](../technical/exchange.md#公开响应标识)校验版本，保持课程原文以及公开的输入端口和轴声明。
 
-若同一个物理探测开关控制多组模型输出，可用 `Component.outputs` 声明输出组，`output` 保留主 ID。`Session.set_output()` 接受组内任一 ID，一次结算后原子切换全组，并留一次设置历史。输出组只合并开关操作，不合并各输出的抽样；多个设备绑定同一个输出时仍按上述共享计数规则处理。
+若同一个物理探测开关控制多组模型输出，可用 `Component.outputs` 声明输出组。`output` 指定主 ID，省略时采用首个成员。`Session.set_output()` 接受组内任一 ID，一次结算后原子切换全组，并留一次设置历史。各输出仍分别抽样，多个设备绑定同一个输出时按上述共享计数规则处理。
 
 可运行课程位于 `examples/courses/split_signal.py`，在仓库根目录执行 `python -m examples.split_signal`。其公共调用为：
 

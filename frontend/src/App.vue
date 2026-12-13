@@ -13,8 +13,8 @@ import {downloadExperiment} from './api'
 import type {Open, Page} from './types'
 import {deviceName} from './instrumentBindings'
 
-const {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, cancelExit, finish, setPage} = useSession()
-const tabs = computed<{id: Page; label: string}[]>(() => [{id: 'setup', label: '实验装置'}, {id: 'instrument', label: kind.value === 'spectrum' ? '多道谱仪' : '计数器'}, {id: 'records', label: '实验记录'}, {id: 'materials', label: '实验资料'}])
+const {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, downloadForExit, cancelExit, finish, setPage} = useSession()
+const tabs = computed<{id: Page; label: string}[]>(() => [{id: 'setup', label: '实验装置'}, {id: 'instrument', label: kind.value === 'spectrum' ? '多道谱仪' : kind.value === 'counter' ? '计数器' : '仪器'}, {id: 'records', label: '实验记录'}, {id: 'materials', label: '实验资料'}])
 const dialog = ref<HTMLDialogElement>()
 const menu = ref<InstanceType<typeof CatalogPage>>()
 const instruments = ref<InstanceType<typeof InstrumentPage>>()
@@ -73,8 +73,7 @@ function toDevice(id: string) {
 function leave(save: boolean) {
   const experiment = state.value!.experiment
   if (save) {
-    const session = state.value!.id
-    void report(async () => { await downloadExperiment(session); exitDownloadStarted.value = true })
+    void report(async () => { exitDownloadStarted.value = await downloadForExit() })
     return
   }
   void report(async () => {
@@ -138,6 +137,9 @@ async function returnToExperiment() { replacementFile.value = null; await cancel
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path :d="navIcons[tab.id]"/></svg>
         <span>{{ tab.label }}</span></button></nav>
       <div class="lab-main">
+      <p v-if="state.clock_error" class="notice" role="alert">{{ state.clock_error }}
+        <button v-if="!state.frozen" @click="report(() => act('pause', {paused: false}))">恢复仿真</button>
+      </p>
       <p v-if="state.portable_loaded && (state.selected_item_id || state.selected !== null)" id="portable-view" class="notice">正在查看文件中已保存的读数。仪器当前门关闭，开始后建立新的测量轮次。</p>
       <p v-if="state.portable_unresolved && Object.keys(state.portable_unresolved).length" class="notice">部分分析引用未对应完整保存的读数。请选择已保存的记录核对工况。</p>
       <SetupPage v-show="page === 'setup'" :course="state.definition" :settings="state.settings" :act="act"

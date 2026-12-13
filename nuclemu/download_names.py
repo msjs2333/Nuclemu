@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import re
 from threading import Lock
 
+from .bindings import derive_bindings
 from .core import resolve_short_code
 
 
@@ -19,11 +20,14 @@ def measurement_label(definition, device):
     instrument = next((d for d in definition.get("devices", ()) if d["id"] == device), {})
     kind = {"spectrum": "spectrum", "counter": "counts"}.get(instrument.get("kind"), "measurement")
     if kind == "counts":
-        group = next((p["devices"] for p in definition.get("components", ())
-                      if device in p.get("devices", ()) and len(p["devices"]) > 1), None)
-        if group:
-            index = group.index(device)
-            return f"counts-{chr(65+index) if index < 26 else index+1}"
+        bindings = derive_bindings(definition)["instruments"]
+        groups = [binding["devices"] for binding in bindings if len(binding["devices"]) > 1]
+        for group in groups:
+            if device in group:
+                index = group.index(device)
+                member = chr(ord("A") + index) if index < 26 else str(index + 1)
+                # Preserve short member names when the course has one counter chassis.
+                return f"counts-{member}" if len(groups) == 1 else f"counts-{safe_label(device)}"
     peers = [d for d in definition.get("devices", ()) if d.get("kind") == instrument.get("kind")]
     return kind if len(peers) == 1 else f"{kind}-{safe_label(device)}"
 

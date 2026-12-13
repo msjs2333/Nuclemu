@@ -152,5 +152,6 @@ EXPERIMENT = Experiment(
     outputs=(SignalOutput(DETECTOR_OUTPUT, "硅探测器幅度输出", channels=CHANNELS,
                           response="固定几何及效率已计入每线25 s⁻¹；含12 keV标准差响应及0.006 MeV/道量化，无本底"),),
     particle_flow=particle_flow,
+    public_flow_fields=("thickness_um", "areal_density_g_cm2"),
     short_code="AEL",
 )

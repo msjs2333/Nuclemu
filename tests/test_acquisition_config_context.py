@@ -61,7 +61,11 @@ class AcquisitionConfigContextTests(unittest.TestCase):
             self.act('instrument_group_config', component='counter', duration_s=30,
                      expected=dict(duration_s=10, count_limit=None))
         self.assertEqual(self.unchanged(), before)
-        self.act('instrument_group_config', component='counter', duration_s=10)
+        # Once both settings are visible an explicit application can reconcile them.
+        seen = [dict(duration_s=t, count_limit=None) for t in (10, 20)]
+        self.act('instrument_group_config', component='counter', duration_s=10, expected=seen)
+        with self.assertRaisesRegex(ValueError, '采集设置已改变'):
+            self.act('instrument_group_config', component='counter', duration_s=30, expected=seen)
         self.act('window_config', component='counter', device='counter_b', window_s=7)
         self.act('instrument_group_config', component='counter', duration_s=30,
                  expected=dict(duration_s=10, count_limit=None))

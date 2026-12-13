@@ -10,6 +10,7 @@ from pkgutil import iter_modules
 from runpy import run_path
 
 from . import experiments
+from .bindings import derive_bindings
 from .core import Component, Connection, Experiment, resolve_short_code
 from .responses import response_id
 
@@ -48,6 +49,7 @@ def describe(experiment: Experiment) -> dict:
         "outputs": [dict(asdict(output), response=response_id(output.response))
                     for output in experiment.outputs],
     }
+    entry["bindings"] = derive_bindings(entry)
     return entry
 
 

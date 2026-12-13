@@ -99,6 +99,7 @@ EXPERIMENT = Experiment(
     outputs=(SignalOutput(DETECTOR_OUTPUT, "可旋转硅探测器脉冲输出", response=RESPONSE),),
     model=sample_counts,
     particle_flow=particle_flow,
+    public_flow_fields=("scattering_angle_deg", "target", "scattering"),
     components=(
         Component("source", "source", "准直 α 源座", "固定准直 α 源，也可留空以测量本底。",
                   ("source_present",), illustration="source"),

@@ -8,34 +8,40 @@ from .exchange import (bind_calibration, capture_session, link_measurements,
 from .web_exchange import WebExchange
 
 
-def members(lab, component):
-    part = next((p for p in lab.info['components']
-                 if p['id'] == component and p['kind'] == 'instrument'), None)
-    devices = (part.get('devices') or ([part['device']] if part.get('device') else [])) if part else ()
-    if not devices or lab.work.device.id not in devices:
-        raise ValueError('所用仪器已改变，请重新查看仪器后操作。')
-    return tuple(devices)
+def action_members(lab, data):
+    devices = lab.instrument_group(data.get('component'))
+    if 'device' in data and data['device'] not in devices:
+        raise ValueError('所选窗不属于该仪器。')
+    return devices
+
+
+def validate_acquisitions(lab, acquisitions, devices):
+    if (not isinstance(acquisitions, dict) or set(acquisitions) != set(devices)
+            or any(acquisitions[d] != lab.work.session.instrument(d).acquisition
+                   or (acquisitions[d] is not None and type(acquisitions[d]) is not int)
+                   for d in devices)):
+        raise ValueError('测量轮次已改变，请重新查看仪器后保存。')
 
 
 def validate_action(lab, data):
     """Reject a stale naming or clear dialog before settling the clock."""
-    devices = members(lab, data['component'])
-    if data['action'] != 'finish_clear_group':
-        lab._check_device_target(data)
     if data['action'] == 'snapshot_group':
-        acquisitions = data.get('acquisitions')
-        if (not isinstance(acquisitions, dict) or set(acquisitions) != set(devices)
-                or any(acquisitions[d] != lab.work.session.instrument(d).acquisition
-                       or (acquisitions[d] is not None and type(acquisitions[d]) is not int)
-                       for d in devices)):
-            raise ValueError('测量轮次已改变，请重新命名并保存。')
+        devices = action_members(lab, data)
+        validate_acquisitions(lab, data.get('acquisitions'), devices)
         validate_record_name(data.get('title'))
     elif data['action'] == 'finish_clear_group':
         pending = getattr(lab, '_group_clear', None)
-        if not pending or pending['component'] != data['component'] or pending['token'] != data.get('token'):
+        if not pending or pending['component'] != data.get('component') or pending['token'] != data.get('token'):
             raise ValueError('清空确认已过期，请重新操作。')
+        if data.get('choice') not in ('save', 'discard', 'cancel'):
+            raise ValueError('请选择有效的清空操作。')
         if data.get('choice') == 'save':
             validate_record_name(data.get('title'))
+        devices = tuple(pending['devices'])
+    else:
+        devices = action_members(lab, data)
+        if getattr(lab, '_group_clear', None) or any(lab.work.session.pending_clear(d) is not None for d in devices):
+            raise ValueError('请先完成当前清空确认。')
     return devices
 
 
@@ -78,13 +84,10 @@ def stage_writer(lab, devices, title, staged, *, calibrations=None, calibration_
     return write
 
 
-def act(lab, data):
-    devices = members(lab, data['component'])
+def act(lab, data, devices):
     session = lab.work.session
     action = data['action']
     if action == 'begin_clear_group':
-        if getattr(lab, '_group_clear', None):
-            raise ValueError('请先完成当前清空确认。')
         requests = session.begin_clear_group(devices)
         if not any(r.snapshot is not None for r in requests):
             session.finish_clear_group(devices, {r.device: r.token for r in requests}, 'discard')

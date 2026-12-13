@@ -9,6 +9,7 @@ from math import isfinite
 from pathlib import Path
 import sys
 
+from .bindings import derive_bindings
 from .catalog import describe, discover
 from .core import Session
 from .results import Calibration, MeasurementView, net_count_rate, roi_centroid, save_product
@@ -159,6 +160,10 @@ def _describe(experiment):
             print(f"    device: {device.kind}:{device.id}")
     for link in entry["connections"]:
         print(f"  connection {link['kind']}: {link['source']} -> {link['target']}; {link['label']}")
+    for binding in entry["bindings"]["instruments"]:
+        print(f"  instrument {binding['id']}: {binding['label']}; devices: {', '.join(binding['devices'])}")
+    for binding in entry["bindings"]["switches"]:
+        print(f"  switch {binding['id']}: {binding['label']}; outputs: {', '.join(binding['outputs'])}")
 
 
 def _run(args, experiment):
@@ -268,11 +273,11 @@ def _run(args, experiment):
         if selected is None:
             identities = {item['document']['snapshot']['id']: item['id'] for item in document['items']
                           if item['kind'] == 'measurement'}
+            groups = [binding['devices'] for binding in derive_bindings(experiment)['instruments']
+                      if len(binding['devices']) > 1]
             for step in saved_steps:
-                for component in experiment.components:
-                    if len(component.devices) > 1 and all(d in step for d in component.devices):
-                        link_measurements(document, [identities[step[d]] for d in component.devices],
-                                          members=component.devices)
+                for members in groups:
+                    link_measurements(document, [identities[step[device]] for device in members], members=members)
         if args.background is not None:
             counter = next(d for d in devices if d.kind == "counter")
             item_ids = {(item["document"]["snapshot"]["device"], item["document"]["snapshot"]["id"]): item["id"]
