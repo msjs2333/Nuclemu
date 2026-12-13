@@ -101,12 +101,13 @@ class WebLab:
             exchange.document['live_calibrations'] = saved_live_calibration_ids(self)
         return exchange.download_package() if selections is None else exchange.download_selected(selections)
 
-    def cache_calibration(self, title=None):
+    def cache_calibration(self, title=None, *, observation=None, now=None):
         if title is not None:
             title = validate_record_name(title)
-        calibration = self.selected_calibration()
+        calibration = self.selected_calibration(observation)
         if calibration is None:
             raise ValueError("请先应用适用的刻度。")
+        self.work._check_calibration(calibration)
         doc = self.refresh_exchange(WebExchange(self.exchange.document))
         identity = cache_calibration(doc, calibration, title=title)
         for item in doc['items']:
@@ -114,7 +115,10 @@ class WebLab:
                     and calibration.device in item['document']['devices']
                     and all(calibration.applies_to(s['settings']) for s in item['document']['segments'])):
                 bind_calibration(doc, item['id'], identity)
-        self.publish_exchange(validate_document(doc))
+        validate_document(doc)
+        if now is not None:
+            self.sync(now)
+        self.publish_exchange(doc)
 
     def live_calibration(self, device):
         if device in self._saved_calibration_devices:
@@ -129,9 +133,15 @@ class WebLab:
                                   self._loaded_calibration_items)
         self.publish_exchange(validate_document(doc))
 
-    def sync(self):
-        now = self.clock()
-        elapsed = Decimal(str(now)) - Decimal(str(self.last_tick))
+    def wall_elapsed(self, now):
+        if self.frozen or self.work.paused:
+            return Decimal(0)
+        return Decimal(str(now)) - Decimal(str(self.last_tick))
+
+    def sync(self, now=None):
+        if now is None:
+            now = self.clock()
+        elapsed = self.wall_elapsed(now)
         self.last_tick = now
         if not self.frozen:
             self.work.advance(elapsed)
@@ -177,9 +187,9 @@ class WebLab:
         records = self.work.session.records
         return max(records[-1].end_s if records else 0, getattr(self.work.lab.view, 'saved_end_s', 0))
 
-    def selected_snapshot(self):
+    def selected_snapshot(self, *, cache=True):
         identity = self.saved_selection.get(self.work.device.id, {}).get('selected')
-        return self.saved_measurement(identity).snapshot if identity is not None else None
+        return self.saved_measurement(identity, cache=cache).snapshot if identity is not None else None
 
     def observation(self):
         return self.work.observation(self.selected_snapshot())
@@ -390,15 +400,18 @@ class WebLab:
         saved = next((entry for entry in items if item and entry['id'] == item.get('calibration_id')), None)
         return item, Calibration.from_document(saved['document']) if saved else None
 
-    def saved_measurement(self, identity, device=None):
+    def saved_measurement(self, identity, device=None, *, cache=True):
         if not isinstance(identity, str) or not identity or self.exchange.document is None:
             raise ValueError('请选择已保存的测量记录。')
-        if identity not in self._decoded_items:
-            self._decoded_items[identity] = decode_measurement(self.exchange.document, self.work.session.experiment,
-                                                              device or self.work.device.id, identity, purpose="record")
-        decoded = self._decoded_items[identity]
-        if decoded.snapshot.device != (device or self.work.device.id):
+        device = device or self.work.device.id
+        decoded = self._decoded_items.get(identity)
+        if decoded is None:
+            decoded = decode_measurement(self.exchange.document, self.work.session.experiment,
+                                         device, identity, purpose="record")
+        if decoded.snapshot.device != device:
             raise ValueError('所选记录不属于当前仪器。')
+        if cache:
+            self._decoded_items[identity] = decoded
         return decoded
 
     def selected_calibration(self, observation=None):
@@ -549,9 +562,62 @@ class WebLab:
                 if not references[device]:
                     del references[device]
 
+    def _calibration_conditions_will_change(self, context, now):
+        w = self.work
+        conditions = context['settings']
+        if (context['record_id'] is not None or context['selected'] is not None or conditions is None
+                or not w.session.instrument(w.device.id).running
+                or all(w.session.settings.get(k) == v for k, v in conditions.items())):
+            return False
+        # Any sampling boundary adds a segment under the current settings to
+        # this running round, even when the boundary belongs to another gate.
+        elapsed = self.wall_elapsed(now) * Decimal(str(w.speed))
+        return elapsed > 0 and w.session.will_sample(elapsed)
+
+    def change_calibration(self, action, data):
+        w = self.work
+        observation = w.observation(self.selected_snapshot(cache=False))
+        context = self.calibration_context(observation)
+        message = '刻度所用设备、测量记录或适用工况已改变，请重新查看谱后操作。'
+        submitted = data.get('calibration_context')
+        if (submitted != context or ('device' in data and data['device'] != w.device.id)
+                or any(submitted[k] is not None and type(submitted[k]) is not int for k in ('selected', 'acquisition'))
+                or any(type(v) is bool for v in (submitted['settings'] or {}).values())):
+            raise ValueError(message)
+        now = self.clock()
+        if self._calibration_conditions_will_change(context, now):
+            raise ValueError(message)
+        if action == 'cache_calibration':
+            self._check_device_target(data)
+            self.cache_calibration(data.get('title'), observation=observation, now=now)
+        else:
+            if action == 'calibrate':
+                points = data.get('points')
+                if not isinstance(points, (list, tuple)) or len(points) != 4:
+                    raise ValueError('Calibration requires two channel and coordinate pairs.')
+                try:
+                    calibration = w.prepare_calibration(points, observation)
+                except (TypeError, OverflowError) as error:
+                    raise ValueError('Calibration points must be finite numbers.') from error
+            else:
+                document = data.get('calibration')
+                if isinstance(document, dict) and document.get('format') == ITEM_FORMAT:
+                    bundle = load_item(json.dumps(document).encode('utf-8'))
+                    if len(bundle['items']) != 1 or bundle['items'][0]['kind'] != 'calibration':
+                        raise ValueError('请选择一份已保存的刻度记录。')
+                    document = bundle['items'][0]['document']
+                calibration = Calibration.from_document(document)
+                w.validate_calibration(calibration, observation)
+            self.sync(now)
+            w.lab.calibrations[w.device.id] = calibration
+        self.edits += 1
+
     def act(self, data):
-        """Apply one action, settling its clock only after exit-round validation."""
+        """Apply an action after checking its target and input."""
         self.check_confirmation(data)
+        action = data['action']
+        if self.frozen and action not in ('freeze', 'continue', 'suspend', 'discard'):
+            raise ValueError('先返回实验，再执行此操作。')
         if data['action'] == 'save':
             raise ValueError('请下载 .nuclemu 实验文件。')
         if data['action'] in ('instrument_config', 'instrument_group_config', 'start', 'start_group') and 'expected' in data:
@@ -593,7 +659,6 @@ class WebLab:
                     or any((cycles[device] is not None and type(cycles[device]) is not int)
                            or cycles[device] != self.work.session.instrument(device).cycle for device in devices)):
                 raise ValueError('采集门已改变或已关闭，请重新查看计数器后操作。')
-        action = data['action']
         if action in ('select', 'analysis'):
             self._check_device_target(data)
             if any(data.get(key) is not None for key in ('index', 'reference', 'background')):
@@ -602,9 +667,19 @@ class WebLab:
                 if cursor is not None and (not isinstance(cursor, str) or cursor.split(':', 1)[0] != identity):
                     raise ValueError('记录列表已改变，请重新选择所需记录。')
         if action == 'analysis':
-            if self.frozen:
-                raise ValueError('先返回实验，再执行此操作。')
             self.change_analysis(data)
+            return False
+        if action in ('calibrate', 'load_calibration', 'cache_calibration'):
+            self.change_calibration(action, data)
+            return False
+        if action == 'import_item':
+            from .web_import import apply_import
+            apply_import(self, data.get('token'), data.get('item_id'), settle_clock=True)
+            self.edits += 1
+            return False
+        if action == 'load_measurement':
+            from .web_measurement import load_measurement
+            load_measurement(self, data.get('token'), data.get('item_id'), data.get('overwrite', False))
             return False
         if data["action"] == "stop":
             self._check_device_target(data)
@@ -617,11 +692,6 @@ class WebLab:
                 raise ValueError("采集轮次已改变或已结束，请重新查看采集门后操作。")
         self.sync()
         w = self.work
-        if self.frozen and action not in ("freeze", "continue", "suspend", "discard"):
-            raise ValueError("先返回实验，再执行此操作。")
-        if action in ("calibrate", "load_calibration", "cache_calibration"):
-            if data.get("calibration_context") != self.calibration_context():
-                raise ValueError("刻度所用设备、测量记录或适用工况已改变，请重新查看谱后操作。")
         if action == "freeze":
             if not self.frozen:
                 self._confirmation_serial += 1
@@ -686,17 +756,6 @@ class WebLab:
             w.snapshot(device=operation_device, writer=lambda snapshot: write((snapshot,)))
             self.publish_exchange(staged[0])
             self.edits += 1
-        elif action == "cache_calibration":
-            self._check_device_target(data)
-            self.cache_calibration(data.get('title'))
-            self.edits += 1
-        elif action == "import_item":
-            from .web_import import apply_import
-            apply_import(self, data['token'], data['item_id'])
-            self.edits += 1
-        elif action == 'load_measurement':
-            from .web_measurement import load_measurement
-            load_measurement(self, data['token'], data['item_id'], data.get('overwrite', False))
         elif action == "instrument_config":
             self._check_device_target(data)
             w.configure_acquisition(**{key: data[key] for key in ('duration_s', 'count_limit', 'window_s') if key in data})
@@ -752,27 +811,6 @@ class WebLab:
             self.select_saved_calibration()
         elif action == 'calculate_roi':
             calculate_roi(self, data)
-        elif action == "calibrate":
-            snapshot = self.selected_snapshot()
-            if snapshot is not None:
-                w.calibrate_snapshot(snapshot, *data['points'])
-            else:
-                w.calibrate(*data["points"])
-            self.edits += 1
-        elif action == "load_calibration":
-            document = data["calibration"]
-            if isinstance(document, dict) and document.get('format') == ITEM_FORMAT:
-                bundle = load_item(json.dumps(document).encode('utf-8'))
-                if len(bundle['items']) != 1 or bundle['items'][0]['kind'] != 'calibration':
-                    raise ValueError("请选择一份已保存的刻度记录。")
-                document = bundle['items'][0]['document']
-            snapshot = self.selected_snapshot()
-            calibration = Calibration.from_document(document)
-            if snapshot is not None:
-                w.apply_snapshot_calibration(snapshot, calibration)
-            else:
-                w.apply_calibration(calibration)
-            self.edits += 1
         elif action == "discard":
             self.confirmation_id = None
             return True

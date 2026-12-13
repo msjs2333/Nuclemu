@@ -143,11 +143,10 @@ def _describe(experiment):
             print(f"    axis: {d.axis.quantity} ({d.axis.unit})")
         if d.calibration_parameters:
             print(f"    calibration parameters: {', '.join(d.calibration_parameters)}")
-    for output in experiment.outputs:
-        print(f"  output {output.id}: {output.label}; {output.channels} channel(s);"
-              f" unit={output.unit}; time_unit={output.time_unit}")
-        if output.response:
-            print(f"    {output.response}")
+    for output in entry["outputs"]:
+        print(f"  output {output['id']}: {output['label']}; {output['channels']} channel(s);"
+              f" unit={output['unit']}; time_unit={output['time_unit']}")
+        print(f"    response: {output['response']}")
     devices = {d.id: d for d in experiment.devices}
     for part in entry["components"]:
         print(f"  component {part['kind']}:{part['id']}: {part['label']}")

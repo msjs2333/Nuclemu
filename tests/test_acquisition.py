@@ -96,6 +96,11 @@ class AcquisitionTests(unittest.TestCase):
         s.start(0.2, device="b", window_s=0.2)
 
         previous = Decimal(str(nextafter(0.3, 0)))
+        rng = s._rng.getstate()
+        self.assertFalse(s.will_sample(previous - second_start))
+        self.assertTrue(s.will_sample(Decimal("0.300000000000000012") - second_start))
+        self.assertEqual(s.time_s, float(second_start))
+        self.assertEqual(s._rng.getstate(), rng)
         s.advance(previous - second_start)
         self.assertEqual(s.time_s, float(previous))
         for device in ("a", "b"):

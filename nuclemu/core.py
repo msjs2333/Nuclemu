@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from hashlib import sha256
 from math import isfinite
 from random import Random
 import re
@@ -18,6 +19,30 @@ Settings = Mapping[str, Number]
 Readings = Mapping[str, Sequence[int]]
 Model = Callable[[Settings, float, float, Random], Readings]
 _UNCHANGED = object()
+_RANDOM_STREAM_SCHEME = "python-random-sha256-v1"
+
+
+def _validate_random_stream(seed, stream):
+    if (type(seed) is not int or not isinstance(stream, Mapping)
+            or stream.keys() != {"scheme", "seed", "generation"}
+            or stream["scheme"] != _RANDOM_STREAM_SCHEME
+            or type(stream["seed"]) is not int or stream["seed"] != seed
+            or type(stream["generation"]) is not int or stream["generation"] < 0):
+        raise ValueError("Unsupported or invalid saved random stream")
+
+
+def _validate_round_random_streams(session_stream, round_streams):
+    """Check that native rounds belong to the saved session's generation history."""
+    generation = session_stream["generation"]
+    seeds_by_generation = {generation: session_stream["seed"]}
+    for stream in round_streams:
+        seed = stream.get("seed") if isinstance(stream, Mapping) else None
+        _validate_random_stream(seed, stream)
+        round_generation = stream["generation"]
+        if round_generation > generation:
+            raise ValueError("Saved round random stream generation is newer than the session generation")
+        if seeds_by_generation.setdefault(round_generation, seed) != seed:
+            raise ValueError("Saved random stream seeds disagree within the same generation")
 
 
 def _duration_decimal(seconds: Number | Decimal) -> Decimal:
@@ -346,12 +371,20 @@ class Session:
         self._parameters = {p.key: p for p in experiment.parameters}
         self._settings = {p.key: p.value(p.default) for p in experiment.parameters}
         self._rng = Random(seed)
-        self._random_stream = {"scheme": "python-random-sha256-v1", "seed": seed, "generation": 0}
+        self._random_stream = {"scheme": _RANDOM_STREAM_SCHEME, "seed": seed, "generation": 0}
         self._time = Decimal(0)
         self.records: list[Measurement] = []
         self._particle_flow = None
         from .acquisition import InstrumentAcquisition
         self._instruments = InstrumentAcquisition(self)
+
+    def _derive_random_stream(self, seed, generation):
+        if type(seed) is not int:
+            raise ValueError("Session seed must be an integer")
+        material = f"{_RANDOM_STREAM_SCHEME}:{seed}:{generation}".encode("ascii")
+        self._rng.seed(int.from_bytes(sha256(material).digest(), "big"))
+        self._seed = seed
+        self._random_stream = {"scheme": _RANDOM_STREAM_SCHEME, "seed": seed, "generation": generation}
 
     @property
     def seed(self) -> int:
@@ -448,24 +481,21 @@ class Session:
 
     @classmethod
     def reopen(cls, experiment, seed=0, *, settings, time_s=0, rounds=(), snapshots=(),
-               configuration_history=(), acquisition_settings=None, random_stream=None):
+               configuration_history=(), acquisition_settings=None, random_stream=_UNCHANGED):
         """Open validated historical metadata and snapshots as a fresh idle lab.
 
         This restores no RNG continuation or unsaved measurements. Historic
         settings stay with their records; current settings must use the
         experiment's canonical keys, without invoking a live-command adapter.
+        Historical records require the archived stream for the supplied seed.
         """
         session = cls(experiment, seed)
-        from hashlib import sha256
-        stream = random_stream if random_stream is not None else {"scheme": "python-random-sha256-v1", "seed": seed, "generation": 0}
-        if (not isinstance(stream, Mapping) or stream.get("scheme") != "python-random-sha256-v1"
-                or type(stream.get("seed")) is not int or type(stream.get("generation")) is not int
-                or stream["generation"] < 0):
-            raise ValueError("Unsupported or invalid saved random stream")
-        generation = stream["generation"] + 1
-        session._random_stream = {"scheme": stream["scheme"], "seed": seed, "generation": generation}
-        material = f"python-random-sha256-v1:{seed}:{generation}".encode("ascii")
-        session._rng.seed(int.from_bytes(sha256(material).digest(), "big"))
+        if random_stream is _UNCHANGED:
+            rounds, snapshots, configuration_history = tuple(rounds), tuple(snapshots), tuple(configuration_history)
+            if rounds or snapshots or configuration_history:
+                raise ValueError("Reopening historical measurements requires a saved random stream")
+            random_stream = session._random_stream
+        _validate_random_stream(seed, random_stream)
         if not isinstance(settings, Mapping) or settings.keys() != session._parameters.keys():
             raise ValueError("Reopened settings must match the current experiment's canonical parameters")
         checked = {key: parameter.value(settings[key]) for key, parameter in session._parameters.items()}
@@ -474,6 +504,8 @@ class Session:
         from .restoration import load_history
         loaded_rounds, loaded_snapshots, loaded_changes = load_history(
             experiment, time_s, rounds, snapshots, configuration_history)
+        _validate_round_random_streams(random_stream, (info.random_stream for info in loaded_rounds))
+        session._derive_random_stream(seed, random_stream["generation"] + 1)
         session._settings.update(checked)
         session._time = Decimal(str(time_s))
         engine = session._instruments
@@ -589,6 +621,10 @@ class Session:
     def advance(self, seconds: Number | Decimal) -> None:
         """Advance the physical clock by a duration in seconds."""
         self._instruments.advance(self._future_time(seconds))
+
+    def will_sample(self, seconds: Number | Decimal) -> bool:
+        """Report whether advancing by these physical seconds reaches a sampling boundary."""
+        return self._instruments.will_sample(self._future_time(seconds))
 
     def _future_time(self, seconds: Number | Decimal) -> Decimal:
         delta = _duration_decimal(seconds)

@@ -32,7 +32,7 @@
 - `target -> detector`（`particle`，“散射 α 粒子”）
 - `detector -> counter`（`signal`，“计数脉冲”）
 
-`SignalOutput` 定义（冻结后不随意更改 `response` 字符串，以保持 `.nuclemu` 存档兼容；严禁在公开 `response` 中泄露待测隐藏常数如 $I_0$ 或具体本底率）：
+内部 `SignalOutput` 定义如下。目录、CLI 和文件使用由完整原文计算的[公开响应标识](../technical/exchange.md#公开响应标识)。
 - `id="rutherford_detector"`，`label="可旋转硅探测器脉冲输出"`，`channels=1`
 - 冻结 `response` 精确字符串：
   `"5.486 MeV 准直 α 束薄靶单次卢瑟福散射有效模型（v1）；采用 2.0° 圆孔等立体角有限接收角积分（有效角区 10°–45°）与含低本底泊松取样，不模拟多次散射与死时间。"`

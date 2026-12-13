@@ -109,6 +109,44 @@ function paintConnections(canvas, connections) {
 
 export const margin={left:62,right:27,top:30,bottom:43};
 
+function linearMap(start, end, first, last) {
+  const inputSpan = end - start, outputSpan = last - first;
+  const halfInputSpan = end / 2 - start / 2;
+  const halfOutputSpan = last / 2 - first / 2;
+  return value => {
+    if (value === start) return first;
+    if (value === end) return last;
+    if (!Number.isFinite(value)) return NaN;
+    const offset = value - start;
+    // Halving both differences leaves their ratio unchanged when either would overflow.
+    const fraction = Number.isFinite(offset) && Number.isFinite(inputSpan)
+      ? offset / inputSpan : (value / 2 - start / 2) / halfInputSpan;
+    if (!Number.isFinite(fraction) || Math.abs(fraction) < 2 ** -1022) {
+      // A ratio outside the normal range can still give a representable displacement.
+      const slope = outputSpan / inputSpan;
+      if (Number.isFinite(slope) && slope !== 0) {
+        const displacement = Number.isFinite(offset) ? offset * slope : value * slope - start * slope;
+        const mapped = first + displacement;
+        if (Number.isFinite(mapped)) return mapped;
+      }
+      const product = offset * outputSpan;
+      if (Number.isFinite(product) && product !== 0 && Number.isFinite(inputSpan)) {
+        return first + product / inputSpan;
+      }
+    }
+    const mapped = first + fraction * outputSpan;
+    // The displacement may overflow even when its sum with the origin is finite.
+    return Number.isFinite(mapped) ? mapped : (first / 2 + fraction * halfOutputSpan) * 2;
+  };
+}
+
+export function linearScale({channel1, channel2, value1, value2}) {
+  return {
+    coordinate: linearMap(channel1, channel2, value1, value2),
+    channel: linearMap(value1, value2, channel1, channel2),
+  };
+}
+
 export function spectrumExtent(series,channels) {
   let maximum=0;
   for(const {counts,divisor,channelPosition} of series) {
@@ -117,7 +155,7 @@ export function spectrumExtent(series,channels) {
       const count=counts[channel];
       if(count<=0) continue;
       const position=channelPosition?channelPosition(channel):channel;
-      if(position<0 || position>channels-1)continue;
+      if(!Number.isFinite(position) || position<0 || position>channels-1)continue;
       maximum=Math.max(maximum,count/divisor);
     }
   }
@@ -134,38 +172,52 @@ export function pointerChannels(canvas, [first, last]) {
 }
 
 function axisTick(value) {
-  if(Math.abs(value)>=1e5 || (value!==0 && Math.abs(value)<.01))return value.toExponential(1);
+  if(Math.abs(value)>=1e5 || (value!==0 && Math.abs(value)<.01)) {
+    const label=value.toExponential(1);
+    return Number.isFinite(Number(label))?label:String(value);
+  }
   return Number(value.toPrecision(4)).toString();
 }
 
 function tickSpacing(target) {
-  const order=10**Math.floor(Math.log10(target));
-  return [1,2,5,10].find(factor=>factor*order>=target)*order;
+  const order=10**Math.floor(Math.log10(target)) || Number.MIN_VALUE;
+  return [order,2*order,5*order,10*order].find(step=>step>=target && Number.isFinite(step)) ?? order;
 }
 
 function horizontalTicks([lo,hi],axis,width) {
   const goal=Math.max(2,Math.min(10,Math.floor(width/82)));
   const span=hi-lo;
-  if(span===0) return [{channel:lo,label:axis?axisTick(axis.coordinate(lo)):String(lo)}];
   if(axis) {
     const start=axis.coordinate(lo), end=axis.coordinate(hi);
-    if(start===end) return [{channel:lo,label:axisTick(start)}];
-    const coordinateSpan=Math.abs(end-start);
-    let step=tickSpacing(coordinateSpan/goal);
+    if(start===end) return Number.isFinite(start)?[{channel:lo,label:axisTick(start)}]:[];
+    const endpoints=[];
+    if(Number.isFinite(start)) endpoints.push({channel:lo,label:String(start)});
+    if(Number.isFinite(end)) endpoints.push({channel:hi,label:String(end)});
+    // Bound the tick values to the representable part of the axis. Their positions
+    // still come from the calibration inverse, including where the view extrapolates.
+    const minimum=Math.max(-Number.MAX_VALUE,Math.min(start,end));
+    const maximum=Math.min(Number.MAX_VALUE,Math.max(start,end));
+    if(!(minimum<maximum)) return endpoints;
+    const coordinateSpan=maximum-minimum;
+    const target=Number.isFinite(coordinateSpan)?coordinateSpan/goal:maximum/goal-minimum/goal;
+    let step=tickSpacing(target);
     // A coarse rounded step can leave just one labeled division.
-    if(coordinateSpan/step<2) step/=2;
-    const first=Math.ceil(Math.min(start,end)/step);
-    const count=Math.floor(Math.max(start,end)/step)-first+1;
+    if(coordinateSpan/step<2) step=Math.max(Number.MIN_VALUE,step/2);
+    const first=Math.ceil(minimum/step);
+    const count=Math.floor(maximum/step)-first+1;
     const ticks=[];
     for(let i=0;i<Math.min(count,goal+2);i++){
       const value=(first+i)*step;
-      ticks.push({channel:lo+span*(value-start)/(end-start),label:axisTick(value)});
+      if(!Number.isFinite(value)) continue;
+      const channel=value===start?lo:value===end?hi:axis.channel(value);
+      if(channel>=lo && channel<=hi) ticks.push({channel,label:axisTick(value)});
     }
     if(ticks.length>=2 && new Set(ticks.map(tick=>tick.label)).size===ticks.length) {
       return start<end?ticks:ticks.reverse();
     }
-    return [{channel:lo,label:String(start)},{channel:hi,label:String(end)}];
+    return endpoints;
   }
+  if(span===0) return [{channel:lo,label:String(lo)}];
   const step=2**Math.max(0,Math.ceil(Math.log2(span/goal)));
   const ticks=[{channel:lo,label:String(lo)}];
   for(let channel=(Math.floor(lo/step)+1)*step;channel<hi;channel+=step) {
@@ -187,7 +239,7 @@ export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
   const yTicks=Math.ceil(high/yStep);
   high=yTicks*yStep;
   const [first,last]=range;
-  const x=i=>first===last?(left+right)/2:left+(right-left)*(i-first)/(last-first);
+  const x=i=>first===last?(left+right)/2:left+(right-left)*((i-first)/(last-first));
   const y=v=>bottom-(bottom-top)*v/high;
   g.font='13px "Nuclemu Lab Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif';
   g.textAlign="left";g.fillStyle="#101010";g.fillText(label,left,16);
@@ -225,6 +277,7 @@ export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
     for(let channel=0;channel<item.counts.length;channel++) {
       const position=item.channelPosition?item.channelPosition(channel):channel;
       const point=[x(position),y(item.counts[channel]/item.divisor)];
+      if(!Number.isFinite(position) || !point.every(Number.isFinite)){started=false;continue;}
       if(!started){g.moveTo(...point);started=true}else g.lineTo(...point);
     }
     g.stroke();

@@ -10,6 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from uuid import UUID
 
+from .acquisition import _check_snapshot_binding
 from .catalog import discover
 from .core import Session, _UNCHANGED, _duration_decimal
 from .results import Calibration, MeasurementView, net_count_rate, roi_centroid, save_product, snapshot_product
@@ -214,9 +215,7 @@ class Workbench:
                 return self._observation(current.counts, 0.0, self.session.time_s,
                                          (self.session.settings,), current.acquisition, ())
             snapshot = self.snapshot(cache=False)
-        if (snapshot.device != device.id or len(snapshot.counts) != device.channels
-                or not snapshot.segments):
-            raise ValueError("Saved measurement belongs to another instrument or has no exposure")
+        _check_snapshot_binding(snapshot, device)
         return self._observation(snapshot.counts, snapshot.exposure_s, snapshot.time_s,
                                  (row.settings for row in snapshot.segments), snapshot.acquisition,
                                  ((row.origin if row.origin is not None else snapshot.source, row.start_s, row.end_s)
@@ -359,17 +358,21 @@ class Workbench:
         return self._calibrate((channel1, value1, channel2, value2), self.observation(snapshot))
 
     def _calibrate(self, points, observation):
+        calibration = self.prepare_calibration(points, observation)
+        self.lab.calibrations[self.device.id] = calibration
+        return calibration
+
+    def prepare_calibration(self, points, observation):
+        """Build a calibration for an observation without applying it."""
         device = self.device
         if device.axis is None:
             raise ValueError("Calibration requires a spectrum instrument.")
         conditions = observation.conditions
         if conditions is None:
             raise ValueError("Select a spectrum with matching instrument settings before calibrating")
-        calibration = Calibration(self.session.experiment.id, device.id, device.channels,
-                                  *map(_form_number, points), quantity=device.axis.quantity,
-                                  unit=device.axis.unit, conditions=conditions.items())
-        self.lab.calibrations[device.id] = calibration
-        return calibration
+        return Calibration(self.session.experiment.id, device.id, device.channels,
+                           *map(_form_number, points), quantity=device.axis.quantity,
+                           unit=device.axis.unit, conditions=conditions.items())
 
     def load_calibration(self, path):
         calibration = Calibration.load(path)
@@ -390,10 +393,14 @@ class Workbench:
                           device.calibration_parameters, device.axis)
 
     def _apply_calibration(self, calibration, observation):
+        self.validate_calibration(calibration, observation)
+        self.lab.calibrations[self.device.id] = calibration
+
+    def validate_calibration(self, calibration, observation):
+        """Check the instrument binding and observation without applying the calibration."""
         self._check_calibration(calibration)
         if self._applicable_calibration(observation, calibration) is None:
             raise ValueError("Calibration does not match the selected spectrum's settings.")
-        self.lab.calibrations[self.device.id] = calibration
 
     def save_calibration(self, path):
         calibration = self.active_calibration()

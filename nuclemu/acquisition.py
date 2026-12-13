@@ -3,10 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from math import isfinite
+from math import fsum, isfinite, ulp
 from types import MappingProxyType
 
+from .axes import Axis
 from .core import Measurement, SignalBinding, _UNCHANGED
+from .responses import is_response_id, response_id
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,7 @@ class InstrumentWindow:
     counts: tuple[int, ...]
     parts: tuple[Measurement, ...]
     complete: bool
-    window_s: float | None = None
+    window_s: float
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,35 @@ class Snapshot:
     source: str | None = None
     window_prefix_exposure_s: float = 0
     window_prefix_counts: tuple[int, ...] = ()
+    axis: Axis | None = field(kw_only=True)
+    response: str = field(kw_only=True)
+
+
+def _check_snapshot_binding(snapshot, device, *, response=None):
+    if (not isinstance(snapshot, Snapshot) or snapshot.device != device.id
+            or len(snapshot.counts) != device.channels or not snapshot.segments):
+        raise ValueError("Saved measurement belongs to another instrument or has no exposure")
+    if snapshot.axis != device.axis:
+        raise ValueError("Saved measurement axis does not match the instrument")
+    if not is_response_id(snapshot.response) or (response is not None and snapshot.response != response):
+        raise ValueError("Saved measurement response does not match the instrument contract")
+
+
+def _check_window_length(start, end, length, complete):
+    """Check the nominal length against the saved binary64 exposure boundaries."""
+    if (type(length) not in (int, float) or not isfinite(length) or length <= 0
+            or end <= start or type(complete) is not bool):
+        raise ValueError("Invalid instrument window length or exposure")
+    if complete:
+        # At zero the endpoint and length are the same value. Otherwise each
+        # of the three values was rounded independently from acquisition time.
+        rounding_error = (ulp(start) + ulp(end) + ulp(length)) / 2 if start else 0
+        if abs(fsum((end, -start, -length))) <= rounding_error:
+            return
+    elif end < float(Decimal(str(start)) + Decimal(str(length))):
+        # The remaining exposure must survive the persisted deadline's precision.
+        return
+    raise ValueError("Instrument window exposure does not match its length and completion state")
 
 
 @dataclass(frozen=True)
@@ -183,6 +214,8 @@ class InstrumentAcquisition:
 
     def __init__(self, session):
         self.session = session
+        self._axes = {d.id: d.axis for d in session.experiment.devices}
+        self._responses = {o.id: response_id(o.response) for o in session.experiment.outputs}
         self.gates = {d.id: _Gate() for d in session.experiment.devices}
         self.enabled = {o.id: False for o in session.experiment.outputs}
         consumers = {output: [] for output in self.enabled}
@@ -494,14 +527,21 @@ class InstrumentAcquisition:
         if self.clock_running:
             self._sample(self.session._time)
 
+    def _sample_deadlines(self):
+        open_gates = [(device, g, g.opened + (g.next_check - g.exposure))
+                      for device, g in self.gates.items() if g.opened is not None]
+        deadlines = [self.next_window]
+        deadlines.extend(window_at for _, _, window_at in open_gates)
+        deadlines.extend(g.stop_at for _, g, _ in open_gates if g.stop_at is not None)
+        return open_gates, deadlines
+
+    def will_sample(self, target):
+        return self.clock_running and float(min(self._sample_deadlines()[1])) <= float(target)
+
     def advance(self, target):
         target_time = float(target)
         while self.clock_running:
-            open_gates = [(device, g, g.opened + (g.next_check - g.exposure))
-                          for device, g in self.gates.items() if g.opened is not None]
-            deadlines = [self.next_window]
-            deadlines.extend(window_at for _, _, window_at in open_gates)
-            deadlines.extend(g.stop_at for _, g, _ in open_gates if g.stop_at is not None)
+            open_gates, deadlines = self._sample_deadlines()
             instant = float(min(deadlines))
             if instant > target_time:
                 self.session._time = target
@@ -522,11 +562,8 @@ class InstrumentAcquisition:
             for device, g, _ in open_gates:
                 timed_out = g.stop_at is not None and float(g.stop_at) == instant
                 full_window = device in due_windows
-                if timed_out:
-                    g.readable_exposure = g.duration
-                elif full_window:
-                    g.readable_exposure = g.next_check
                 if full_window:
+                    g.readable_exposure = g.next_check
                     g.windows.append(self._window(device, g, True))
                     g.window_parts = []
                     g.window_counts = (0,) * len(g.counts)
@@ -534,6 +571,8 @@ class InstrumentAcquisition:
                     if g.pending_window is not None:
                         g.window, g.pending_window = g.pending_window, None
                     g.next_check += g.window
+                elif timed_out:
+                    g.readable_exposure = g.duration
                 if timed_out:
                     self._close(g, "time_limit")
                 elif full_window and g.count_limit is not None and sum(g.counts) >= g.count_limit:
@@ -673,12 +712,9 @@ class InstrumentAcquisition:
             loaded.window_parts = list(partial.parts)
             loaded.window_counts = partial.counts
             loaded.window_start = Decimal(str(partial.start_exposure_s))
-            if partial.window_s is not None:
-                loaded.window = Decimal(str(partial.window_s))
-                loaded.next_check = loaded.window_start + loaded.window
-                loaded.pending_window = receiver_window if receiver_window != loaded.window else None
-            else:
-                loaded.next_check = loaded.readable_exposure + receiver_window
+            loaded.window = Decimal(str(partial.window_s))
+            loaded.next_check = loaded.window_start + loaded.window
+            loaded.pending_window = receiver_window if receiver_window != loaded.window else None
         else:
             loaded.window_start = loaded.readable_exposure
             loaded.next_check = loaded.readable_exposure + receiver_window
@@ -699,7 +735,8 @@ class InstrumentAcquisition:
         item = Snapshot(self._snapshot_id + 1 if cache else 0, device, g.acquisition,
                         self.session.time_s, float(g.readable_exposure), g.counts, tuple(g.segments),
                         self.instrument_windows(device), None,
-                        g.window_prefix_exposure, g.window_prefix_counts)
+                        g.window_prefix_exposure, g.window_prefix_counts,
+                        axis=self._axes[device], response=self._responses[self._signals[device].input])
         if cache:
             if writer is not None:
                 writer(item)
@@ -820,10 +857,7 @@ class InstrumentAcquisition:
         saved = None
         try:
             if choice == "save" and pending.request.snapshot is not None:
-                source = pending.request.snapshot
-                saved = Snapshot(self._snapshot_id + 1, source.device, source.acquisition,
-                                 source.time_s, source.exposure_s, source.counts, source.segments, source.windows, source.source,
-                                 source.window_prefix_exposure_s, source.window_prefix_counts)
+                saved = replace(pending.request.snapshot, id=self._snapshot_id + 1)
                 if writer is not None:
                     writer(saved)
                 self.snapshots.append(saved)

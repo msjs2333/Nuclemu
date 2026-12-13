@@ -126,6 +126,60 @@ def expect_overlay_peak(page, on_right):
     }""", arg=on_right)
 
 
+def test_extreme_calibration_ticks_roi_and_overlay(desktop):
+    page, _, now = desktop
+    page.locator("[data-experiment=velocity-spectrum]").click()
+    page.locator("#operation-tab").click()
+    page.locator("#output-velocity-detector").check()
+    page.locator("[name=bias]").fill("1")
+    action(page, "configure", page.get_by_role("button", name="应用参数").click)
+    page.locator("[data-page=instrument]").click()
+    action(page, "start", page.locator("#start").click)
+    now[0] = 2
+    expect(page.locator("#exposure")).to_have_text("2 s")
+    action(page, "stop", page.locator("#stop").click)
+    page.locator("#analysis-tool-tab").click()
+    page.get_by_text("两点velocity刻度", exact=True).click()
+    page.locator("#first").fill("240")
+    page.locator("#last").fill("260")
+
+    def check_readout_and_ticks(end):
+        readout = action(page, "calculate_roi", page.locator("#roi button").click)["roi_result"]["readout"]
+        assert (readout["roi_counts"], readout["centroid"], readout["coordinate"]) == (40, 250, -end / 2)
+        expect(page.locator("#roi-result")).to_contain_text(f"velocity {-end / 2} mm/s")
+        page.wait_for_function("""end => {
+            const plot = document.querySelector('#plot');
+            const labels = window.spectrumLabels;
+            // The horizontal zero replaces the vertical zero in the shared label map.
+            const ticks = [...labels].filter(([, {y}]) => y === plot.clientHeight - 43 + 18)
+                .sort((a, b) => a[1].x - b[1].x);
+            return labels.has('velocity / mm/s') && ticks.length >= 3 &&
+                [...labels].every(([label, {x, y}]) => Number.isFinite(x) && Number.isFinite(y) &&
+                    !/NaN|Infinity/.test(label)) &&
+                ticks.every(([label, {x}], i) => {
+                    const value = Number(label);
+                    const expectedX = 62 + (plot.clientWidth - 62 - 27) * (1 + value / end) / 2;
+                    return Number.isFinite(value) && Math.abs(x - expectedX) < .5 &&
+                        (i === 0 || x > ticks[i - 1][1].x);
+                });
+        }""", arg=end, timeout=5000)
+
+    ascending = calibrate(page, -1e308, 1e308)
+    action(page, "analysis", page.locator("#energy").check)
+    check_readout_and_ticks(1e308)
+    save_calibration(page, "正斜率极值刻度")
+    reference = save_spectrum(page, "正斜率极值谱")
+    page.locator("#analysis-tool-tab").click()
+    calibrate(page, 1e308, -1e308)
+    check_readout_and_ticks(-1e308)
+
+    # The reference peak at channel 250 has the current axis coordinate of channel 750.
+    overlaid = action(page, "analysis", lambda: page.locator("#reference").select_option(reference))
+    assert overlaid["reference_calibration"] == ascending
+    expect(page.locator("#legend .reference-series")).to_contain_text("正斜率极值谱")
+    expect_overlay_peak(page, on_right=True)
+
+
 def test_signed_calibration_roi_overlay_and_closed_gate_on_reopen(desktop, tmp_path):
     page, url, now = desktop
     page.locator("[data-experiment=velocity-spectrum]").click()

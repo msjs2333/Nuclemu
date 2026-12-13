@@ -39,9 +39,9 @@ N_B ~ Poisson(R × B的区间实际曝光)
 课程校核范围为0–0.4 g/cm²。现有规格与0–24片控制保留，100 µm规格15片起超出范围，扩展到24片的0.648 g/cm²仅为教学外推；50 µm规格24片为0.324 g/cm²。必须按总面密度比较两种规格，不能把允许操作范围当作已核实范围。
 [CAEN β 透射实验](https://edu.caen.it/experiments/nuclear-physics/beta-radiation-transmission-through-matter/)支持逐层加吸收片比较计数率，并指出近指数透射只适用于部分曲线区域。本课用双成分经验响应表示前段与厚端的不同变化，不把整段压成单一半值面密度；不能据此推导完整β能谱、单粒子射程、散射角或材料内停止点。
 
-`particle_flow(settings)` 是纯模型状态函数，绑定到 `Experiment.particle_flow`，由 `Session.particle_flow` 提供给界面。它不调用随机数或推进时间，返回：
+`particle_flow(settings)` 是内部模型参考函数，绑定到 `Experiment.particle_flow`，由 `Session.particle_flow` 按工况缓存。工作台只公开箔片厚度与面密度。函数不调用随机数或推进时间，返回以下字段。
 
-- 公共字段 `kind`、`material`、`thickness_um`、`areal_density_g_cm2`。
+- 装置信息 `kind`、`material`、`thickness_um`、`areal_density_g_cm2`。
 - `incident_rate_s`、`transmitted_rate_s`：上述固定几何有效信号率，供模型核对；不可标注为绝对粒子流或源活度，也不对应画面点数。
 - β 专有 `transmission`、`background_rate_s`。环境本底不画成源座发射的粒子。
 

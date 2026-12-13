@@ -136,6 +136,7 @@ class CounterHistoryBrowserTests(unittest.TestCase):
         fixtures.expect_counter_exposure(self.page, 1, 'counter_b')
         self.page.locator('#stop').click()
         expect(self.page.locator('#start')).to_be_enabled()
+        before_import = self.state()
 
         self.page.locator('[data-page=records]').click()
         with self.page.expect_file_chooser() as choosing:
@@ -147,12 +148,28 @@ class CounterHistoryBrowserTests(unittest.TestCase):
 
         self.page.locator('[data-page=instrument]').click()
         before = self.state()
-        self.load_file(path)
-        expect(self.page.locator('#measurement-overwrite')).to_be_visible()
-        self.page.locator('#measurement-confirm').click()
-        expect(self.page.locator('#measurement-load-error')).not_to_be_empty()
+        self.assertEqual(before['imported_items'][0]['source'], doc['items'][0]['source'])
+        for key in ('instruments', 'counter_windows', 'settings', 'time_s'):
+            self.assertEqual(before[key], before_import[key], key)
+
+        load_requests = []
+        self.page.on('request', lambda request: load_requests.append(request)
+                     if request.url.endswith('/api/action')
+                     and request.post_data_json.get('action') == 'load_measurement' else None)
+        with self.page.expect_file_chooser() as choosing:
+            self.page.get_by_role('button', name='从文件选择', exact=True).click()
+        with self.page.expect_response(lambda r: r.url.endswith('/api/inspect_measurement')) as preview:
+            choosing.value.set_files(path)
+        message = 'Saved measurement input or response does not match the current instrument'
+        self.assertEqual(preview.value.status, 400)
+        self.assertEqual(preview.value.json(), {'error': message})
+        alert = self.page.get_by_role('alert').filter(has_text=message)
+        expect(alert).to_be_visible()
+        expect(self.page.locator('#measurement-load')).not_to_be_visible()
+        expect(self.page.locator('#measurement-overwrite')).not_to_be_visible()
         after = self.state()
-        for key in ('instruments', 'product', 'records'):
+        self.assertEqual(load_requests, [])
+        for key in ('instruments', 'counter_windows', 'product', 'records', 'settings', 'time_s'):
             self.assertEqual(after[key], before[key], key)
 
     def test_window_enter_then_start_applies_the_displayed_length(self):

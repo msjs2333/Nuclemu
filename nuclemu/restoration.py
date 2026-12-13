@@ -5,8 +5,10 @@ from dataclasses import replace
 from math import isclose, isfinite
 from types import MappingProxyType
 
-from .acquisition import ConfigurationChange, RoundInfo, SettingChange, Snapshot, TargetChange, InstrumentWindow, WindowChange
+from .acquisition import (ConfigurationChange, InstrumentWindow, RoundInfo, SettingChange, Snapshot,
+                          TargetChange, WindowChange, _check_snapshot_binding, _check_window_length)
 from .core import Measurement, SignalBinding
+from .responses import response_id
 
 
 def _number(value, label, *, positive=False):
@@ -71,6 +73,7 @@ def _snapshot_part(row, snapshot, device, signal):
 
 def load_history(experiment, time_s, rounds, snapshots, history):
     devices = {d.id: d for d in experiment.devices}
+    responses = {o.id: response_id(o.response) for o in experiment.outputs}
     inputs = {d.input for d in devices.values()}
     signals = {source: SignalBinding(source, tuple(d.id for d in devices.values() if d.input == source))
                for source in inputs}
@@ -152,9 +155,10 @@ def load_history(experiment, time_s, rounds, snapshots, history):
         if item.time_s > time_s or item.exposure_s > info.exposure_s + 1e-9:
             raise ValueError("Imported snapshot exceeds the saved round")
         device = devices[item.device]
+        _check_snapshot_binding(item, device, response=responses[device.input])
         channels = device.channels
         signal = signals[device.input]
-        if len(item.counts) != channels or any(type(v) is not int or v < 0 for v in item.counts):
+        if any(type(v) is not int or v < 0 for v in item.counts):
             raise ValueError("Imported snapshot has invalid cumulative counts")
         totals, exposure, previous = [0] * channels, 0, {}
         segments = []
@@ -184,10 +188,7 @@ def load_history(experiment, time_s, rounds, snapshots, history):
                 raise ValueError("Imported instrument window has invalid identity")
             a = _number(window.start_exposure_s, "window start exposure")
             b = _number(window.end_exposure_s, "window end exposure", positive=True)
-            if window.window_s is not None:
-                _number(window.window_s, "instrument window length", positive=True)
-                if b-a > window.window_s + 1e-10:
-                    raise ValueError("Imported window exposure exceeds its configured length")
+            _check_window_length(a, b, window.window_s, window.complete)
             if not isclose(a, last_exposure, abs_tol=1e-10) or not a < b <= item.exposure_s + 1e-10:
                 raise ValueError("Imported instrument window exposure is not continuous")
             if len(window.counts) != channels or any(type(v) is not int or v < 0 for v in window.counts):

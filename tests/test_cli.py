@@ -17,6 +17,7 @@ from examples.courses.split_signal import EXPERIMENT as SPLIT_SIGNAL
 from nuclemu.catalog import describe, discover
 from nuclemu.cli import main
 from nuclemu.core import Axis, Device, Experiment, Parameter, Session, SignalOutput
+from nuclemu.responses import response_id
 from nuclemu.results import Calibration, MeasurementView
 
 
@@ -422,7 +423,9 @@ class CliTests(unittest.TestCase):
                 "    lambda settings, start, end, rng: {'signal': (5, 0, 0)},\n"
                 "    outputs=(SignalOutput('signal', 'Detector', 3),))\n",
                 encoding="utf-8")
-            self.assertIn("axis: velocity (mm/s)", self.ok("--path", temporary, "list", "teacher-velocity"))
+            listing = self.ok("--path", temporary, "list", "teacher-velocity")
+            self.assertIn("axis: velocity (mm/s)", listing)
+            self.assertIn(f"response: {response_id('')}", listing)
             self.assertIn("valid teacher-velocity", self.ok("validate", "teacher-velocity", "--path", temporary))
             calibration = str(path / "calibration.json")
             self.ok("calibrate", "teacher-velocity", "--path", temporary,

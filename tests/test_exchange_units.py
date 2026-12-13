@@ -19,7 +19,8 @@ from nuclemu.exchange import (
     load_package, package_bytes, reopen_session, save_package, validate_document,
 )
 from nuclemu.experiments.counting import EXPERIMENT as COUNTING
-from nuclemu.results import Calibration
+from nuclemu.results import Calibration, snapshot_product
+from nuclemu.workbench import Workbench
 
 
 def course(*, axis=Axis("velocity", "mm/s"), response="response/1", signal="detector"):
@@ -105,10 +106,12 @@ def test_archived_response_is_retained_for_records_and_required_for_continuation
     target_doc = capture_session(Session(target))
     imported = import_item(target_doc, source, identity)
     target_doc = load_package(package_bytes(target_doc))
-    assert target_doc["items"][0]["response_context"] == {"input": "detector", "response": "response/1"}
+    response = f"sha256:{sha256(b'response/1').hexdigest()}"
+    assert target_doc["items"][0]["response_context"] == {"input": "detector", "response": response}
     decoded = decode_measurements(target_doc, target, ("a", "b"), imported, purpose="record")
     assert [record.snapshot.counts for record in decoded] == [(2, 4, 6, 8), (2, 4, 6, 8)]
     assert all(record.snapshot.segments[0].signal.consumers == ("a", "b") for record in decoded)
+    assert all(record.snapshot.response == response for record in decoded)
     with pytest.raises(ValueError, match="input or response"):
         decode_measurements(target_doc, target, ("a", "b"), imported)
     with pytest.raises(ValueError, match="input or response"):
@@ -116,6 +119,86 @@ def test_archived_response_is_retained_for_records_and_required_for_continuation
     with pytest.raises(ValueError, match="output bindings"):
         reopen_session(source, target)
     assert reopen_session(target_doc, target).snapshots == ()
+
+
+@pytest.mark.parametrize("decoded", [False, True], ids=("native", "decoded"))
+@pytest.mark.parametrize(("target", "error"), [
+    (course(axis=Axis("energy", "keV")), "axis"),
+    (course(response="response/2"), "response"),
+])
+def test_direct_snapshot_boundaries_keep_source_contract_and_reject_atomic_replacement(decoded, target, error):
+    original = course()
+    source = Session(original, seed=187)
+    source.set_output("detector", True)
+    source.start_group(("a", "b"))
+    source.advance(1)
+    first, second = source.snapshot_group(("a", "b"))
+    response = f"sha256:{sha256(b'response/1').hexdigest()}"
+    assert source.snapshots == (first, second)
+    assert source.snapshot("b", cache=False).response == response
+    request = source.begin_clear("b")
+    cleared = source.finish_clear("b", request.token, "save")
+    assert (cleared.axis, cleared.response) == (Axis("velocity", "mm/s"), response)
+    doc = load_package(package_bytes(capture_session(source)))
+    assert reopen_session(doc, original).snapshots == source.snapshots
+    snapshot = decode_measurement(doc, original, "b", doc["items"][1]["id"]).snapshot if decoded else second
+    assert (snapshot.axis, snapshot.response) == (Axis("velocity", "mm/s"), response)
+
+    work = Workbench(definitions={target.id: target}, seed=187)
+    work.bind_device("b")
+    receiver = work.session
+    receiver.set_output("detector", True)
+    receiver.start_group(("a", "b"))
+    receiver.advance(1.25)
+    valid_a = receiver.snapshot("a", cache=False)
+
+    def state():
+        return (receiver.time_s, receiver.instrument("a"), receiver.instrument("b"), receiver.rounds,
+                tuple(receiver.records), receiver.snapshots, receiver._rng.getstate())
+
+    before = state()
+    receiver_doc = capture_session(receiver, additional_snapshots=(replace(valid_a, id=snapshot.id),))
+    for invalid in (
+        lambda: receiver.load_measurement("b", snapshot, overwrite=True),
+        lambda: receiver.load_measurements(("a", "b"), (valid_a, snapshot), overwrite=True),
+        lambda: receiver.cache_snapshots(("a", "b"), (valid_a, snapshot), writer=lambda _: pytest.fail("published")),
+        lambda: Session.reopen(target, seed=187, settings=source.settings, time_s=source.time_s,
+                               rounds=source.rounds, snapshots=(snapshot,), random_stream=source.random_stream),
+        lambda: snapshot_product(target, snapshot, receiver.seed),
+        lambda: capture_session(receiver, additional_snapshots=(snapshot,)),
+        lambda: capture_session(receiver, receiver_doc, additional_snapshots=(snapshot,)),
+    ):
+        with pytest.raises(ValueError, match=error):
+            invalid()
+        assert state() == before
+
+    if error == "axis":
+        with pytest.raises(ValueError, match="axis"):
+            work.observation(snapshot)
+    else:
+        record = decode_measurement(doc, target, "b", doc["items"][1]["id"], purpose="record")
+        assert record.snapshot.response == response
+        assert work.observation(record.snapshot).counts == (2, 4, 6, 8)
+        with pytest.raises(ValueError, match="response"):
+            receiver.load_measurement("b", record.snapshot, overwrite=True)
+        with pytest.raises(ValueError, match="response"):
+            snapshot_product(target, record.snapshot, receiver.seed)
+    assert state() == before
+
+
+@pytest.mark.parametrize("bad_response", ["response/1", "sha256:" + "F" * 64, "sha256:" + "0" * 63, None])
+def test_response_identifiers_must_be_canonical_in_definition_and_imported_context(bad_response):
+    source = observed(course())
+    invalid_definition = deepcopy(source)
+    invalid_definition["definition"]["outputs"][0]["response"] = bad_response
+    with pytest.raises(ValueError, match="output contract"):
+        validate_document(invalid_definition)
+
+    target = capture_session(Session(course(response="response/2")))
+    import_item(target, source, source["items"][0]["id"])
+    target["items"][0]["response_context"]["response"] = bad_response
+    with pytest.raises(ValueError, match="response contract"):
+        validate_document(target)
 
 
 @pytest.mark.parametrize("axis", [Axis("velocity", "cm/s"), Axis("energy", "mm/s")])

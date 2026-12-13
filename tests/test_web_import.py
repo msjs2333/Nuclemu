@@ -136,7 +136,9 @@ class WebImportTests(unittest.TestCase):
                                   0, -5, 1000, 5, quantity=velocity.quantity, unit=velocity.unit)
         identity = cache_calibration(source, calibration, title="速度参考刻度")
 
-        inspected = inspect_import(self.lab, export_item(source, identity))
+        app = Application({definition.id: definition}, self.folder.name, clock=lambda: self.now)
+        app.open({'experiment': definition.id})
+        inspected = inspect_import(app.lab, export_item(source, identity))
 
         choice, = inspected["items"]
         self.assertEqual(choice["id"], identity)
@@ -170,13 +172,12 @@ class WebImportTests(unittest.TestCase):
         session.advance(1)
         session.snapshot("mca")
         source = capture_session(session)
-        pending = inspect_import(self.lab, package_bytes(source))
         work = self.lab.work
         before = (work.session.instrument("mca"), work.session._rng.getstate(), work.lab.view,
                   work.lab.selected, deepcopy(self.lab.analysis), self.lab.exchange.document,
                   self.lab.product_generation)
         with self.assertRaisesRegex(ValueError, "axis"):
-            apply_import(self.lab, pending["token"], source["items"][0]["id"])
+            inspect_import(self.lab, package_bytes(source))
         self.assertEqual((work.session.instrument("mca"), work.session._rng.getstate(), work.lab.view,
                           work.lab.selected, self.lab.analysis, self.lab.exchange.document,
                           self.lab.product_generation), before)

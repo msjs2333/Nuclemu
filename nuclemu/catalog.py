@@ -11,6 +11,7 @@ from runpy import run_path
 
 from . import experiments
 from .core import Component, Connection, Experiment, resolve_short_code
+from .responses import response_id
 
 
 def describe(experiment: Experiment) -> dict:
@@ -44,7 +45,8 @@ def describe(experiment: Experiment) -> dict:
                     for d in experiment.devices],
         "components": [asdict(part) for part in parts],
         "connections": [asdict(link) for link in links],
-        "outputs": [asdict(output) for output in experiment.outputs],
+        "outputs": [dict(asdict(output), response=response_id(output.response))
+                    for output in experiment.outputs],
     }
     return entry
 

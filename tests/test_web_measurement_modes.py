@@ -53,12 +53,9 @@ class MeasurementBindingTests(unittest.TestCase):
                 imported = cached["id"]
                 self.assertEqual(cached["response_context"], item["response_context"])
                 self.assertEqual(lab.saved_measurement(imported, "counter").snapshot.counts, counts)
-                confirmation = self.app.request("/api/inspect_measurement",
-                    dict(session=lab.id, device="counter"))
                 before = (lab.work.session.instrument("counter"), lab.exchange.document, lab.edits)
                 with self.assertRaisesRegex(ValueError, "input or response"):
-                    self.act("load_measurement", token=confirmation["token"], item_id=imported,
-                             overwrite=True)
+                    self.app.request("/api/inspect_measurement", dict(session=lab.id, device="counter"))
                 self.assertEqual((lab.work.session.instrument("counter"), lab.exchange.document, lab.edits), before)
 
     def test_current_record_file_is_parsed_once_and_loads_original_counts(self):

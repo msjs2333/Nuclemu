@@ -4,12 +4,16 @@ import csv
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import chain
 import json
 from math import isfinite, sqrt
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .acquisition import _check_snapshot_binding
 from .axes import Axis
+from .core import SignalBinding
+from .responses import response_id
 
 
 MEASUREMENT_FORMAT = "nuclemu.measurement/2"
@@ -240,8 +244,21 @@ def collect(experiment, records, seed):
             "segments": segments}
 
 
+def _check_snapshot_product_binding(experiment, snapshot):
+    device = next((d for d in experiment.devices if d.id == snapshot.device), None)
+    if device is None:
+        raise ValueError("Saved measurement belongs to another instrument")
+    output = next(o for o in experiment.outputs if o.id == device.input)
+    _check_snapshot_binding(snapshot, device, response=response_id(output.response))
+    parts = chain(snapshot.segments, (part for window in snapshot.windows for part in window.parts))
+    if any(not isinstance(row.signal, SignalBinding) or row.signal.input != device.input
+           or device.id not in row.signal.consumers for row in parts):
+        raise ValueError("Saved measurement signal input provenance does not match the instrument")
+
+
 def snapshot_product(experiment, snapshot, seed):
     """Serialize one immutable instrument snapshot without sampling a model."""
+    _check_snapshot_product_binding(experiment, snapshot)
     product = collect(experiment, snapshot.segments, seed)
     product["devices"] = {snapshot.device: product["devices"][snapshot.device]}
     product["snapshot"] = {"id": snapshot.id, "device": snapshot.device,

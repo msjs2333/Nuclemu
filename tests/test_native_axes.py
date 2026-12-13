@@ -172,14 +172,15 @@ def test_snapshot_uses_sampled_signal_provenance_in_segments_and_windows(missing
         first, last = snapshot.windows
         parts = (replace(first.parts[0], signal=None),)
         snapshot = replace(snapshot, windows=(replace(first, parts=parts), last))
-    product = snapshot_product(COUNTING, snapshot, session.seed)
-    assert product["segments"][0].get("signal") == (None if missing == "segment" else signal)
-    assert product["windows"][0]["parts"][0].get("signal") == (None if missing == "window" else signal)
-
     if missing is not None:
+        with pytest.raises(ValueError, match="signal input provenance"):
+            snapshot_product(COUNTING, snapshot, session.seed)
         with pytest.raises(ValueError, match="signal input provenance"):
             capture_session(session, additional_snapshots=(snapshot,))
     else:
+        product = snapshot_product(COUNTING, snapshot, session.seed)
+        assert product["segments"][0]["signal"] == signal
+        assert product["windows"][0]["parts"][0]["signal"] == signal
         document = capture_session(session, additional_snapshots=(snapshot,))
         assert load_package(package_bytes(document))["items"][0]["document"] == product
 

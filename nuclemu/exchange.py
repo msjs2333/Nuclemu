@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 import csv
 from io import BytesIO, StringIO
 from hashlib import sha256
+from itertools import chain
 import json
 from math import isclose, isfinite
 from pathlib import Path
@@ -22,12 +23,14 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4, uuid5
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
+from .acquisition import _check_window_length
 from .axes import Axis
 from .catalog import describe
-from .core import SignalBinding
+from .core import SignalBinding, _validate_random_stream, _validate_round_random_streams
 from .download_names import calibration_label, download_prefix, measurement_label
-from .results import (MEASUREMENT_FORMAT, PHYSICAL_COLUMNS, Calibration, configuration_document,
-                      physical_row, round_document, snapshot_product)
+from .responses import is_response_id
+from .results import (MEASUREMENT_FORMAT, PHYSICAL_COLUMNS, Calibration, _check_snapshot_product_binding,
+                      configuration_document, physical_row, round_document, snapshot_product)
 
 if TYPE_CHECKING:
     from .acquisition import Snapshot
@@ -68,6 +71,7 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
     current = describe(session.experiment)
     if previous is not None:
         _check_experiment_format(previous)
+        _validate_random_stream(previous.get("seed"), previous.get("random_stream"))
         _check_session_binding(previous["definition"], current)
         doc = dict(previous, items=list(previous["items"]))
     else:
@@ -88,15 +92,20 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
     if analysis is not None:
         doc["analysis"] = _copy(analysis)
     known = {item["id"] for item in doc["items"]}
-    for snapshot in (*session.snapshots, *additional_snapshots):
+    for snapshot, additional in chain(((s, False) for s in session.snapshots),
+                                      ((s, True) for s in additional_snapshots)):
         identity = native_snapshot_id(doc, snapshot)
-        if identity not in known:
-            doc["items"].append(dict(id=identity, kind="measurement",
-                title=default_record_name(doc["definition"]),
-                source=dict(package=doc["id"], item=identity),
-                response_context=_response_context(current, snapshot.device),
-                document=snapshot_product(session.experiment, snapshot, session.seed)))
-            known.add(identity)
+        if identity in known:
+            if additional:
+                _check_snapshot_product_binding(session.experiment, snapshot)
+            continue
+        product = snapshot_product(session.experiment, snapshot, session.seed)
+        context = dict(input=snapshot.segments[0].signal.input, response=snapshot.response)
+        doc["items"].append(dict(id=identity, kind="measurement",
+            title=default_record_name(doc["definition"]),
+            source=dict(package=doc["id"], item=identity), response_context=context,
+            document=product))
+        known.add(identity)
     validate_document(doc)
     return doc
 
@@ -226,7 +235,7 @@ def _device_contract(device):
 def _output_contract(output):
     channels, unit, time_unit, response = (output[k] for k in ("channels", "unit", "time_unit", "response"))
     if (type(channels) is not int or channels < 1 or unit != "count"
-            or time_unit != "s" or not isinstance(response, str)):
+            or time_unit != "s" or not is_response_id(response)):
         raise ValueError("Invalid saved signal output contract")
     return channels, unit, time_unit, response
 
@@ -334,15 +343,12 @@ def _check_product(product, signal_input, native_signal=None):
         for number, window in enumerate(windows, 1):
             _number(window["start_exposure_s"], "window start exposure")
             _number(window["end_exposure_s"], "window end exposure", positive=True)
-            window_s = window["window_s"]
-            if window_s is not None:
-                _number(window_s, "window length", positive=True)
+            _check_window_length(window["start_exposure_s"], window["end_exposure_s"],
+                                 window.get("window_s"), window["complete"])
             if (window["device"] != snapshot["device"] or window["number"] != number
                     or type(window["number"]) is not int or type(window["acquisition"]) is not int
                     or window["acquisition"] != snapshot["acquisition"]
-                    or type(window["complete"]) is not bool
                     or not isclose(window["start_exposure_s"], end_exposure, abs_tol=1e-10)
-                    or (window_s is not None and window["end_exposure_s"] - window["start_exposure_s"] > window_s + 1e-10)
                     or any(type(count) is not int for count in window["counts"])
                     or (not window["complete"] and number != len(windows))):
                 raise ValueError("Invalid instrument window sequence")
@@ -385,7 +391,7 @@ def _check_measurement_item(item, definition, devices, container):
     context = item.get("response_context")
     if (not isinstance(context, dict) or set(context) != {"input", "response"}
             or not isinstance(context["input"], str) or not context["input"]
-            or not isinstance(context["response"], str)):
+            or not is_response_id(context["response"])):
         raise ValueError("Saved measurement requires an explicit input and response contract")
     if product["experiment"] != definition["id"]:
         raise ValueError("Saved measurement belongs to a different experiment")
@@ -472,9 +478,17 @@ def _check_analysis(doc, devices):
 
 def validate_document(doc):
     """Check the file boundary, preserving archived parameter values verbatim."""
+    return _validate_document(doc, bundle_probe=False)
+
+
+def _validate_document(doc, *, bundle_probe):
     _check_experiment_format(doc)
     try:
         UUID(doc["id"])
+        if not bundle_probe:
+            stream = doc.get("random_stream")
+            _validate_random_stream(doc.get("seed"), stream)
+            _validate_round_random_streams(stream, (row.get("random_stream") for row in doc["rounds"]))
         info = doc["definition"]
         _definition_bindings(info)
         devices = _named(info["devices"], "instruments")
@@ -644,9 +658,11 @@ def load_package(source):
     return doc
 
 
-def _snapshot(product):
+def _snapshot(item):
     from .acquisition import InstrumentWindow, Snapshot
     from .core import Measurement
+
+    product = item["document"]
 
     def parts(rows):
         return tuple(Measurement(s["start_s"], s["end_s"], MappingProxyType(dict(s["settings"])),
@@ -655,16 +671,19 @@ def _snapshot(product):
             for s in rows)
     metadata = product["snapshot"]
     device = metadata["device"]
+    spec = product["devices"][device]
     segments = parts(product["segments"])
     counts = tuple(sum(s.readings[device][i] for s in segments)
-                   for i in range(product["devices"][device]["channels"]))
+                   for i in range(spec["channels"]))
     windows = tuple(InstrumentWindow(w["device"], w["number"], w["acquisition"],
-        w["start_exposure_s"], w["end_exposure_s"], tuple(w["counts"]), parts(w["parts"]), w["complete"], w.get("window_s"))
+        w["start_exposure_s"], w["end_exposure_s"], tuple(w["counts"]), parts(w["parts"]), w["complete"], w["window_s"])
         for w in product.get("windows", ()))
     prefix = product.get("window_prefix", {"exposure_s": 0, "counts": []})
     return Snapshot(metadata["id"], device, metadata["acquisition"], metadata["time_s"],
                     metadata["exposure_s"], counts, segments, windows, metadata.get("source"),
-                    prefix["exposure_s"], tuple(prefix["counts"]))
+                    prefix["exposure_s"], tuple(prefix["counts"]),
+                    axis=None if spec["axis"] is None else Axis.from_document(spec["axis"]),
+                    response=item["response_context"]["response"])
 
 
 @dataclass(frozen=True)
@@ -723,7 +742,7 @@ def _decode_measurement(bundle, current, device, item, purpose):
         raise ValueError("Saved measurement input or response does not match the current instrument")
     cal = (Calibration.from_document(_item(bundle, item["calibration_id"])["document"])
            if item.get("calibration_id") else None)
-    snapshot = replace(_snapshot(product), source=f"{item['source']['package']}:{item['source']['item']}")
+    snapshot = replace(_snapshot(item), source=f"{item['source']['package']}:{item['source']['item']}")
     return DecodedMeasurement(snapshot, cal, MappingProxyType(dict(item["source"])),
                               item["id"], item["title"])
 
@@ -731,7 +750,11 @@ def _decode_measurement(bundle, current, device, item, purpose):
 def decode_measurements(source, experiment, devices, record_id=None, *, purpose="continuation"):
     """Validate every saved instrument in a record before a group can be changed."""
     _check_purpose(purpose)
-    source = _measurement_source(source)
+    return _decode_measurements(_measurement_source(source), describe(experiment), devices, record_id, purpose)
+
+
+def _decode_measurements(source, current, devices, record_id, purpose):
+    """Decode a group from an already validated exchange document."""
     if record_id is None:
         choices = [i for i in list_records(source) if i["kind"] == "measurement"]
         if len(choices) != 1:
@@ -747,7 +770,6 @@ def decode_measurements(source, experiment, devices, record_id=None, *, purpose=
         raise ValueError("Saved instrument group does not match the target")
     if "group" not in primary and targets != (primary["document"]["snapshot"]["device"],):
         raise ValueError("A single saved measurement requires exactly its own instrument")
-    current = describe(experiment)
     current_devices = _named(current["devices"], "instruments")
     archived_devices = _named(source["definition"]["devices"], "instruments")
     if any(d not in current_devices or d not in archived_devices
@@ -784,17 +806,21 @@ def reopen_session(doc, experiment, *, seed=None):
     for item in doc["items"]:
         if item["kind"] != "measurement" or not _native_item(item, doc["id"]):
             continue
-        snapshots.append(_snapshot(item["document"]))
+        snapshots.append(_snapshot(item))
     configuration = doc["configuration"]
     history = tuple(ConfigurationChange(**change) for change in configuration.get("history", ()))
-    return Session.reopen(experiment, doc["seed"] if seed is None else seed,
+    session = Session.reopen(experiment, doc["seed"],
                           settings=configuration["settings"], time_s=configuration["time_s"],
                           rounds=rounds, snapshots=snapshots, configuration_history=history,
-                          random_stream=doc.get("random_stream"),
+                          random_stream=doc["random_stream"],
                           acquisition_settings={key: dict(duration_s=value["duration_s"],
                               count_limit=value["count_limit"],
                               window_s=value.get("next_window_s") if value.get("next_window_s") is not None else value["window_s"])
                               for key, value in doc.get("instruments", {}).items()})
+    # Validate the archived generation against its original seed before reseeding the fresh one.
+    if seed is not None:
+        session._derive_random_stream(seed, session.random_stream["generation"])
+    return session
 
 
 def list_items(doc):
@@ -1049,10 +1075,10 @@ def _validate_bundle(bundle):
     _check_bundle_format(bundle)
     try:
         info = bundle["definition"]
-        probe = dict(format=FORMAT, id=bundle["package"], definition=info, seed=0,
+        probe = dict(format=FORMAT, id=bundle["package"], definition=info,
                      device=info["devices"][0]["id"], configuration=dict(time_s=0, settings={}),
                      instruments={}, analysis={}, rounds=bundle.get("rounds", []), items=bundle["items"])
-        validate_document(probe)
+        _validate_document(probe, bundle_probe=True)
     except (KeyError, TypeError, IndexError) as error:
         raise ValueError("Incomplete or invalid Nuclemu saved item") from error
     return bundle

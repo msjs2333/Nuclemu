@@ -83,7 +83,7 @@ R_scat(θ₀) = I_0 · (n_t t) · ΔΩ · ⟨dσ_R / dΩ⟩(θ₀)
 
 连接关系：`source -> target`（`particle`，“准直 α 粒子束”）、`target -> detector`（`particle`，“散射 α 粒子”）、`detector -> counter`（`signal`，“计数脉冲”）。
 
-整场重开与载入续采用 `SignalOutput.response` 校验响应。保持以下字符串原样，公开描述不得泄露待测常数。输出单位为 `count`，时间单位为 `s`。
+保持内部 `SignalOutput.response` 原文。整场重开与载入续采核对其[公开响应标识](exchange.md#公开响应标识)。输出单位为 `count`，时间单位为 `s`。
 
 - `id = "rutherford_detector"`，`label = "可旋转硅探测器脉冲输出"`，`channels = 1`
 - 冻结 `response` 精确字符串：

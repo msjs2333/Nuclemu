@@ -105,6 +105,8 @@ EXPERIMENT = Experiment(
 
 每个实验在 `Experiment.outputs` 中声明 `SignalOutput`，每台仪器用 `Device.input` 显式绑定输出 ID。输出声明道数、计数单位 `count`、时基 `s` 和已包含的响应说明 `response`。模型给出区间 `[start_s, end_s)` 的非负整数计数。仪器与输入的道数须一致。一个输出连接多台理想读出仪器时，框架只抽样一次，再分发同一组计数，不额外抽样或再乘效率。
 
+响应说明属于内部课程定义。目录和交换文件用 [SHA-256 响应标识](../technical/exchange.md#公开响应标识)校验版本，保持课程原文以及公开的输入端口和轴声明。
+
 若同一个物理探测开关控制多组模型输出，可用 `Component.outputs` 声明输出组，`output` 保留主 ID。`Session.set_output()` 接受组内任一 ID，一次结算后原子切换全组，并留一次设置历史。输出组只合并开关操作，不合并各输出的抽样；多个设备绑定同一个输出时仍按上述共享计数规则处理。
 
 可运行课程位于 `examples/courses/split_signal.py`，在仓库根目录执行 `python -m examples.split_signal`。其公共调用为：
@@ -150,13 +152,15 @@ assert session.instrument("a").exposure_s == 10
 
 `snapshot(device, cache=True, writer=None)` 保存当时已经可读的累计状态，不调用模型、不停门。返回不可变 `Snapshot`，含快照 ID、设备、轮次、按键时刻 `time_s`、读数对应的 `exposure_s`、累计 `counts` 和保留工况的 `segments`；`cache=False` 仅查看，`Session.snapshots` 仅含显式保存的快照。可注入 `writer(snapshot)`，成功后才加入缓存；失败不加入快照，也不停门或丢弃读数。采到 3 s 和 5 s 保存两次，旧快照保持 3 s。若在 5.4 s 保存而输入已结算至 5 s，保存的是 5 s 的读数和曝光。`results.snapshot_product(experiment, snapshot, seed)` 将其转换为可导出的测量产品。快照不以当前门时钟代替实际已有数据的曝光。
 
+`Snapshot.axis` 与 `Snapshot.response` 分别保留原测量物理轴和响应标识。载入仪器前逐台校验，与曝光、输入端口和部分窗原定长度一并检查，再替换整组读数。
+
 清空确认使用 `request = begin_clear(device)`，再调用 `finish_clear(device, request.token, choice, writer=None)`，其中 `choice` 为 `save`、`discard` 或 `cancel`。开始确认时只结清并暂缓目标仪器，返回固定读数和防止旧确认生效的 token，其他仪器和探测输出继续运行。`save` 可先调用 `writer(snapshot)` 写入外部缓存，成功后加入显式快照并清空当前仪器；`discard` 直接清空，均保留已有快照和历史记录。取消或写入异常恢复原轮次、读数和剩余曝光，异常仍报告给调用方。重复提交已结束的 token 报错。程序执行独立重测可直接用 `clear(device=...)`；省略设备表示清全部仪器。
 
 整台仪器的成员操作使用 `Session.snapshot_group(devices, *, cache=True, writer=None)`、`load_measurements(devices, snapshots, *, overwrite=False)`、`begin_clear_group(devices)` 和 `finish_clear_group(devices, tokens, choice, *, writer=None)`。保存与清空的 `writer` 一次接收实际可读快照的元组，成功后才提交全部成员。载入先核验全组再替换，按完整 `devices` 范围恢复读数，缺测侧清空。[β 整机可跑例](../technical/beta.md#一行填写示例的复验)与[文件字段](../technical/exchange.md#保存什么)给出调用和首项关联。
 
 `Session.rounds` 提供轮次元数据，包括初始有效设置、实际曝光、状态和设置变更的位置；其中没有未保存的计数或道谱。设置未变不重复登记。保存于 3 s、继续采到 5 s 时，轮次曝光可以是 5 s，唯一保存的谱仍只有 3 s。文件层应分别使用这些元数据与显式快照，不根据轮次曝光补造读数。
 
-`results.round_document(info)` 将轮次元数据转为 JSON 安全结构，包含初始目标及 `target_changes`。`configuration_document(session)` 提供初始设置、全实验按序生效的设置与输出开关变化，以及末态；轮次间的变更也会记录。文件读取层可将已验证的元数据、快照和配置历史转换为 `acquisition` 中的公开不可变数据类，再调用 `Session.reopen(experiment, seed=0, *, settings, time_s=0, rounds=(), snapshots=(), configuration_history=(), acquisition_settings=None, random_stream=None)`。`acquisition_settings` 按设备提供 `duration_s`、`count_limit`、`window_s`，作为待机时的采集设置载入；`random_stream` 携带已保存的随机流方案、种子和代次，重开时递增代次并派生新流，供后续新测量复验。工厂验证曝光、通道、累计计数、设备及轮次关联，只接受当前课程的规范设置；历史设置保留在原记录中，不经实时命令转换。重开后所有门和探测输出关闭，当前曝光和计数为零；按开始才建立新轮，编号接在原设备最后轮次之后，快照编号也继续分配。重开不恢复随机源进度，不补造未保存的末段，也不表示从原随机过程精确续跑。
+`results.round_document(info)` 将轮次元数据转为 JSON 安全结构，包含初始目标及 `target_changes`。`configuration_document(session)` 提供初始设置、全实验按序生效的设置与输出开关变化，以及末态；轮次间的变更也会记录。文件读取层可将已验证的元数据、快照和配置历史转换为 `acquisition` 中的公开不可变数据类，再调用 `Session.reopen(experiment, seed=saved_seed, settings=saved_settings, time_s=saved_time, rounds=rounds, snapshots=snapshots, configuration_history=history, acquisition_settings=presets, random_stream=saved_stream)`。`acquisition_settings` 按设备提供 `duration_s`、`count_limit`、`window_s`，作为待机时的采集设置载入；`random_stream` 携带已保存的随机流方案、种子和代次，重开时递增代次并派生新流，供后续新测量复验。存档顶层代次早于任何原生轮次，或同一代次出现不同种子时，拒绝重开。工厂验证曝光、通道、累计计数、设备及轮次关联，只接受当前课程的规范设置；历史设置保留在原记录中，不经实时命令转换。重开后所有门和探测输出关闭，当前曝光和计数为零；按开始才建立新轮，编号接在原设备最后轮次之后，快照编号也继续分配。重开不恢复随机源进度，不补造未保存的末段，也不表示从原随机过程精确续跑。
 
 所有入口用 `Session.configure(values)` 提交一次设置批次。课程可用 `Experiment.normalize_settings` 规范化实时设置，框架验证后结清一次变更前的工况并统一更新，单键 `set` 使用同一边界。失败批次保留原配置、已得统计、门状态和随机源。Web 和 Workbench 的参数设置、开始时长和仿真倍率支持无单位的数字字符串，布尔值会被拒绝。
 

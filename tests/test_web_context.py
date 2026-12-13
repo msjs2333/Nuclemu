@@ -132,12 +132,14 @@ class WebContextTests(unittest.TestCase):
                                 ("load_calibration", {"calibration": calibration.document()})):
             self.call("device", device="right")
             before = deepcopy(self.app.lab.analysis)
+            tick, time_s = self.app.lab.last_tick, self.app.lab.time_s()
             self.now += 1
             with self.subTest(action=action), self.assertRaisesRegex(ValueError, "刻度所用"):
                 self.call(action, calibration_context=context, **payload)
             self.assertEqual(self.app.lab.work.lab.calibrations, {})
             self.assertEqual(self.app.lab.analysis, before)
-            self.assertEqual(self.app.lab.time_s(), self.now)
+            self.assertEqual((self.app.lab.last_tick, self.app.lab.time_s()), (tick, time_s))
+            self.assertEqual(self.app.state()['time_s'], self.now)
             self.call("device", device="left")
         self.call("select", device="left", index=1)
         with self.assertRaisesRegex(ValueError, "刻度所用"):
@@ -264,7 +266,7 @@ class WebContextTests(unittest.TestCase):
         self.call("output", output="left", enabled=True)
         self.call("start", device="left", duration=1)
         self.now += 1
-        # The new record closes during sync before the context is checked.
+        # The context refers to the idle instrument before this round began.
         with self.assertRaisesRegex(ValueError, "刻度所用"):
             self.call("calibrate", points=[0, 0, 7, 7], calibration_context=context)
         self.assertEqual(self.app.lab.work.lab.calibrations, {})

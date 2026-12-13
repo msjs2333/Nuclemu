@@ -12,6 +12,8 @@ Each sample was generated with seed 187 and a 3 s exposure. The installers use t
 
 The ZIP manifest uses `nuclemu.package/2` with version 2, the embedded SQLite database uses schema version 2, and saved measurements use `nuclemu.measurement/2`. Exported records use `nuclemu.item/2` in JSON and in the CSV metadata line. Both CSV exports use the `quantity`, `unit` and `coordinate` columns. COMP has empty coordinates, and the three counters leave all three physical fields empty. Analysis CSV identifies itself as `nuclemu.analysis/1`.
 
+All five packages retain their original record IDs, timestamps and readings. Their definition and measurement response fields use `sha256:` followed by 64 lowercase hexadecimal digits. The current reader rejects files that contain the earlier response text, even with the same package or item format number. See the [response identifier and file validation rules](../../docs/technical/exchange.md#公开响应标识).
+
 ## Reproduce
 
 Run these shell commands from the repository root. The installed CLI can replace `python -B -m nuclemu` in each command.

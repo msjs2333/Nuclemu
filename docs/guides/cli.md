@@ -125,7 +125,7 @@ python -m nuclemu files export alpha.nuclemu --item ITEM_UUID --output reference
 python -m nuclemu files import alpha.nuclemu reference.csv --item ITEM_UUID --output alpha-with-reference.nuclemu
 ```
 
-将 `ITEM_UUID` 换为 `files inspect` 输出中所选的项目 ID。导入为新项目分配 ID 并保留来源，相同标题可以并存。可重新导入的单项 CSV 首行带快照元数据，`run --output` 的分析 CSV 用 `format` 列标识 `nuclemu.analysis/1`。文件命令拒绝早期版本及裸 SQLite。版本及 3 s/5 s 快照重开示例见[可携实验文件](../technical/exchange.md)。
+将 `ITEM_UUID` 换为 `files inspect` 输出中所选的项目 ID。导入为新项目分配 ID 并保留来源，相同标题可以并存。可重新导入的单项 CSV 首行带快照元数据，`run --output` 的分析 CSV 用 `format` 列标识 `nuclemu.analysis/1`。`nuclemu list` 与可交换文件中的 `response` 使用相同的 `sha256:` 版本标识。文件命令拒绝响应明文、缺失标识、早期版本及裸 SQLite。版本及 3 s/5 s 快照重开示例见[可携实验文件](../technical/exchange.md)。
 
 计数器整机记录按整套读数导出。`files export` 或 `files batch-export` 可用任一成员 UUID，CSV、JSON 含同次保存的测量成员，批量 ZIP 按整机命名。导入时用 `files inspect` 的 `records` 中对应的首项 UUID。
 

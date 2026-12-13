@@ -173,7 +173,8 @@ class AcquisitionReviewTests(unittest.TestCase):
         self.assertEqual(second.random_stream["generation"], 2)
         legacy = deepcopy(doc)
         legacy.pop("random_stream")
-        self.assertEqual(reopen_session(legacy, s.experiment).random_stream["generation"], 1)
+        with self.assertRaisesRegex(ValueError, "random stream"):
+            reopen_session(legacy, s.experiment)
 
     def test_clear_cancel_and_failed_writer_at_five_point_five_export_and_reopen(self):
         for failure in (False, True):

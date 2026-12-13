@@ -9,6 +9,7 @@ import unittest
 from nuclemu.core import Device, Experiment, Session, SignalOutput
 from nuclemu.exchange import (capture_session, decode_measurement, export_item, import_item,
     load_item, load_package, package_bytes, reopen_session, validate_document)
+from nuclemu.responses import response_id
 
 
 FORMER = Experiment('response', 'Response', '', (), (Device('a', 'counter', 'A', input='out'),),
@@ -30,7 +31,7 @@ class MeasurementResponseContextTests(unittest.TestCase):
     def test_changed_response_is_record_only_and_survives_import_and_reexport(self):
         original = saved(FORMER)
         item = original['items'][0]
-        context = dict(input='out', response='former fixed response')
+        context = dict(input='out', response=response_id(FORMER.outputs[0].response))
         self.assertEqual(item['response_context'], context)
         with TemporaryDirectory() as folder:
             for fmt in ('json', 'csv', 'nuclemu'):
@@ -41,7 +42,11 @@ class MeasurementResponseContextTests(unittest.TestCase):
                     source = load_package(path) if fmt == 'nuclemu' else load_item(path)
                     with self.assertRaises(ValueError):
                         decode_measurement(path, CURRENT, 'a')
-                    self.assertEqual(decode_measurement(path, CURRENT, 'a', purpose='record').source, item['source'])
+                    record = decode_measurement(path, CURRENT, 'a', purpose='record')
+                    self.assertEqual(record.source, item['source'])
+                    self.assertEqual(record.snapshot.response, context['response'])
+                    with self.assertRaises(ValueError):
+                        Session(CURRENT).load_measurement('a', record.snapshot)
                     if fmt == 'nuclemu':
                         with self.assertRaises(ValueError):
                             reopen_session(source, CURRENT)
@@ -69,17 +74,37 @@ class MeasurementResponseContextTests(unittest.TestCase):
             decode_measurement(target, CURRENT, 'a', identity)
 
         forged = deepcopy(source)
-        forged['items'][0]['response_context']['response'] = 'current fixed response'
+        forged['items'][0]['response_context']['response'] = response_id(CURRENT.outputs[0].response)
         with self.assertRaises(ValueError):
             decode_measurement(forged, CURRENT, 'a')
 
     def test_malformed_context_is_rejected_at_file_boundary(self):
-        for context in (None, {}, {'input': 'out', 'response': 1}, {'input': '', 'response': 'known'}):
+        for context in (None, {}, {'input': 'out', 'response': 1},
+                        {'input': '', 'response': response_id('known')},
+                        {'input': 'out', 'response': CURRENT.outputs[0].response}):
             with self.subTest(context=context):
                 doc = saved(CURRENT)
                 doc['items'][0]['response_context'] = context
                 with self.assertRaisesRegex(ValueError, 'response'):
                     validate_document(doc)
+
+    def test_plaintext_response_in_a_current_format_is_rejected(self):
+        doc = saved(FORMER)
+        item = doc['items'][0]
+        plaintext = FORMER.outputs[0].response
+        identifier = response_id(plaintext).encode('utf-8')
+        for fmt in ('json', 'csv'):
+            payload = export_item(doc, item['id'], fmt)
+            self.assertEqual(payload.count(identifier), 2)
+            before, between, after = payload.split(identifier)
+            raw = plaintext.encode('utf-8')
+            for invalid in (before + raw + between + identifier + after,
+                            before + identifier + between + raw + after):
+                with self.subTest(format=fmt), self.assertRaisesRegex(ValueError, 'signal output|response'):
+                    load_item(invalid)
+        doc['definition']['outputs'][0]['response'] = plaintext
+        with self.assertRaisesRegex(ValueError, 'signal output|response'):
+            package_bytes(doc)
 
 
 if __name__ == '__main__':

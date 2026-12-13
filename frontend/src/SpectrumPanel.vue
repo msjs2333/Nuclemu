@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
-import {pointerChannels, drawSpectrum, spectrumExtent} from '/draw.js'
+import {linearScale, pointerChannels, drawSpectrum, spectrumExtent} from '/draw.js'
 import {exposure, fmt, segmentName} from './display'
 import {errorMessage} from './api'
 import type {Act, Calibration, CalibrationContext, Course, Device, Segment, Series, State} from './types'
@@ -42,14 +42,6 @@ const calibrationFields = computed(() => {
   const quantity = quantityLabel(axis.quantity)
   return ['参考道 1', quantity + ' 1 / ' + axis.unit, '参考道 2', quantity + ' 2 / ' + axis.unit]
 })
-function linearScale(calibration: Calibration) {
-  const {channel1, channel2, value1, value2} = calibration
-  const slope = (value2 - value1) / (channel2 - channel1)
-  return {
-    coordinate: (channel: number) => value1 + (channel - channel1) * slope,
-    channel: (coordinate: number) => channel1 + (coordinate - value1) / slope,
-  }
-}
 const physicalScale = computed(() => {
   const calibration = props.calibration
   if (!calibration || !props.analysis.physical_axis) return null

@@ -2,19 +2,24 @@
 
 from copy import deepcopy
 import csv
+from dataclasses import replace
 from io import StringIO
 import json
+from math import nextafter
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+import pytest
+
 from examples.beta_window_rows import acquire
 from nuclemu.core import Device, Experiment, Parameter, Session, SignalOutput
 from nuclemu.exchange import (capture_session, decode_measurement, export_item, load_item,
-    load_package, package_bytes, reopen_session)
+    load_package, package_bytes, reopen_session, validate_document)
 from nuclemu.experiments.beta import EXPERIMENT
+from nuclemu.experiments.counting import EXPERIMENT as COUNTING
 from nuclemu.workbench import Workbench
 
 
@@ -184,6 +189,85 @@ class WindowExchangeTests(unittest.TestCase):
             self.assertEqual(len(completed.windows), 1)
             self.assertEqual((completed.windows[0].complete, completed.windows[0].counts,
                               completed.windows[0].end_exposure_s), (True, (50,), 5))
+
+
+def rcs_b_partial():
+    device = COUNTING.devices[1]
+    source = Session(COUNTING, seed=187)
+    source.set("source_present", 1)
+    source.set_output(device.input, True)
+    source.start(3, device=device.id, window_s=5)
+    source.advance(3)
+    return device, source, source.snapshot(device.id)
+
+
+@pytest.mark.parametrize("overrides", [{"window_s": None}, {"complete": True},
+                                       {"window_s": 3}, {"window_s": 2}])
+def test_rcs_b_rejects_contradictory_windows_in_archive_and_direct_history(overrides):
+    device, source, saved = rcs_b_partial()
+    document = capture_session(source)
+    document["items"][0]["document"]["windows"][0].update(overrides)
+    with pytest.raises(ValueError, match="window"):
+        validate_document(document)
+    if overrides == {"window_s": None}:
+        del document["items"][0]["document"]["windows"][0]["window_s"]
+        with pytest.raises(ValueError, match="window"):
+            validate_document(document)
+    damaged = replace(saved, windows=(replace(saved.windows[0], **overrides),))
+    receiver = Session(COUNTING)
+    receiver.configure_acquisition(device.id, window_s=2)
+    before = receiver.instrument(device.id), receiver.random_stream
+    with pytest.raises(ValueError, match="window"):
+        receiver.load_measurement(device.id, damaged)
+    assert (receiver.instrument(device.id), receiver.random_stream) == before
+    with pytest.raises(ValueError, match="window"):
+        Session.reopen(COUNTING, seed=source.seed, settings=source.settings, time_s=source.time_s,
+                       rounds=source.rounds, snapshots=(damaged,), random_stream=source.random_stream)
+
+
+@pytest.mark.parametrize("fmt", ["json", "csv"])
+def test_rcs_b_continues_three_of_five_seconds_before_receiver_two_second_preset(fmt):
+    device, source, saved = rcs_b_partial()
+    document = load_package(package_bytes(capture_session(source)))
+    raw = export_item(document, document["items"][0]["id"], fmt)
+    record = decode_measurement(raw, COUNTING, device.id).snapshot
+    receiver = Session(COUNTING, seed=39)
+    receiver.configure_acquisition(device.id, window_s=2)
+    receiver.set("source_present", 1)
+    receiver.set_output(device.input, True)
+    receiver.load_measurement(device.id, record)
+    assert receiver.instrument(device.id).next_window_s == 2
+    receiver.start(device=device.id)
+    receiver.advance(4)
+    continued = receiver.snapshot(device.id)
+    assert [(w.start_exposure_s, w.end_exposure_s, w.window_s, w.complete) for w in continued.windows] == [
+        (0, 5, 5, True), (5, 7, 2, True),
+    ]
+    first_part = continued.windows[0].parts[0]
+    assert (first_part.start_s, first_part.end_s, first_part.readings[device.id]) == (0, 1, saved.windows[0].parts[0].readings[device.id])
+    assert sum(part.readings[device.id][0] for part in continued.windows[0].parts if part.origin) == saved.counts[0]
+    final = load_package(package_bytes(capture_session(receiver)))
+    assert reopen_session(final, COUNTING).snapshots == (continued,)
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_decimal_windows_round_trip_at_binary64_cutoffs(complete):
+    experiment = course()
+    source = Session(experiment)
+    source.set_output("detector", True)
+    source.start(device="a", window_s=0.1)
+    source.advance(0.3 if complete else nextafter(0.3, 0))
+    source.stop(device="a")
+    saved = source.snapshot("a")
+    assert saved.windows[-1].complete is complete
+    document = load_package(package_bytes(capture_session(source)))
+    loaded = decode_measurement(document, experiment, "a").snapshot
+    assert loaded.windows == saved.windows
+    Session(experiment).load_measurement("a", loaded)
+    if complete:
+        document["items"][0]["document"]["windows"][-1]["complete"] = False
+        with pytest.raises(ValueError, match="completion"):
+            validate_document(document)
 
 
 if __name__ == "__main__":
