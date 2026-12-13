@@ -295,11 +295,12 @@ class ServiceRegistration:
                 self._fd = None
 
 
-def _port_occupied(port):
+def _port_occupied(root, port):
     if not port:
         return False
     import socket
-    with socket.socket() as listener:
+    # Keep concurrent launchers from mistaking each other's bind probes for listeners.
+    with _registry_lock(root), socket.socket() as listener:
         if os.name == 'nt':
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
@@ -345,7 +346,7 @@ class LaunchPlan:
 
     def start_new(self):
         selected = self.port
-        if self.port and _port_occupied(self.port):
+        if self.port and _port_occupied(self.root, self.port):
             if any(service_is_ready(r) and urlsplit(r.url).port == self.port for r in self.existing if r.url):
                 selected = 0
             else:
@@ -372,7 +373,7 @@ def plan_start(paths=(), *, port=0, directory=None, registry_directory=None,
             records = _locked_records(root)
         probes = [(r, _probe_service(r)) for r in records if r.url is not None]
         ready = [r for r, state in probes if state == 'ready']
-        occupied = _port_occupied(port)
+        occupied = _port_occupied(root, port)
         with _registry_lock(root):
             # Identity and port probes must describe the same registry snapshot
             # used for the decision. Retry outside the lock after any change,

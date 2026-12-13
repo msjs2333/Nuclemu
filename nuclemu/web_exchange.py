@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from .exchange import (batch_download, capture_session, load_item, load_package,
+from .exchange import (_capture_session, batch_download, load_item, load_package,
                        package_download, reopen_session, validate_document)
 
 
@@ -26,10 +26,17 @@ class WebExchange:
     def __init__(self, previous_document=None):
         self.document = deepcopy(validate_document(previous_document)) if previous_document is not None else None
 
-    def refresh(self, session, *, device=None, definition=None, product=None, analysis=None, item_indices=None,
-                preserved_analysis=None, identity_analysis=None):
+    def refresh(self, session, **options):
+        self.document = self._stage(session, **options)
+        return deepcopy(self.document)
+
+    def _stage(self, session, *, device=None, definition=None, product=None, analysis=None, item_indices=None,
+               preserved_analysis=None, identity_analysis=None, additional_snapshots=()):
         # First collect snapshots; no preview or live observation is created.
-        doc = capture_session(session, self.document, definition=definition, device=device)
+        doc = _capture_session(session, self.document, definition=definition, device=device,
+                               additional_snapshots=additional_snapshots)
+        # Drafts edit titles and calibration links, never the archived readings.
+        doc["items"] = [dict(item) for item in doc["items"]]
         if analysis is not None:
             translated = {}
             segments = product.get("segments", []) if product is not None else []
@@ -73,9 +80,7 @@ class WebExchange:
                     selection.pop("unresolved", None)
                 translated[instrument] = selection
             doc["analysis"] = translated
-            validate_document(doc)
-        self.document = doc
-        return deepcopy(doc)
+        return validate_document(doc)
 
     def download_package(self):
         """Return the full experiment; checkbox selections never filter it."""

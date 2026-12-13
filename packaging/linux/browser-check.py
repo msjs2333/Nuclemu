@@ -7,12 +7,13 @@ import subprocess
 import time
 from urllib.request import Request, urlopen
 
-from verify import read_recipes
+from verify import check_catalog, read_manifest
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--samples', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
+manifest = read_manifest(args.samples)
 args.output.mkdir()
 settings = Path.home() / '.nuclemu/launcher.json'
 settings.parent.mkdir(exist_ok=True)
@@ -34,7 +35,7 @@ with (args.output / 'desktop.log').open('w') as log:
     for attempt in range(150):
         try:
             with urlopen(url + 'api/catalog', timeout=.5) as response:
-                assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
+                check_catalog(json.load(response), manifest)
             break
         except OSError:
             time.sleep(.2)
@@ -57,16 +58,22 @@ with (args.output / 'desktop.log').open('w') as log:
     time.sleep(2)
     subprocess.run(['scrot', str(args.output / 'default-browser.png')], check=True, timeout=10)
     samples = []
-    for name, recipe in read_recipes(args.samples).items():
+    for name, recipe in manifest['samples'].items():
         path = args.samples / (name + '.nuclemu')
         state = post('open_package', file=base64.b64encode(path.read_bytes()).decode())
         assert state['portable_loaded']
         assert state['definition']['id'] == recipe['course'] and state['definition']['short_code'] == name
-        devices = tuple(recipe['windows']) or ('mca',)
-        assert {measurement['device'] for measurement in state['saved_measurements']} == set(devices)
-        observation = state['selected_observation']
-        assert observation['exposure_s'] == 3 and sum(observation['counts']) > 0
-        assert len(observation['counts']) == (1 if recipe['windows'] else 1024)
+        devices = recipe['devices']
+        assert {measurement['device'] for measurement in state['saved_measurements']} == devices.keys()
+        for measurement in state['saved_measurements']:
+            device = measurement['device']
+            expected = devices[device]
+            post('action', session=state['id'], action='device', device=device)
+            selected = post('action', session=state['id'], action='select', device=device, item_id=measurement['id'])
+            observation = selected['selected_observation']
+            assert observation['exposure_s'] == manifest['duration_s']
+            assert sum(observation['counts']) == sum(expected['window_counts'])
+            assert len(observation['counts']) == expected['channels']
         subprocess.run(['xdotool', 'windowactivate', '--sync', browser], check=True, timeout=10)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+r'], check=True, timeout=5)
         time.sleep(1)

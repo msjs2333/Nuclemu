@@ -3,9 +3,8 @@
 from copy import deepcopy
 
 from .catalog import describe
-from .exchange import load_package
+from .exchange import load_package, reopen_session
 from .results import Calibration, MeasurementView
-from .web_exchange import WebExchange
 
 
 class SavedOverlay:
@@ -96,12 +95,13 @@ def open_portable(data, definitions, store, clock):
     definition = definitions.get(doc["definition"]["id"])
     if definition is None:
         raise ValueError("找不到该可携文件对应的课程。")
-    exchange, session = WebExchange.load(doc, definition)
+    session = reopen_session(doc, definition)
     lab = WebLab(definition, describe(definition), session.seed, store, clock)
     lab.work.lab.session = session
     overlay = SavedOverlay(session, doc["items"], package_id=doc['id'])
     lab.work.lab.view = overlay
-    lab.exchange = exchange
+    # load_package produced a private document. Only the editable view needs a copy.
+    lab.exchange.document = doc
     lab.portable_loaded = True
     lab.portable_default_selection = {}
 

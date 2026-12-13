@@ -3,9 +3,8 @@
 from copy import deepcopy
 from uuid import uuid4
 
-from .exchange import (bind_calibration, capture_session, link_measurements,
+from .exchange import (bind_calibration, link_measurements,
                        native_snapshot_id, rename_record, validate_document, validate_record_name)
-from .web_exchange import WebExchange
 
 
 def action_members(lab, data):
@@ -60,10 +59,7 @@ def bind_snapshot_calibration(doc, snapshot, calibration, loaded):
 def stage_writer(lab, devices, title, staged, *, calibrations=None, calibration_items=None):
     def write(snapshots):
         try:
-            doc = capture_session(lab.work.session, lab.exchange.document,
-                                  definition=lab.info, device=lab.work.device.id,
-                                  additional_snapshots=snapshots)
-            doc = lab.refresh_exchange(WebExchange(doc))
+            doc = lab.stage_exchange(additional_snapshots=snapshots)
             identities = [native_snapshot_id(doc, s) for s in snapshots]
             if len(devices) > 1:
                 link_measurements(doc, identities, title, members=devices)

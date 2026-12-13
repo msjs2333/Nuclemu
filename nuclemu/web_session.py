@@ -83,8 +83,9 @@ class WebLab:
         self._pending_snapshot = None
         self.mark_saved()
 
-    def refresh_exchange(self, exchange, *, analysis=None):
-        return exchange.refresh(self.work.session, device=self.work.device.id, definition=self.info,
+    def stage_exchange(self, *, analysis=None, additional_snapshots=()):
+        return self.exchange._stage(self.work.session, device=self.work.device.id, definition=self.info,
+            additional_snapshots=additional_snapshots,
             product=self.work.product(), analysis=self.analysis if analysis is None else analysis,
             item_indices=getattr(self.work.lab.view, 'item_indices', None),
             preserved_analysis=self.portable_unresolved, identity_analysis=self.saved_analysis)
@@ -99,8 +100,8 @@ class WebLab:
         for device, index in getattr(self, 'portable_default_selection', {}).items():
             if analysis[device]['selected'] == index:
                 analysis[device]['selected'] = None
-        exchange = WebExchange(self.exchange.document)
-        self.refresh_exchange(exchange, analysis=analysis)
+        exchange = WebExchange()
+        exchange.document = self.stage_exchange(analysis=analysis)
         from .web_portable import saved_live_calibration_ids
         if self.exchange.document is not None:
             exchange.document['live_calibrations'] = saved_live_calibration_ids(self)
@@ -113,7 +114,7 @@ class WebLab:
         if calibration is None:
             raise ValueError("请先应用适用的刻度。")
         self.work._check_calibration(calibration)
-        doc = self.refresh_exchange(WebExchange(self.exchange.document))
+        doc = self.stage_exchange()
         identity = cache_calibration(doc, calibration, title=title)
         for item in doc['items']:
             if (item['kind'] == 'measurement' and not item.get('calibration_id')
@@ -133,7 +134,7 @@ class WebLab:
     def bind_saved_calibration(self, snapshot):
         """Publish calibration bindings for a snapshot already cached in the session."""
         from .web_instrument_records import bind_snapshot_calibration
-        doc = self.refresh_exchange(WebExchange(self.exchange.document))
+        doc = self.stage_exchange()
         bind_snapshot_calibration(doc, snapshot, self.live_calibration(snapshot.device),
                                   self._loaded_calibration_items)
         self.publish_exchange(validate_document(doc))

@@ -1,33 +1,63 @@
 {
-  "AEL": {
-    "course": "alpha",
-    "settings": ["source_present=1"],
-    "outputs": ["alpha_detector"],
-    "windows": {},
-    "points": [0, 0, 1000, 6]
-  },
-  "BABS": {
-    "course": "beta",
-    "settings": ["source_present=1"],
-    "outputs": ["beta_detector"],
-    "windows": {"counter": 1, "counter_b": 5}
-  },
-  "RCS": {
-    "course": "counting",
-    "settings": ["source_present=1"],
-    "outputs": ["counting_detector", "counting_detector_b"],
-    "windows": {"counter": 1, "counter_b": 5}
-  },
-  "COMP": {
-    "course": "compton",
-    "settings": ["source_mode=1", "target_present=1", "scattering_angle_deg=45"],
-    "outputs": ["compton_detector"],
-    "windows": {}
-  },
-  "RUTH": {
-    "course": "rutherford",
-    "settings": ["source_present=1", "target=1", "scattering_angle_deg=20"],
-    "outputs": ["rutherford_detector"],
-    "windows": {"counter": 1}
+  "seed": 187,
+  "duration_s": 3,
+  "samples": {
+    "AEL": {
+      "course": "alpha",
+      "settings": ["source_present=1"],
+      "outputs": ["alpha_detector"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "energy", "unit": "MeV"}, "window_s": 1, "window_counts": [79, 74, 68]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 1023],
+        "experiment": "alpha",
+        "device": "mca",
+        "channels": 1024,
+        "channel1": 0,
+        "value1": 0,
+        "channel2": 1000,
+        "value2": 6,
+        "quantity": "energy",
+        "unit": "MeV",
+        "conditions": {}
+      }
+    },
+    "BABS": {
+      "course": "beta",
+      "settings": ["source_present=1"],
+      "outputs": ["beta_detector"],
+      "devices": {
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 1, "window_counts": [11603, 11566, 11556]},
+        "counter_b": {"kind": "counter", "channels": 1, "axis": null, "window_s": 5, "window_counts": [34778]}
+      }
+    },
+    "RCS": {
+      "course": "counting",
+      "settings": ["source_present=1"],
+      "outputs": ["counting_detector", "counting_detector_b"],
+      "devices": {
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 1, "window_counts": [25, 14, 18]},
+        "counter_b": {"kind": "counter", "channels": 1, "axis": null, "window_s": 5, "window_counts": [72]}
+      }
+    },
+    "COMP": {
+      "course": "compton",
+      "settings": ["source_mode=1", "target_present=1", "scattering_angle_deg=45"],
+      "outputs": ["compton_detector"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "energy", "unit": "MeV"}, "window_s": 1, "window_counts": [34, 44, 38]}
+      }
+    },
+    "RUTH": {
+      "course": "rutherford",
+      "settings": ["source_present=1", "target=1", "scattering_angle_deg=20"],
+      "outputs": ["rutherford_detector"],
+      "devices": {
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 1, "window_counts": [131, 140, 127]}
+      }
+    }
   }
 }

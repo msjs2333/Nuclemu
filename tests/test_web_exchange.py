@@ -31,6 +31,21 @@ class WebExchangeTests(unittest.TestCase):
         return self.exchange.refresh(self.work.session, device="counter",
                                      product=self.work.product(), analysis=analysis)
 
+    def test_staging_a_second_snapshot_keeps_the_published_cutoff_and_title(self):
+        self.work.advance(2)
+        self.work.snapshot(device="counter")
+        published = self.refresh()
+        self.work.advance(1)
+        self.work.snapshot(device="counter")
+        draft = self.exchange._stage(self.work.session)
+        draft["items"][0]["title"] = "Updated"
+        self.assertEqual(self.exchange.document, published)
+        self.assertEqual([i["document"]["snapshot"]["exposure_s"] for i in draft["items"]], [2, 3])
+        # Callers of the public API still own a separate copy, including the arrays.
+        published["items"][0]["document"]["segments"][0]["readings"]["counter"][0] = 0
+        saved = load_package(self.exchange.download_package()[2])
+        self.assertEqual(saved["items"][0]["document"]["segments"][0]["readings"]["counter"], [20])
+
     def test_package_and_selected_download_use_saved_cutoffs_and_stable_ids(self):
         self.work.advance(3)
         first = self.work.snapshot(device="counter")

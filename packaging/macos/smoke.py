@@ -21,13 +21,13 @@ import os
 import sys
 from threading import Thread
 from time import monotonic
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 from urllib.parse import urljoin, urlsplit
 
 
 # Reuse the offline fixture checks used by Linux acceptance.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'linux'))
-from verify import check_package, inspect_sample, read_recipes, reopen_sample, run_sample
+from verify import check_catalog, check_package, check_samples, read_manifest
 
 
 def run(*args, **kwargs):
@@ -44,13 +44,7 @@ def mounted(dmg, mount):
         run('/usr/bin/hdiutil', 'detach', mount)
 
 
-def post(url, route, data):
-    request = Request(url + route, json.dumps(data).encode(), {'Content-Type': 'application/json'})
-    with urlopen(request, timeout=15) as response:
-        return json.load(response)
-
-
-def exercise(app, output, home, samples):
+def exercise(app, output, home, samples, manifest):
     cli = app / 'Contents/MacOS/nuclemu-cli'
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
     # Reject links back into the builder's Python/Homebrew directories. The
@@ -83,9 +77,6 @@ def exercise(app, output, home, samples):
     assert runtime['tcl'] and runtime['tk'], runtime
     assert runtime['resources_present'], runtime
     command('validate')
-    recipes = read_recipes(samples)
-    generated = output / 'measured'
-    generated.mkdir()
     process = subprocess.Popen([str(cli), 'serve', '--no-gui'], cwd=output, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines, logs = Queue(), []
@@ -107,7 +98,7 @@ def exercise(app, output, home, samples):
                 break
             assert monotonic() < deadline, logs
         with urlopen(url + 'api/catalog', timeout=10) as response:
-            assert {row['id'] for row in json.load(response)['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
+            check_catalog(json.load(response), manifest)
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = {urljoin(url, path) for path in re.findall(r'(?:href|src)="([^"#]+)', html)
@@ -117,21 +108,7 @@ def exercise(app, output, home, samples):
         for asset in sorted(assets):
             with urlopen(asset, timeout=10) as response:
                 assert response.read(), asset
-        readings = {}
-        def send(route, **data):
-            return post(url, 'api/' + route, data)
-
-        for name, recipe in recipes.items():
-            file = samples / (name + '.nuclemu')
-            _, record, _, calibration, counts = inspect_sample(command, file, name, recipe, output)
-            fresh = run_sample(command, name, recipe, generated)
-            _, _, _, _, fresh_counts = inspect_sample(command, fresh, name, recipe, generated)
-            assert counts == fresh_counts, name
-            session = reopen_sample(send, file, record, calibration, counts)
-            readings[name] = [dict(device=device, exposure_s=3, counts=sum(values))
-                              for device, values in counts.items()]
-            confirmation = send('action', session=session, action='freeze')
-            send('action', session=session, action='discard', confirmation_id=confirmation['confirmation_id'])
+        readings = check_samples(command, url, samples, manifest, output)
     finally:
         if process.poll() is None:
             process.send_signal(signal.SIGINT)
@@ -164,7 +141,7 @@ def main():
     args = parser.parse_args()
     assert sys.platform == 'darwin', 'Run on native macOS'
     samples = args.samples.resolve()
-    recipes = read_recipes(samples)
+    manifest = read_manifest(samples)
     dmg = args.dmg.resolve()
     previous = args.previous_dmg.resolve() if args.previous_dmg else dmg.with_name(dmg.stem + '-r1.dmg')
     assert dmg != previous and previous.is_file()
@@ -186,10 +163,10 @@ def main():
         old_revision = plistlib.load(stream)['CFBundleVersion']
     assert old_revision == '1'
     assert (target / 'Contents/Resources/obsolete-revision-1.txt').is_file()
-    old_result = exercise(target, out / 'revision-1', home, samples)
+    old_result = exercise(target, out / 'revision-1', home, samples, manifest)
     saved = out / 'student-files'
     saved.mkdir()
-    for name in recipes:
+    for name in manifest['samples']:
         file = name + '.nuclemu'
         shutil.copy2(out / 'revision-1' / 'measured' / file, saved / file)
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in saved.iterdir()}
@@ -201,10 +178,10 @@ def main():
         new_revision = plistlib.load(stream)['CFBundleVersion']
     assert new_revision == '2' and new_revision != old_revision
     assert not (target / 'Contents/Resources/obsolete-revision-1.txt').exists()
-    new_result = exercise(target, out / 'revision-2', home, samples)
+    new_result = exercise(target, out / 'revision-2', home, samples, manifest)
     cli = target / 'Contents/MacOS/nuclemu-cli'
     for file in saved.iterdir():
-        check_package(file, recipes[file.stem]['course'])
+        check_package(file, manifest['samples'][file.stem]['course'])
         info = json.loads(run(cli, 'files', 'inspect', file, cwd=out,
                               env={**os.environ, 'HOME': str(home), 'PATH': '/usr/bin:/bin'}))
         assert info['format'] == 'nuclemu.experiment/2'

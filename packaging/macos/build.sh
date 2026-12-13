@@ -59,7 +59,21 @@ ln -s /Applications "$STAGE/Applications"
 cp packaging/macos/README.md "$STAGE/README.md"
 cp "$OUT/build-info.json" "$STAGE/build-info.json"
 DMG="$OUT/Nuclemu-$VERSION-macos-$ARCH.dmg"
-hdiutil create -ov -format UDZO -fs HFS+ -volname Nuclemu -srcfolder "$STAGE" "$DMG"
+create_dmg() {
+    local attempt message
+    for attempt in 1 2 3; do
+        if message=$(LC_ALL=C hdiutil create -ov -format UDZO -fs HFS+ -volname "$1" -srcfolder "$STAGE" "$2" 2>&1); then
+            echo "$message"
+            return 0
+        fi
+        echo "$message" >&2
+        if [[ "$message" != *"Resource busy"* || $attempt == 3 ]]; then
+            return 1
+        fi
+        sleep "$attempt"
+    done
+}
+create_dmg Nuclemu "$DMG"
 # A distinct earlier packaging revision tests replacement and removed resources.
 # Its Python/model/frontend payload is identical; this is not a cross-version claim.
 plutil -replace CFBundleVersion -string 1 "$STAGE/Nuclemu.app/Contents/Info.plist"
@@ -75,6 +89,6 @@ path.write_text(json.dumps(info, indent=2) + '\n')
 PY
 codesign --force --deep --sign - "$STAGE/Nuclemu.app"
 PREVIOUS="$OUT/Nuclemu-$VERSION-macos-$ARCH-r1.dmg"
-hdiutil create -ov -format UDZO -fs HFS+ -volname Nuclemu-r1 -srcfolder "$STAGE" "$PREVIOUS"
+create_dmg Nuclemu-r1 "$PREVIOUS"
 (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS)
 echo "Built $DMG"

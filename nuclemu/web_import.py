@@ -5,7 +5,7 @@ from uuid import uuid4
 from .exchange import (_check_calibration_device, _check_measurement_target, import_item,
                        list_records)
 from .results import Calibration
-from .web_exchange import WebExchange, load_uploaded_records
+from .web_exchange import load_uploaded_records
 from .web_portable import SavedOverlay
 
 
@@ -55,7 +55,7 @@ def apply_import(lab, token, item_id, *, settle_clock=False):
     work, source = lab.work, pending[1]
     view = work.lab.view
     # Stage and validate the cache before changing the current view.
-    doc = lab.refresh_exchange(WebExchange(lab.exchange.document))
+    doc = lab.stage_exchange()
     previous_items = len(doc['items'])
     new_id = import_item(doc, source, item_id)
     imported = next(i for i in doc["items"] if i["id"] == new_id)

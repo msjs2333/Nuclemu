@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 from .exchange import _decode_measurement, _decode_measurements, import_item, list_records
-from .web_exchange import WebExchange, load_uploaded_records
+from .web_exchange import load_uploaded_records
 
 
 def inspect_measurement(lab, device, raw=None, *, component=None):
@@ -94,7 +94,7 @@ def load_measurement(lab, token, identity, overwrite=False):
         raise ValueError('Loading will overwrite current measurement data; confirmation required')
     snapshots = tuple(measurement.snapshot for measurement in decoded)
     # Prepare calibration imports before changing any gate or live selection.
-    doc = lab.refresh_exchange(WebExchange(lab.exchange.document))
+    doc = lab.stage_exchange()
     retained = {}
     for measurement in decoded:
         item = next(i for i in source['items'] if i['id'] == measurement.item_id)

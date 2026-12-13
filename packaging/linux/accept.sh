@@ -32,9 +32,17 @@ dpkg -i "$artifacts/nuclemu_0.0.1-0_amd64.deb"
 test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.0.1-0
 headless /usr/bin/nuclemu "$evidence/installed-candidate0"
 student sh -c 'mkdir -p "$HOME/.nuclemu" "$HOME/Documents/Lab files"; printf "%s\n" "{\"port\":18861,\"open_browser\":false}" > "$HOME/.nuclemu/launcher.json"'
-for name in AEL BABS RCS COMP RUTH; do
+fixture_names=$(PYTHONPATH="$recipes" python3 -B - "$samples" <<'PY'
+from pathlib import Path
+import sys
+from verify import read_manifest
+
+print('\n'.join(read_manifest(Path(sys.argv[1]))['samples']))
+PY
+)
+while IFS= read -r name; do
     student cp "$samples/$name.nuclemu" "/home/student/Documents/Lab files/$name.nuclemu"
-done
+done <<< "$fixture_names"
 sha256sum /home/student/.nuclemu/launcher.json /home/student/Documents/'Lab files'/*.nuclemu > "$evidence/user-before.sha256"
 
 dpkg -i "$artifacts/nuclemu_0.0.1-1_amd64.deb"
@@ -48,15 +56,16 @@ export DISPLAY=:99
 openbox > "$evidence/openbox.log" 2>&1 & wm_pid=$!
 sleep 1
 student env DISPLAY=:99 dbus-run-session -- gtk-launch nuclemu
-python3 - <<'PY'
-import json,time,urllib.request
+PYTHONPATH="$recipes" python3 -B - "$samples" <<'PY'
+import json, sys, time, urllib.request
+from pathlib import Path
+from verify import check_catalog, read_manifest
+
+manifest = read_manifest(Path(sys.argv[1]))
 for attempt in range(100):
     try:
         with urllib.request.urlopen('http://127.0.0.1:18861/api/catalog',timeout=.5) as response:
-            courses = {row['id']: row for row in json.load(response)['experiments']}
-            assert courses.keys() == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
-            assert courses['compton']['short_code'] == 'COMP'
-            assert courses['rutherford']['short_code'] == 'RUTH'
+            check_catalog(json.load(response), manifest)
         break
     except OSError:
         time.sleep(.1)
