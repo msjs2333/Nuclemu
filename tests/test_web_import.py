@@ -1,16 +1,18 @@
 """Web import uses saved item identity, without altering live acquisitions."""
 
 from copy import deepcopy
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 import unittest
 
 from nuclemu.catalog import discover
-from nuclemu.core import Session
+from nuclemu.core import Axis, Session
 from nuclemu.exchange import (bind_calibration, cache_calibration, capture_session,
                               export_item, load_item, load_package, package_bytes)
 from nuclemu.results import Calibration
 from nuclemu.web_import import apply_import, inspect_import
 from nuclemu.web_session import Application
+from tests.test_web_portable import version_one_package
 
 
 class WebImportTests(unittest.TestCase):
@@ -38,7 +40,7 @@ class WebImportTests(unittest.TestCase):
         session.advance(3)
         snapshot = session.snapshot("mca")
         doc = capture_session(session)
-        calibration = Calibration("alpha", "mca", self.definition.devices[0].channels, 0, 0, 1000, 6)
+        calibration = Calibration("alpha", "mca", self.definition.devices[0].channels, 0, 0, 1000, 6, quantity="energy", unit="MeV")
         cal_id = cache_calibration(doc, calibration)
         bind_calibration(doc, doc["items"][0]["id"], cal_id)
         self.assertEqual(snapshot.id, 1)
@@ -94,7 +96,7 @@ class WebImportTests(unittest.TestCase):
         doc = capture_session(session)
         self.assertGreater(len(doc["items"][0]["document"]["segments"]), 1)
         cal_id = cache_calibration(doc, Calibration("alpha", "mca", self.definition.devices[0].channels,
-                                                    0, 0, 1000, 6))
+                                                    0, 0, 1000, 6, quantity="energy", unit="MeV"))
         before = self.lab.work.lab.selected
         inspected = inspect_import(self.lab, package_bytes(doc))
         result = apply_import(self.lab, inspected["token"], doc["items"][0]["id"])
@@ -123,6 +125,61 @@ class WebImportTests(unittest.TestCase):
                 item = next(i for i in self.lab.exchange.document["items"] if i["id"] == result["id"])
                 self.assertEqual(item["document"], source["items"][0]["document"])
                 self.assertIn("calibration_id", item)
+
+    def test_calibration_choice_uses_the_uploaded_native_quantity_and_unit(self):
+        velocity = Axis("velocity", "mm/s")
+        definition = replace(self.definition, devices=tuple(
+            replace(device, axis=velocity) if device.id == "mca" else device
+            for device in self.definition.devices))
+        source = capture_session(Session(definition))
+        calibration = Calibration("alpha", "mca", self.definition.devices[0].channels,
+                                  0, -5, 1000, 5, quantity=velocity.quantity, unit=velocity.unit)
+        identity = cache_calibration(source, calibration, title="速度参考刻度")
+
+        inspected = inspect_import(self.lab, export_item(source, identity))
+
+        choice, = inspected["items"]
+        self.assertEqual(choice["id"], identity)
+        self.assertEqual(choice["title"], "速度参考刻度")
+        self.assertEqual(choice["device"], "mca")
+        self.assertEqual(choice["axis"], {"quantity": "velocity", "unit": "mm/s"})
+
+    def test_legacy_upload_keeps_pending_selection_and_live_state(self):
+        source = self.source(33)
+        pending = inspect_import(self.lab, package_bytes(source))
+        work = self.lab.work
+        before = (work.session.instrument("mca"), work.session.snapshots,
+                  work.session._rng.getstate(), deepcopy(self.lab.analysis), self.lab.exchange.document)
+        # Build the previous package around a measurement without its calibration dependency.
+        source["items"][0].pop("calibration_id")
+        source["items"].pop()
+        for raw in version_one_package(source):
+            with self.subTest(signature=raw[:4]), self.assertRaises(ValueError):
+                inspect_import(self.lab, raw)
+            self.assertEqual((work.session.instrument("mca"), work.session.snapshots,
+                              work.session._rng.getstate(), self.lab.analysis, self.lab.exchange.document), before)
+        imported = apply_import(self.lab, pending["token"], source["items"][0]["id"])
+        self.assertEqual(imported["kind"], "measurement")
+
+    def test_import_axis_mismatch_changes_neither_view_nor_live_state(self):
+        different = replace(self.definition, devices=tuple(
+            replace(d, axis=Axis("energy", "keV")) if d.id == "mca" else d
+            for d in self.definition.devices))
+        session = Session(different, seed=33)
+        session.start(1, device="mca")
+        session.advance(1)
+        session.snapshot("mca")
+        source = capture_session(session)
+        pending = inspect_import(self.lab, package_bytes(source))
+        work = self.lab.work
+        before = (work.session.instrument("mca"), work.session._rng.getstate(), work.lab.view,
+                  work.lab.selected, deepcopy(self.lab.analysis), self.lab.exchange.document,
+                  self.lab.product_generation)
+        with self.assertRaisesRegex(ValueError, "axis"):
+            apply_import(self.lab, pending["token"], source["items"][0]["id"])
+        self.assertEqual((work.session.instrument("mca"), work.session._rng.getstate(), work.lab.view,
+                          work.lab.selected, self.lab.analysis, self.lab.exchange.document,
+                          self.lab.product_generation), before)
 
     def test_old_page_indices_are_rejected_after_import_shifts_the_prefix(self):
         cursor = self.lab.state()['product_cursor']
@@ -156,7 +213,8 @@ class WebImportTests(unittest.TestCase):
         original_binding = item['calibration_id']
         self.lab.work.select(None)
         self.lab.analysis['mca']['selected'] = None
-        calibration = Calibration('alpha', 'mca', self.definition.devices[0].channels, 0, 0, 1000, 3)
+        calibration = Calibration('alpha', 'mca', self.definition.devices[0].channels, 0, 0, 1000, 3,
+                                  quantity="energy", unit="MeV")
         self.lab.work.apply_calibration(calibration)
         self.lab.cache_calibration()
         self.lab.bind_saved_calibration(self.native)
@@ -169,7 +227,7 @@ class WebImportTests(unittest.TestCase):
     def test_selecting_imported_spectra_restores_each_linked_calibration(self):
         for energy in (6, 3):
             source = self.source(33)
-            source['items'][1]['document']['energy2'] = energy
+            source['items'][1]['document']['value2'] = energy
             inspected = inspect_import(self.lab, package_bytes(source))
             apply_import(self.lab, inspected['token'], source['items'][0]['id'])
         data = self.lab.portable_download()[2]
@@ -188,13 +246,14 @@ class WebImportTests(unittest.TestCase):
                               roi_context=state['roi_context']))
             state = reopened.state()
             calibration = reopened.work.active_calibration()
-            self.assertAlmostEqual(calibration.energy(1000), slope * 1000)
-            energies.append(state['roi_result']['readout']['energy_MeV'])
-            self.assertEqual(state['reference_calibration']['energy2'], 3)
+            self.assertAlmostEqual(calibration.coordinate(1000), slope * 1000)
+            energies.append(state['roi_result']['readout']['coordinate'])
+            self.assertEqual(state['reference_calibration']['value2'], 3)
         self.assertAlmostEqual(energies[0], energies[1] * 2)
         self.assertEqual(energies[0], energies[2])
         reopened.act(dict(action='select', device='mca', index=None))
-        live_cal = Calibration('alpha', 'mca', self.definition.devices[0].channels, 0, 0, 1000, 4)
+        live_cal = Calibration('alpha', 'mca', self.definition.devices[0].channels, 0, 0, 1000, 4,
+                               quantity="energy", unit="MeV")
         reopened.work.apply_calibration(live_cal)
         reopened.act(dict(action='select', device='mca', index=first))
         reopened.act(dict(action='select', device='mca', index=None))

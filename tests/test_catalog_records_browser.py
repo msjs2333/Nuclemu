@@ -1,7 +1,5 @@
 """Optional browser checks for the catalogue and selectable experiment records."""
 
-import csv
-import io
 import json
 import os
 from pathlib import Path
@@ -11,7 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 from nuclemu.web import make_server
-from legacy_web_fixture import legacy_course
+from nuclemu.exchange import load_item
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -20,31 +18,38 @@ except ImportError:
 
 
 EXTERNAL = """
-from nuclemu.core import Device, Experiment, Parameter
+from nuclemu.core import Device, Experiment, Parameter, SignalOutput
+
 def measure(settings, start, end, rng):
-    return {'left': [2], 'right': [7]}
+    # Each quarter-second contributes two left counts and seven right counts,
+    # regardless of how acquisition splits the interval into samples.
+    ticks = int(4 * end) - int(4 * start)
+    return {'left': [2 * ticks], 'right': [7 * ticks]}
+
 EXPERIMENT = Experiment('records-test', '双仪器记录', '比较两台计数器的测量。',
     (Parameter('foil', '箔片数', '片', 0, 0, 8, True),),
-    (Device('left', 'counter', '计数器'), Device('right', 'counter', '计数器')), measure)
+    (Device('left', 'counter', '计数器', input='left'),
+     Device('right', 'counter', '计数器', input='right')), measure,
+    outputs=(SignalOutput('left', '左输入'), SignalOutput('right', '右输入')))
 """
 
 
-def install_legacy(test, name):
-    """Inject only the explicit archived/draft scenario into the public old protocol."""
-    definition = legacy_course(name)
-    test.server.app.definitions[definition.id] = definition
-    test.page.reload()
-    return definition.id
+def save_and_exit(test, filename):
+    page = test.page
+    page.locator('#menu-file').click()
+    page.locator('#leave').click()
+    with page.expect_download() as pending:
+        page.locator('#save-exit').click()
+    path = Path(test.folder.name, filename)
+    pending.value.save_as(path)
+    page.locator('#exit-after-download').click()
+    expect(page.locator('#catalog')).to_be_visible()
+    return path
 
 
-def open_legacy_archive(test):
-    archives = test.server.app.catalog()["archives"]
-    test.assertTrue(archives)
-    response = test.page.request.post(test.url + "/api/open", data={"archive": archives[0]["id"]})
-    test.assertTrue(response.ok, response.text())
-    test.assertTrue(response.json()["readonly"])
-    test.page.goto(test.url + "/lab/" + response.json()["experiment"] + "/#instrument")
-    expect(test.page.locator("#workspace")).to_be_visible()
+def open_package(test, path):
+    test.page.locator('#open-package').set_input_files(path)
+    expect(test.page.locator('#workspace')).to_be_visible()
 
 
 def enable_output(test):
@@ -84,6 +89,11 @@ def expect_counter_exposure(page, seconds, device='counter'):
         const cells = [...panel.querySelectorAll('tbody tr td:nth-child(2)')];
         return Math.abs(cells.reduce((sum, cell) => sum + Number(cell.textContent.replaceAll(',', '')), 0) - seconds) < 1e-8;
     }""", arg={'device': device, 'seconds': seconds})
+
+
+def select_counter(page, device):
+    page.locator('#device').select_option(device)
+    expect(page.locator(f'.counter-window[data-device="{device}"]')).to_be_visible()
 
 
 def start_collection(test, seconds):
@@ -197,17 +207,19 @@ class CatalogRecordsBrowserTests(unittest.TestCase):
         self.page.reload()
         expect(self.page.locator(".catalog-empty")).to_have_text("没有可用实验。")
 
-    def test_multi_device_selection_formats_download_and_archive(self):
+    def test_multi_device_selection_formats_download_and_reopen(self):
         self.enter("records-test")
-        self.collect(1.25)
-        self.collect(.75)
+        self.page.locator('[data-page=instrument]').click()
+        for seconds in (1.25, .75):
+            for device in ('left', 'right'):
+                select_counter(self.page, device)
+                self.collect(seconds)
+                measurement_operation(self.page, 'save')
         self.records()
         rows = self.page.locator("#products .product")
         expect(rows).to_have_count(4)
         expect(rows.nth(0)).to_have_attribute("data-device", "left")
         expect(rows.nth(1)).to_have_attribute("data-device", "right")
-        expect(rows.nth(0)).to_contain_text("计数器（device-left）")
-        expect(rows.nth(1)).to_contain_text("计数器（device-right）")
         expect(rows.nth(0).locator(".product-exposure")).to_have_text("1.25 s")
         all_rows = self.page.get_by_role("checkbox", name="全选", exact=True)
         all_rows.check()
@@ -230,26 +242,22 @@ class CatalogRecordsBrowserTests(unittest.TestCase):
         destination = Path(self.folder.name) / "products.zip"
         download.save_as(destination)
         with ZipFile(destination) as bundle:
-            names = bundle.namelist()
-            self.assertEqual(len(names), 4)
-            csv_name = next(name for name in names if "left-segment-1.csv" in name)
-            first = list(csv.DictReader(io.StringIO(bundle.read(csv_name).decode("utf-8-sig"))))
-            self.assertEqual(first[0]["counts"], "4")
-            self.assertEqual(first[0]["exposure_s"], "1.25")
-            json_name = next(name for name in names if "right-segment-1.json" in name)
-            product = json.loads(bundle.read(json_name))
-            self.assertEqual(product["segments"][0]["readings"], {"right": [14]})
-        self.page.locator("#menu-file").click()
-        self.page.locator("#leave").click()
-        self.page.locator("#save-exit").click()
+            self.assertEqual(len(bundle.namelist()), 4)
+            self.assertEqual({Path(name).suffix for name in bundle.namelist()}, {'.csv', '.json'})
+            products = [load_item(bundle.read(name))['items'][0]['document'] for name in bundle.namelist()]
+            self.assertCountEqual(
+                [(doc['snapshot']['device'], doc['snapshot']['exposure_s'],
+                  sum(s['readings'][doc['snapshot']['device']][0] for s in doc['segments']))
+                 for doc in products],
+                [('left', 1.25, 10), ('right', 1.25, 35), ('left', .75, 6), ('right', .75, 21)],
+            )
+            for doc in products:
+                device = doc['snapshot']['device']
+                for segment in doc['segments']:
+                    self.assertEqual(segment['signal'], {'input': device, 'consumers': [device]})
+        path = save_and_exit(self, 'records.nuclemu')
         expect(self.page.locator("[data-experiment='records-test']")).to_be_focused()
-        expect(self.page.locator(".archive-table")).to_have_count(0)
-        self.screenshot("catalog-archive-desktop")
-        open_legacy_archive(self)
-        expect(self.page.locator("#start")).to_be_disabled()
-        # Explicit API restoration boots the page; the selector remains keyboard focusable.
-        self.page.locator("#device").focus()
-        expect(self.page.locator("#device")).to_be_focused()
+        open_package(self, path)
         self.records()
         expect(self.page.locator("#products .product")).to_have_count(4)
         expect(self.page.locator(".product-selection output")).to_have_text("已选 0 / 4 项")
@@ -269,8 +277,10 @@ class CatalogRecordsBrowserTests(unittest.TestCase):
         self.page.locator('#calibration-save-confirm').click()
         expect(self.page.locator("#calibration-notice")).to_contain_text("刻度已保存")
         self.records()
-        row = self.page.locator('.product').filter(has=self.page.get_by_text('能量刻度', exact=True))
+        row = self.page.locator('#products .product').filter(
+            has=self.page.get_by_role('rowheader').get_by_text('刻度', exact=True))
         expect(row).to_be_visible()
+        expect(row).to_have_attribute('data-device', 'mca')
         expect(row.locator(".product-exposure")).to_have_text("—")
         expect(row.locator("select option")).to_have_count(1)
         row.locator("input").check()
@@ -282,13 +292,14 @@ class CatalogRecordsBrowserTests(unittest.TestCase):
         destination = Path(self.folder.name) / "calibration.json"
         download.save_as(destination)
         bundle = json.loads(destination.read_text(encoding="utf-8"))
-        self.assertEqual(bundle["format"], "nuclemu.item/1")
+        self.assertEqual(bundle["format"], "nuclemu.item/2")
         self.assertEqual(len(bundle["items"]), 1)
         self.assertEqual(bundle["items"][0]["kind"], "calibration")
         calibration = bundle["items"][0]["document"]
-        self.assertEqual(calibration["format"], "nuclemu.calibration/1")
+        self.assertEqual(calibration["format"], "nuclemu.calibration/3")
         self.assertEqual(calibration["device"], "mca")
-        self.assertEqual(calibration["energy2"], 6)
+        self.assertEqual((calibration['quantity'], calibration['unit']), ('energy', 'MeV'))
+        self.assertEqual(calibration["value2"], 6)
 
 
 if __name__ == "__main__":

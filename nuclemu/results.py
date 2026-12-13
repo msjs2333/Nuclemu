@@ -1,12 +1,21 @@
-"""Measurement products and linear energy calibration for local instruments."""
+"""Measurement products and linear physical calibration for local instruments."""
 
 import csv
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
+from fractions import Fraction
 import json
 from math import isfinite, sqrt
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+from .axes import Axis
+
+
+MEASUREMENT_FORMAT = "nuclemu.measurement/2"
+CALIBRATION_FORMAT = "nuclemu.calibration/3"
+ANALYSIS_CSV_FORMAT = "nuclemu.analysis/1"
+PHYSICAL_COLUMNS = ("quantity", "unit", "coordinate")
 
 
 @contextmanager
@@ -37,60 +46,112 @@ def net_count_rate(sample_counts, sample_exposure_s, background_counts, backgrou
     return net, sqrt(variance)
 
 
+def _finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False
+
+
 @dataclass(frozen=True)
 class Calibration:
     experiment: str
     device: str
     channels: int
     channel1: float
-    energy1: float
+    value1: float
     channel2: float
-    energy2: float
-    conditions: tuple[tuple[str, float], ...] = ()
+    value2: float
+    quantity: str = field(kw_only=True)
+    unit: str = field(kw_only=True)
+    conditions: tuple[tuple[str, float], ...] = field(default=(), kw_only=True)
 
     def __post_init__(self):
-        if not isinstance(self.device, str) or not self.device:
+        if not isinstance(self.experiment, str) or not self.experiment.strip():
+            raise ValueError("Calibration requires an experiment id.")
+        if not isinstance(self.device, str) or not self.device.strip():
             raise ValueError("Calibration requires a device id.")
-        pairs = tuple(sorted((key, value) for key, value in self.conditions))
-        if (len(dict(pairs)) != len(pairs) or any(not isinstance(k, str)
-                or type(v) not in (int, float) or not isfinite(v) for k, v in pairs)):
-            raise ValueError("Invalid calibration conditions.")
-        object.__setattr__(self, "conditions", pairs)
-        values = (self.channel1, self.channel2, self.energy1, self.energy2)
-        if not all(not isinstance(value, bool) and isfinite(value) for value in values):
+        Axis(self.quantity, self.unit)
+        if type(self.channels) is not int or self.channels < 2:
+            raise ValueError("Calibration requires at least two channels.")
+        if not all(_finite_number(value) for value in (self.channel1, self.value1,
+                                                        self.channel2, self.value2)):
             raise ValueError("Calibration points must be finite numbers.")
-        if not (0 <= self.channel1 < self.channel2 < self.channels and
-                0 <= self.energy1 < self.energy2):
-            raise ValueError("Use two increasing channels and energies within the instrument range.")
+        if not 0 <= self.channel1 < self.channel2 <= self.channels - 1:
+            raise ValueError("Use two increasing channels within the instrument range.")
+        if self.value1 == self.value2:
+            raise ValueError("Calibration coordinates must be different.")
 
-    def energy(self, channel):
-        slope = (self.energy2 - self.energy1) / (self.channel2 - self.channel1)
-        return self.energy1 + (channel - self.channel1) * slope
+        try:
+            pairs = tuple((key, value) for key, value in self.conditions)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid calibration conditions.") from exc
+        if (any(not isinstance(key, str) or not key.strip() or not _finite_number(value)
+                for key, value in pairs) or len(dict(pairs)) != len(pairs)):
+            raise ValueError("Invalid calibration conditions.")
+        object.__setattr__(self, "conditions", tuple(sorted(pairs)))
 
-    def check(self, experiment, device, channels, parameters=()):
-        if (self.experiment, self.device, self.channels) != (experiment, device, channels):
+    def coordinate(self, channel):
+        """Interpolate or extrapolate within the full instrument channel range."""
+        if not _finite_number(channel) or not 0 <= channel <= self.channels - 1:
+            raise ValueError("Channel must be within the instrument range.")
+        if channel == self.channel1:
+            return float(self.value1)
+        if channel == self.channel2:
+            return float(self.value2)
+
+        slope = (float(self.value2) - self.value1) / (self.channel2 - self.channel1)
+        coordinate = self.value1 + (channel - self.channel1) * slope
+        if slope != 0 and isfinite(coordinate):
+            return coordinate
+
+        # The intermediate slope can overflow or underflow even when the
+        # requested coordinate is representable as a float.
+        fraction = (Fraction(channel) - Fraction(self.channel1)) / (
+            Fraction(self.channel2) - Fraction(self.channel1))
+        coordinate = Fraction(self.value1) + fraction * (Fraction(self.value2) - Fraction(self.value1))
+        try:
+            return float(coordinate)
+        except OverflowError as exc:
+            raise ValueError("Calibration coordinate is outside the finite numeric range.") from exc
+
+    def check(self, experiment, device, channels, parameters, axis):
+        if (type(channels) is not int
+                or (self.experiment, self.device, self.channels) != (experiment, device, channels)):
             raise ValueError("Calibration belongs to a different instrument configuration.")
+        if isinstance(axis, dict):
+            axis = Axis.from_document(axis)
+        if not isinstance(axis, Axis) or (self.quantity, self.unit) != (axis.quantity, axis.unit):
+            raise ValueError("Calibration quantity and unit must match the instrument axis.")
         if set(dict(self.conditions)) != set(parameters):
             raise ValueError("Calibration must bind the instrument's calibration parameters.")
 
     def applies_to(self, settings):
-        return all(settings.get(key) == value for key, value in self.conditions)
-
-    def _fields(self):
-        data = asdict(self)
-        if self.conditions:
-            data["conditions"] = dict(self.conditions)
-        else:
-            del data["conditions"]
-        return data
+        return all(type(settings.get(key)) in (int, float) and settings[key] == value
+                   for key, value in self.conditions)
 
     def document(self):
-        version = 2 if self.conditions else 1
-        return {"format": f"nuclemu.calibration/{version}", "unit": "MeV", **self._fields()}
+        return {
+            "format": CALIBRATION_FORMAT,
+            "mapping": "linear",
+            "domain": [0, self.channels - 1],
+            "experiment": self.experiment,
+            "device": self.device,
+            "channels": self.channels,
+            "channel1": self.channel1,
+            "value1": self.value1,
+            "channel2": self.channel2,
+            "value2": self.value2,
+            "quantity": self.quantity,
+            "unit": self.unit,
+            "conditions": dict(self.conditions),
+        }
 
     def save(self, path):
         with _export_stream(path) as stream:
-            json.dump(self.document(), stream, indent=2)
+            json.dump(self.document(), stream, indent=2, ensure_ascii=False)
             stream.write("\n")
 
     @classmethod
@@ -99,21 +160,25 @@ class Calibration:
 
     @classmethod
     def from_document(cls, document):
-        data = dict(document) if isinstance(document, dict) else {}
-        version = data.pop("format", None) if isinstance(data, dict) else None
-        if version not in ("nuclemu.calibration/1", "nuclemu.calibration/2") or data.pop("unit", None) != "MeV":
-            raise ValueError("Expected a Nuclemu energy calibration in MeV.")
-        if version == "nuclemu.calibration/2":
-            if not isinstance(data.get("conditions"), dict) or not data["conditions"]:
-                raise ValueError("A conditional calibration requires its bound settings.")
-            data["conditions"] = tuple(data["conditions"].items())
-        elif "conditions" in data:
-            raise ValueError("Use the conditional calibration format for bound settings.")
+        if not isinstance(document, dict) or document.get("format") != CALIBRATION_FORMAT:
+            raise ValueError("Expected a Nuclemu calibration in format " + CALIBRATION_FORMAT + ".")
+        data = dict(document)
+        del data["format"]
+        mapping = data.pop("mapping", None)
+        domain = data.pop("domain", None)
+        if mapping != "linear" or type(domain) is not list or len(domain) != 2 or any(
+                type(endpoint) is not int for endpoint in domain):
+            raise ValueError("Calibration requires a linear mapping and an integer domain.")
+        if not isinstance(data.get("conditions"), dict):
+            raise ValueError("Calibration conditions must be an object.")
+        data["conditions"] = tuple(data["conditions"].items())
         try:
-            return cls(**data)
+            calibration = cls(**data)
         except TypeError as exc:
             raise ValueError("Invalid calibration fields.") from exc
-
+        if domain != [0, calibration.channels - 1]:
+            raise ValueError("Calibration domain must cover the full instrument range.")
+        return calibration
 
 def roi_centroid(counts, first, last):
     """Count-weighted channel over an inclusive ROI; None for an empty peak."""
@@ -165,27 +230,19 @@ def collect(experiment, records, seed):
     _add_windows(segments, records, {})
     devices = {}
     for device in experiment.devices:
-        info = {"kind": device.kind, "channels": device.channels}
+        info = {"kind": device.kind, "channels": device.channels,
+                "axis": device.axis.document() if device.axis is not None else None,
+                "unit": "count", "time_unit": "s"}
         if device.calibration_parameters:
             info["calibration_parameters"] = list(device.calibration_parameters)
         devices[device.id] = info
-    return {"format": "nuclemu.measurement/1", "experiment": experiment.id, "seed": seed, "devices": devices,
+    return {"format": MEASUREMENT_FORMAT, "experiment": experiment.id, "seed": seed, "devices": devices,
             "segments": segments}
 
 
 def snapshot_product(experiment, snapshot, seed):
     """Serialize one immutable instrument snapshot without sampling a model."""
     product = collect(experiment, snapshot.segments, seed)
-    from .core import SignalBinding
-    device = next(d for d in experiment.devices if d.id == snapshot.device)
-    native_signal = (SignalBinding(device.input, tuple(d.id for d in experiment.devices if d.input == device.input))
-                     if device.input is not None else None)
-    # Imported segments carry their own contract. An unidentified foreign
-    # prefix must never inherit the receiving instrument's current binding.
-    if native_signal is not None:
-        for segment in product["segments"]:
-            if segment.get("origin") is None and "signal" not in segment:
-                segment["signal"] = native_signal.document()
     product["devices"] = {snapshot.device: product["devices"][snapshot.device]}
     product["snapshot"] = {"id": snapshot.id, "device": snapshot.device,
                            "acquisition": snapshot.acquisition,
@@ -202,8 +259,7 @@ def snapshot_product(experiment, snapshot, seed):
                                parts=[dict(start_s=p.start_s, end_s=p.end_s, settings=dict(p.settings),
                                            readings={k:list(v) for k,v in p.readings.items()}, acquisition=p.acquisition,
                                            **({"origin": p.origin} if p.origin is not None else {}),
-                                           **({"signal": p.signal.document()} if p.signal is not None else
-                                              {"signal": native_signal.document()} if p.origin is None and native_signal is not None else {}))
+                                           **({"signal": p.signal.document()} if p.signal is not None else {}))
                                       for p in w.parts]) for w in snapshot.windows]
     return product
 
@@ -282,44 +338,62 @@ def save_product(path, product, device=None, calibration=None):
         write_product(stream, Path(path).suffix.lower().removeprefix("."), product, device, calibration)
 
 
+def physical_row(axis, calibration, channel):
+    """CSV fields for an axis document and a calibration applicable to this row."""
+    return {
+        "quantity": axis["quantity"] if axis is not None else "",
+        "unit": axis["unit"] if axis is not None else "",
+        "coordinate": calibration.coordinate(channel) if calibration is not None else "",
+    }
+
+
 def write_product(stream, format, product, device=None, calibration=None):
-    """Write the same measurement product to a download or a local UTF-8 file."""
-    if not product["segments"]:
-        raise ValueError("There is no completed exposure.")
+    """Write the same analysis product to a download or a local UTF-8 file."""
+    if product.get("format") != MEASUREMENT_FORMAT:
+        raise ValueError("Expected a Nuclemu measurement in format " + MEASUREMENT_FORMAT + ".")
     devices = product["devices"]
     if device is not None and device not in devices:
         raise ValueError(f"Unknown instrument: {device}")
-    if calibration:
+    segments = product["segments"]
+    if device is not None:
+        segments = [dict(segment, readings={device: segment["readings"][device]})
+                    for segment in segments if device in segment["readings"]]
+    if not segments:
+        raise ValueError("There is no completed exposure.")
+    if calibration is not None:
         key = calibration.device
         if key not in devices or (device is not None and device != key):
             raise ValueError("Calibration does not match the selected instrument.")
-        calibration.check(product["experiment"], key, devices[key]["channels"],
-                          devices[key].get("calibration_parameters", ()))
+        info = devices[key]
+        calibration.check(product["experiment"], key, info["channels"],
+                          info.get("calibration_parameters", ()), info["axis"])
     if format == "json":
-        selected = dict(product)
-        if device:
+        selected = dict(product, segments=segments)
+        if device is not None:
             selected["devices"] = {device: devices[device]}
-            selected["segments"] = [dict(s, readings={device: s["readings"][device]})
-                                    for s in product["segments"] if device in s["readings"]]
-        if calibration:
+        if calibration is not None:
             field = "conditional_calibration" if calibration.conditions else "calibration"
-            selected[field] = dict(unit="MeV", **calibration._fields())
+            selected[field] = calibration.document()
         json.dump(selected, stream, indent=2, ensure_ascii=False)
         stream.write("\n")
         return
     if format != "csv":
         raise ValueError("Use .csv or .json for a measurement.")
-    writer = csv.writer(stream)
-    writer.writerow(("experiment", "device", "start_s", "end_s", "exposure_s", "settings",
-                     "channel", "energy_MeV", "counts", "acquisition"))
-    for s in product["segments"]:
-        apply_energy = calibration is not None and calibration.applies_to(s["settings"])
-        settings = json.dumps(s["settings"], sort_keys=True)
-        exposure = s["end_s"] - s["start_s"]
-        for key, values in s["readings"].items():
-            if device is not None and key != device:
-                continue
-            for channel, count in enumerate(values):
-                energy = calibration.energy(channel) if apply_energy and key == calibration.device else ""
-                writer.writerow((product["experiment"], key, s["start_s"], s["end_s"],
-                                 exposure, settings, channel, energy, count, s.get("acquisition", "")))
+
+    columns = ("format", "experiment", "device", "start_s", "end_s", "exposure_s", "settings",
+               "channel", *PHYSICAL_COLUMNS, "counts", "acquisition")
+    writer = csv.DictWriter(stream, fieldnames=columns)
+    writer.writeheader()
+    for segment in segments:
+        common = dict(format=ANALYSIS_CSV_FORMAT, experiment=product["experiment"],
+                      start_s=segment["start_s"], end_s=segment["end_s"],
+                      exposure_s=segment["end_s"] - segment["start_s"],
+                      settings=json.dumps(segment["settings"], sort_keys=True),
+                      acquisition=segment.get("acquisition", ""))
+        applicable = calibration if calibration is not None and calibration.applies_to(segment["settings"]) else None
+        for key, counts in segment["readings"].items():
+            axis = devices[key]["axis"]
+            active = applicable if applicable is not None and key == applicable.device else None
+            for channel, count in enumerate(counts):
+                writer.writerow(dict(common, device=key, channel=channel, counts=count,
+                                     **physical_row(axis, active, channel)))

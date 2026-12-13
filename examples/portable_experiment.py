@@ -28,7 +28,7 @@ def run(directory):
     doc["items"][0]["title"] = "Reference at 3 seconds"
     doc["items"][1]["title"] = "Reference at 5 seconds"
     c1, c2 = roi_centroid(first.counts, 845, 875), roi_centroid(first.counts, 950, 985)
-    calibration = Calibration("alpha", "mca", 1024, c1, 5.155, c2, 5.805)
+    calibration = Calibration("alpha", "mca", 1024, c1, 5.155, c2, 5.805, quantity="energy", unit="MeV")
     calibration_id = cache_calibration(doc, calibration)
     for identity in ids:
         bind_calibration(doc, identity, calibration_id)

@@ -69,40 +69,41 @@ session.set_output("alpha_detector", False)
 
 当前本地目录按单个 Python 文件加载实验定义。可从已安装的 Python 包导入共用模型，并以模块的 `__file__` 定位旁边的参考数据。目录本身不会加入 Python 的模块搜索路径；多文件课程库可安装为包，再由目录中的实验定义导入。
 
-Web 目录读取 `Experiment` 的 `question` 和 `guide` 展示测量问题与步骤。各部件通过 `Component.parameters` 绑定同名模型参数，通过 `Component.device` 绑定读出仪器的实例 ID。旧兼容定义允许探测器部件和仪器部件指向同一读出实例；当前课程推荐探测器用`Component.output`绑定信号输出，仪器用`Component.device`或`devices`绑定读出实例，操作入口归仪器。按装置顺序声明部件，用 `Connection` 明确照射路径（`particle`）和信号连线（`signal`）。已声明的装置图需能定位每个参数和设备。省略装置图的模块自动生成参数区和各设备入口。
+Web 目录读取 `Experiment` 的 `question` 和 `guide` 展示测量问题与步骤。部件用 `Component.parameters` 绑定参数，探测器用 `Component.output` 绑定信号输出，仪器用 `Component.device` 或 `devices` 绑定读出实例。按装置顺序声明部件，用 `Connection` 明确照射路径（`particle`）和信号连线（`signal`）。已声明的装置图需能定位每个参数和设备。省略装置图的模块自动生成参数区和各设备入口。
 
 部件可用 `Component.illustration` 选择内置设备插图。源座、箔架、硅探头、β 探头、多道谱仪和计数器分别对应 `source`、`foil`、`silicon`、`beta-probe`、`mca` 和 `counter`。省略此项或使用未知图名时，界面以部件名称标记连接节点。仪器面板和测量始终由设备绑定决定。
 
-例如，将下列内容保存为可信课程目录中的 `counter_lab.py`，使用 `python -m nuclemu gui --path 课程目录` 进入工作台，也可用 `python -m nuclemu run clock-pulses --path 课程目录 --duration 3` 检查读数。
+例如，将下列内容保存为可信课程目录中的 `counter_lab.py`，使用 `python -m nuclemu gui --path 课程目录` 进入工作台，也可用 `python -m nuclemu run clock-pulses --path 课程目录 --duration 3 --enable-output pulses` 检查读数。
 
 ```python
 from math import floor
-from nuclemu.core import Component, Connection, Device, Experiment, Parameter
+from nuclemu.core import Component, Connection, Device, Experiment, Parameter, SignalOutput
 
 def count_pulses(settings, start, end, rng):
     # 周期信号在整数秒发出一个脉冲，分窗计数之和等于整段计数。
     pulses = floor(end) - floor(start)
-    return {"scaler": (pulses * settings["enabled"],)}
+    return {"pulses": (pulses * settings["enabled"],)}
 
 EXPERIMENT = Experiment(
     "clock-pulses", "周期脉冲计数", "改变采集时长并检查累计读数。",
     (Parameter("enabled", "发生器开关", "", 1, 0, 1, integer=True),),
-    (Device("scaler", "counter", "脉冲计数器"),), count_pulses,
+    (Device("scaler", "counter", "脉冲计数器", input="pulses"),), count_pulses,
+    outputs=(SignalOutput("pulses", "逻辑脉冲输出", response="One count per periodic pulse."),),
     question="每秒一个脉冲，3 秒内会记录多少个？",
-    guide=("启用发生器，定时采集 3 秒，读取计数器。",),
+    guide=("启用发生器和信号输出，定时采集 3 秒，读取计数器。",),
     components=(
-        Component("generator", "source", "脉冲发生器", parameters=("enabled",)),
+        Component("generator", "source", "脉冲发生器", parameters=("enabled",), output="pulses"),
         Component("readout", "instrument", "数字计数器", device="scaler"),
     ),
     connections=(Connection("generator", "readout", "signal", "逻辑脉冲"),),
 )
 ```
 
-模型返回的键仍是设备 ID。目录加载时会报告未声明的参数、设备或连线端点，并给出模块位置。编辑装置显示文字和浏览资料都不创建会话或推进时钟。
+模型返回值以输出 ID 为键。目录加载时会报告未声明的参数、设备或连线端点，并给出模块位置。编辑装置显示文字和浏览资料都不创建会话或推进时钟。
 
 ### 具名探测输出与独立采集门
 
-需要独立控制探测器和多台仪器时，在 `Experiment.outputs` 中声明 `SignalOutput`，并用 `Device.input` 绑定输出 ID。此类模型返回的键是输出 ID，而非设备 ID。输出声明道数、计数单位 `count`、时基 `s` 和已包含的响应说明 `response`；模型给出区间 `[start_s, end_s)` 的非负整数计数。仪器与输入的道数须一致。一个输出连接多台理想读出仪器时，框架只抽样一次，再分发同一组计数，不额外抽样或再乘效率。
+每个实验在 `Experiment.outputs` 中声明 `SignalOutput`，每台仪器用 `Device.input` 显式绑定输出 ID。输出声明道数、计数单位 `count`、时基 `s` 和已包含的响应说明 `response`。模型给出区间 `[start_s, end_s)` 的非负整数计数。仪器与输入的道数须一致。一个输出连接多台理想读出仪器时，框架只抽样一次，再分发同一组计数，不额外抽样或再乘效率。
 
 若同一个物理探测开关控制多组模型输出，可用 `Component.outputs` 声明输出组，`output` 保留主 ID。`Session.set_output()` 接受组内任一 ID，一次结算后原子切换全组，并留一次设置历史。输出组只合并开关操作，不合并各输出的抽样；多个设备绑定同一个输出时仍按上述共享计数规则处理。
 
@@ -133,9 +134,9 @@ assert session.instrument("a").exposure_s == 10
 
 这项复现约定要求物理操作时间线也相同。另一台仪器在窗内开关门会增加区间边界；统计率模型因此可能在相同种子下产生不同的具体样本，而其区间分布仍由模型规定。例如同为 B 采集 10 s，增加 A 在 2.4 s 关门的操作，B 的固定种子计数可改变。同一场中实际共用输入的仪器仍逐区间严格相等，前后区间的计数严格相加。此接口没有固定的潜在事件流；需要跨不同门操作保持同一条事件实现的课程，须另行提供相应的信号模型。
 
-独立门记录的 `readings` 仅包含当时开门的仪器。结果视图分别合并每台仪器连续、同工况、同轮次的窗，输出的每段曝光只属于其列出的仪器，导出时按设备筛选；空缺仪器不表示零曝光测量。`MeasurementView.changed_start_since(record_count)` 返回从客户端记录游标起最早受影响的段索引，能同时覆盖多个仪器的尾段更新。未声明 `outputs` 的旧实验仍返回设备 ID，并保持原共享门、时间推进和随机流行为。已有旧文件格式与调用方式继续兼容。
+采集记录的 `readings` 仅包含当时开门的仪器。结果视图分别合并每台仪器连续、同工况、同轮次的窗，输出的每段曝光只属于其列出的仪器，导出时按设备筛选。`MeasurementView.changed_start_since(record_count)` 返回从客户端记录游标起最早受影响的段索引，能同时覆盖多个仪器的尾段更新。
 
-课程可提供 `Experiment.restore_definition(saved_info)`，由受信任的本地课程实现返回适用历史文件的完整 `Experiment`。返回 `NotImplemented` 表示未选择历史模型，继续使用当前注册定义（包括派生课程自己的模型和参数）；返回 `None` 或不同实验 ID 仍报错。`catalog.resolve_saved_experiment()` 统一选择，并核对返回定义的类型与实验 ID；文件接口继续严格核对设备及输出绑定。默认使用当前课程。文件只提供已存定义数据，不加载文件中指定的代码。整场文件可据此保留历史模型；单项记录载入当前仪器仅恢复固定数据前缀，后续仍使用当前会话模型。
+整场统一由 `exchange.reopen_session(doc, experiment, *, seed=None)` 按已注册的课程定义验证并重开。实验文件只提供数据，课程代码来自已安装或信任的本地课程目录。单项记录的阅览、参考和续采各按[文件交换规则](../technical/exchange.md#逐窗数据与载入仪器)验证。
 
 ### 测量轮次、可读快照与局部清空
 
@@ -151,19 +152,19 @@ assert session.instrument("a").exposure_s == 10
 
 清空确认使用 `request = begin_clear(device)`，再调用 `finish_clear(device, request.token, choice, writer=None)`，其中 `choice` 为 `save`、`discard` 或 `cancel`。开始确认时只结清并暂缓目标仪器，返回固定读数和防止旧确认生效的 token，其他仪器和探测输出继续运行。`save` 可先调用 `writer(snapshot)` 写入外部缓存，成功后加入显式快照并清空当前仪器；`discard` 直接清空，均保留已有快照和历史记录。取消或写入异常恢复原轮次、读数和剩余曝光，异常仍报告给调用方。重复提交已结束的 token 报错。程序执行独立重测可直接用 `clear(device=...)`；省略设备表示清全部仪器。
 
-整台仪器的成员操作使用`Session.snapshot_group(devices, *, cache=True, writer=None)`、`load_measurements(devices, snapshots, *, overwrite=False)`、`begin_clear_group(devices)`和`finish_clear_group(devices, tokens, choice, *, writer=None)`。保存与清空的`writer`一次接收实际可读快照的tuple，成功后才提交全部成员；载入先核全组再替换。完整`devices`范围包含缺测侧，缺测侧不造快照，新整机载入按该范围清空缺测侧；历史单项则只按文件所记设备恢复，另一侧保持原值。无需另建仪器或档案层。[β整机可跑例](../technical/beta.md#一行填写示例的复验)与[文件字段](../technical/exchange.md#保存什么)给出调用和首项关联。
+整台仪器的成员操作使用 `Session.snapshot_group(devices, *, cache=True, writer=None)`、`load_measurements(devices, snapshots, *, overwrite=False)`、`begin_clear_group(devices)` 和 `finish_clear_group(devices, tokens, choice, *, writer=None)`。保存与清空的 `writer` 一次接收实际可读快照的元组，成功后才提交全部成员。载入先核验全组再替换，按完整 `devices` 范围恢复读数，缺测侧清空。[β 整机可跑例](../technical/beta.md#一行填写示例的复验)与[文件字段](../technical/exchange.md#保存什么)给出调用和首项关联。
 
 `Session.rounds` 提供轮次元数据，包括初始有效设置、实际曝光、状态和设置变更的位置；其中没有未保存的计数或道谱。设置未变不重复登记。保存于 3 s、继续采到 5 s 时，轮次曝光可以是 5 s，唯一保存的谱仍只有 3 s。文件层应分别使用这些元数据与显式快照，不根据轮次曝光补造读数。
 
 `results.round_document(info)` 将轮次元数据转为 JSON 安全结构，包含初始目标及 `target_changes`。`configuration_document(session)` 提供初始设置、全实验按序生效的设置与输出开关变化，以及末态；轮次间的变更也会记录。文件读取层可将已验证的元数据、快照和配置历史转换为 `acquisition` 中的公开不可变数据类，再调用 `Session.reopen(experiment, seed=0, *, settings, time_s=0, rounds=(), snapshots=(), configuration_history=(), acquisition_settings=None, random_stream=None)`。`acquisition_settings` 按设备提供 `duration_s`、`count_limit`、`window_s`，作为待机时的采集设置载入；`random_stream` 携带已保存的随机流方案、种子和代次，重开时递增代次并派生新流，供后续新测量复验。工厂验证曝光、通道、累计计数、设备及轮次关联，只接受当前课程的规范设置；历史设置保留在原记录中，不经实时命令转换。重开后所有门和探测输出关闭，当前曝光和计数为零；按开始才建立新轮，编号接在原设备最后轮次之后，快照编号也继续分配。重开不恢复随机源进度，不补造未保存的末段，也不表示从原随机过程精确续跑。
 
-所有入口用 `Session.configure(values)` 提交一次设置批次。框架先调用课程可选的 `Experiment.normalize_settings`，完整验证后结清一次旧工况并统一更新；单键 `set` 使用相同边界。课程回调只负责本课程旧实时命令的转换和歧义诊断，档案读取保留原始设置，不通过此 setter 迁移历史。失败批次不改变配置、已得统计、门状态或随机源。Web 和 Workbench 的参数设置、开始时长和仿真倍率支持无单位的数字字符串，布尔值会被拒绝。
+所有入口用 `Session.configure(values)` 提交一次设置批次。课程可用 `Experiment.normalize_settings` 规范化实时设置，框架验证后结清一次变更前的工况并统一更新，单键 `set` 使用同一边界。失败批次保留原配置、已得统计、门状态和随机源。Web 和 Workbench 的参数设置、开始时长和仿真倍率支持无单位的数字字符串，布尔值会被拒绝。
 
 ### 具名选项、本底识别与课程分组
 
 数值参数可追加 `options=((0, "本底"), (1, "有源"))`。非空选项是完整的允许值集合，必须含默认值；选项值仍满足参数范围与整数约束，且数值不重复。界面显示标签，模型、CLI 和测量工况仍使用数值。例如 β 的 `source_present` 显示“本底 / 有源”；其他实验可使用自己的键和值。未声明选项时保留原数值输入行为。
 
-计数器可声明 `Device("counter", "counter", "计数器", background_conditions={"source_present": 0})`。声明会在定义加载时归一为不可变键值对，并检查引用的参数和值。条件按“且”匹配记录中的工况，不依赖实验 ID、参数名称或标签。非空声明用于识别可选本底；空声明表示没有自动识别规则，允许使用者显式选择适用的参考段，界面不能凭某个键或零值推断本底。具名选项只负责输入和显示，本底身份只由设备声明负责，两者独立。
+计数器可声明 `Device("counter", "counter", "计数器", input="detector", background_conditions={"source_present": 0})`。条件会在定义加载时归一为不可变键值对，并检查引用的参数和值。条件按“且”匹配记录中的工况。非空声明用于识别可选本底，空声明时可由使用者显式选择适用的参考段。
 
 本底和样品须对应同一读出设备、互不重叠的有效曝光；同一段不能当作自己的独立本底。同一次开门中切换工况形成的不同曝光段也可以独立，不要求不同的 `acquisition`。本底行保留原读数并标为参考，其他适用样品以各自实际曝光计算净率及独立泊松标准不确定度，允许负净率。条件匹配只识别工况，不能证明所有几何和模型条件都适用；模块作者仍需说明。CLI 的显式 `--background` 选择行为保持兼容。
 
@@ -176,13 +177,20 @@ assert session.instrument("a").exposure_s == 10
                   "default": 1, "minimum": 0, "maximum": 1, "integer": true,
                   "options": [{"value": 0, "label": "本底"}, {"value": 1, "label": "有源"}]}],
   "devices": [{"id": "counter", "kind": "counter", "label": "β 计数器", "channels": 1,
+               "input": "detector", "axis": null,
                "calibration_parameters": [], "background_conditions": {"source_present": 0}}]
 }
 ```
 
-以上均为追加的可选字段；旧 Python 定义的构造位置参数不变。旧目录或历史存档缺少 `options`、`background_conditions`、`course` 时，分别按空选项、无本底识别规则和默认课程处理。读回历史存档使用存档自身声明，不从当前模块补推过去的本底身份。原始测量产品格式、数值工况和 CLI 设置语法不变。
+### 原生物理轴与观测
 
-可调增益的谱仪可声明 `Device("mca", "spectrum", "多道谱仪", 1024, calibration_parameters=("gain",))`，其中 `gain` 是实验已定义的参数。只列入会改变道址到能量映射的设置。工作台建立两点刻度时，取所选测量段的对应值。查看或导出不同增益的谱时，保留道址和计数，回到相同增益即可恢复能量轴。CSV 在不匹配的段将 `energy_MeV` 留空。测量 JSON 将这类刻度放在 `conditional_calibration`，读取者逐段比较 `conditions` 与 `settings` 后再换算。固定增益谱仪可省略该声明，仍可读写原有的 `nuclemu.calibration/1` 刻度文件。
+从 `nuclemu.core` 导入不可变的 `Axis(quantity, unit)`。两字段须为非空字符串，支持课程自定义。每台谱仪须显式声明 `axis`，计数器的 `axis` 为 `None`。量和单位均完全相同才匹配，框架不做自动换算。目录 `describe()` 与测量产品的设备元数据提供 `axis` 对象或 `null`，产品设备同时提供 `unit: "count"`、`time_unit: "s"`。
+
+可调增益的谱仪可以声明 `Device("mca", "spectrum", "多道谱仪", 1024, input="detector", calibration_parameters=("gain",), axis=Axis("energy", "MeV"))`。只将该课程中会改变道号到物理坐标映射的参数列入 `calibration_parameters`。对同一观察范围，两点刻度仅在实验、设备、道数、物理轴及适用工况符合时给出物理坐标。
+
+`Workbench.observation(snapshot=None)` 返回不可变 `Observation`，统一读取当前轮、所选段或显式快照。属性 `counts`、`exposure_s`、`time_s`、`acquisition` 都对应本次观测。`settings` 为相关设置的元组，空当前轮使用当前设置。`conditions` 只包含刻度参数，混合工况为 `None`，无条件为 `{}`。当前轮的读数与工况限定在当前轮次。Web 从同一接口取得观测，`calibration_context.settings` 使用 `conditions`；来源、选择或相关工况改变后拒绝过期的刻度提交。读数与 ROI 的物理字段为 `coordinate`（数值或 `null`）、`quantity` 和 `unit`，尺标状态使用 `analysis.physical_axis`。
+
+教学作者可在相同接口上使用有符号坐标。例如为 1024 道的速度谱仪声明 `Axis("velocity", "mm/s")`，参考点为 0 道的 −5 mm/s 与 1000 道的 5 mm/s，500 道换算为 0 mm/s。框架按全道域 0–1023 线性换算，含标定点之间的插值和两端的外推。参考点道号递增，物理值可以递增或递减。文件结构、CSV 与 Python 示例见[原生物理坐标](../technical/exchange.md#原生物理坐标)。
 
 ### 本地会话的内存用量
 
@@ -199,6 +207,6 @@ assert session.instrument("a").exposure_s == 10
 | 刻度 | 参考点表或结构化刻度文件，如 JSON | 通道、量程、参考点、映射函数及系数。保留原道址，便于应用另一份合适的刻度。 |
 | 专用测量 | 按产品选择表或谱 | 例如 μ 子寿命的时间单位与接受窗，或穆斯堡尔透射谱的速度标定、扫描方向和各道曝光。 |
 
-**谱分析中的刻度工具。** 从多道谱仪常驻右栏进入“谱分析”，先选峰并读取 ROI 峰心，再展开“两点能量刻度”，应用、载入或手动保存刻度。操作时谱图与采集状态仍可见。刻度只应用于设备、通道和适用响应设置匹配的谱。验收时逐道核对物理横轴是否符合保存的刻度函数，并切回道址轴，确认原始道址和每道计数均保留。
+从多道谱仪右栏进入“谱分析”，先选峰并读取 ROI 峰心，再应用、载入或手动保存两点刻度。操作时谱图与采集状态仍可见。验收时逐道核对谱仪原生物理坐标，再切回道号核对原始计数。
 
 使用者可一次选取多个测量产品并分别选择格式，例如将样品谱和本底谱存为 CSV，将同次能量刻度存为 JSON。是否保留中间事件由实验需要的操作决定；用于重新配对的两个独立时标，无法从已经累计好的边缘谱恢复。

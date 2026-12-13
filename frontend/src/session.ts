@@ -20,7 +20,6 @@ export function useSession() {
   const state = shallowRef<State | null>(null)
   const catalog = shallowRef<Catalog>()
   const page = ref<Page>('setup'), confirming = ref(false), error = ref(''), message = ref('')
-  const recovered = ref<number | null>(null)
   let confirmationId: number | null = null, dismissedConfirmationId: number | null = null
   let tail: Promise<unknown> = Promise.resolve(), pending = 0, revision = 0, polling = false
   let interval: number
@@ -52,7 +51,6 @@ export function useSession() {
       next.analysis = stable(prev.analysis, next.analysis)
       next.calibration = stable(prev.calibration, next.calibration)
       next.calibration_context = stable(prev.calibration_context, next.calibration_context)
-      next.calibrated_devices = stable(prev.calibrated_devices, next.calibrated_devices)
       next.readout = stable(prev.readout, next.readout)
       next.particle_flow = stable(prev.particle_flow, next.particle_flow)
     }
@@ -94,10 +92,9 @@ export function useSession() {
     page.value = tab
     history.replaceState({id: state.value!.id, page: tab}, '', labUrl())
   }
-  function enter(next: Snapshot, tab: Page, recovery: number | null = null) {
+  function enter(next: Snapshot, tab: Page) {
     accept(next)
     page.value = tab
-    recovered.value = recovery
     error.value = message.value = ''
     document.title = next.definition.title + ' · Nuclemu'
   }
@@ -106,8 +103,7 @@ export function useSession() {
     return serial(async () => {
       if (state.value) return
       const next = await api<Snapshot>('open', args)
-      enter(next, 'archive' in args || 'draft' in args ? 'instrument' : 'setup',
-        'draft' in args ? next.recovered_s : null)
+      enter(next, 'setup')
       history.pushState({id: next.id, page: page.value}, '', labUrl())
     })
   }
@@ -163,11 +159,11 @@ export function useSession() {
       confirmationId = null
     })
   }
-  function finish(save: boolean) {
+  function finish() {
     const session = state.value?.id, round = confirmationId
     return serial(async () => {
       if (!state.value || !confirming.value) return
-      await confirmationAction(save ? 'save' : 'discard', save ? {exit: true} : {}, session, round)
+      await confirmationAction('discard', {}, session, round)
       state.value = null
       confirming.value = false
       confirmationId = dismissedConfirmationId = null
@@ -198,7 +194,7 @@ export function useSession() {
     }
   }
   function suspend() {
-    if (state.value && !state.value.readonly) navigator.sendBeacon('/api/action',
+    if (state.value) navigator.sendBeacon('/api/action',
       new Blob([JSON.stringify({action: 'suspend', session: state.value.id})], {type: 'application/json'}))
   }
   function resume(e: PageTransitionEvent) {
@@ -250,5 +246,5 @@ export function useSession() {
     window.removeEventListener('pageshow', resume)
     window.removeEventListener('popstate', navigate)
   })
-  return {state, catalog, page, confirming, recovered, message, error, act, report, open, openPackage, replacePackage, askExit, cancelExit, finish, setPage}
+  return {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, cancelExit, finish, setPage}
 }

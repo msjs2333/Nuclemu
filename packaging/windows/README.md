@@ -24,7 +24,7 @@
 
 默认读取 `dist/Nuclemu`，生成 `dist/release/Nuclemu-0.0.1-windows-x64-setup.exe` 及记录编译器、载荷和安装器 SHA256 的 manifest。脚本将载荷复制到临时本地目录，用本页更新包内 README，并生成只登记程序文件的升级台账；不会修改原目录载荷。安装程序不下载运行时。中文翻译和许可来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
-`verify-installer.ps1` 只供一次性测试机使用，要求明确的 `ExpectedComputerName`，覆盖普通/全机范围、旧候选升级、淘汰程序文件与未登记用户文件、偏好/工作台数据、αβ重开、入口、运行保护、卸载与重装。`sandbox-acceptance.ps1` 的固定映射路径和新建测试账户仅适用于独占沙箱，不应在学生机运行。普通账户对测试输入只读，只有其结果目录可写。
+`verify-installer.ps1` 只供一次性测试机使用，要求明确的 `ExpectedComputerName`，覆盖普通用户和全机安装范围、安装候选升级、程序文件替换、用户文件及偏好保留、五门课实验重开、入口、运行保护、卸载与重装。两个安装候选应使用同一阶段的运行时与新版存档契约。`sandbox-acceptance.ps1` 的映射路径和测试账户用于独占沙箱，普通账户仅可写入自己的结果目录。
 
 Windows PowerShell 5.1 按 BOM 识别含中文源码的测试脚本；`verify-installer.ps1` 因此使用 UTF-8 BOM。构建和测试仅设置各自进程的执行策略，不改变学生电脑的系统编码或执行策略。
 
@@ -41,10 +41,10 @@ dist\Nuclemu\nuclemu.exe validate
 
 ## 验证离线样包
 
-将应用目录和本页同目录的 `smoke.ps1` 复制到测试机。下面的命令要求输出目录尚不存在，便于将每次验证的实验文件和服务日志分开留存。
+将应用目录、`smoke.ps1` 和 `packaging/samples` 复制到测试机。脚本比较五门课的新采集、固定样本、CSV、JSON 和工作台读数。使用尚不存在的输出目录，分别留存每次验证的实验文件和日志。 [离线样本与复现命令](../samples/README.md)
 
 ```powershell
-.\smoke.ps1 -Executable .\Nuclemu\nuclemu.exe -OutputDirectory "$env:TEMP\NuclemuReadings-01"
+.\smoke.ps1 -Executable .\Nuclemu\nuclemu.exe -FixtureDirectory .\samples -OutputDirectory "$env:TEMP\NuclemuReadings-01"
 ```
 
 脚本用包内 CLI 保存 3 s 的 α 谱及两点刻度，再保存相同曝光的 β 双窗读数。它从新工作目录启动 HTTP 服务，读取两课目录和工作台资源，并把文件载入服务。α 逐道对照 1,024 个计数；β 分别对照 A 的三个完整窗、B 的一个部分窗和两边总计数。`AEL.nuclemu`、`BABS.nuclemu` 可继续用于浏览器、其他平台和将来安装版的交叉验证。端口释放、原生窗口和浏览器下载需分别验收。

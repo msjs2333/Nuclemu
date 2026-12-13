@@ -143,17 +143,17 @@ function tickSpacing(target) {
   return [1,2,5,10].find(factor=>factor*order>=target)*order;
 }
 
-function horizontalTicks([lo,hi],energy,width) {
+function horizontalTicks([lo,hi],axis,width) {
   const goal=Math.max(2,Math.min(10,Math.floor(width/82)));
   const span=hi-lo;
-  if(span===0) return [{channel:lo,label:energy?axisTick(energy(lo)):String(lo)}];
-  if(energy) {
-    const start=energy(lo), end=energy(hi);
+  if(span===0) return [{channel:lo,label:axis?axisTick(axis.coordinate(lo)):String(lo)}];
+  if(axis) {
+    const start=axis.coordinate(lo), end=axis.coordinate(hi);
     if(start===end) return [{channel:lo,label:axisTick(start)}];
-    const energySpan=Math.abs(end-start);
-    let step=tickSpacing(energySpan/goal);
-    // A coarse rounded step can leave just one labeled division on a phone.
-    if(energySpan/step<2) step/=2;
+    const coordinateSpan=Math.abs(end-start);
+    let step=tickSpacing(coordinateSpan/goal);
+    // A coarse rounded step can leave just one labeled division.
+    if(coordinateSpan/step<2) step/=2;
     const first=Math.ceil(Math.min(start,end)/step);
     const count=Math.floor(Math.max(start,end)/step)-first+1;
     const ticks=[];
@@ -161,7 +161,9 @@ function horizontalTicks([lo,hi],energy,width) {
       const value=(first+i)*step;
       ticks.push({channel:lo+span*(value-start)/(end-start),label:axisTick(value)});
     }
-    if(ticks.length>=2 && new Set(ticks.map(tick=>tick.label)).size===ticks.length) return ticks;
+    if(ticks.length>=2 && new Set(ticks.map(tick=>tick.label)).size===ticks.length) {
+      return start<end?ticks:ticks.reverse();
+    }
     return [{channel:lo,label:String(start)},{channel:hi,label:String(end)}];
   }
   const step=2**Math.max(0,Math.ceil(Math.log2(span/goal)));
@@ -174,7 +176,7 @@ function horizontalTicks([lo,hi],energy,width) {
   return ticks;
 }
 
-export function drawSpectrum(canvas,series,n,roi,energy,label,range,maximum) {
+export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
   const surface=prepare(canvas);if(!surface || n<1)return;
   const {g,width,height}=surface;
   const left=margin.left,right=width-margin.right,top=margin.top,bottom=height-margin.bottom;
@@ -201,19 +203,19 @@ export function drawSpectrum(canvas,series,n,roi,energy,label,range,maximum) {
     line(g,[[left,tickY],[right,tickY]],"#e2e6ef",1);
     g.fillText(axisTick(value),left-8,tickY+4);
   }
-  const ticks=horizontalTicks(range,energy,right-left);
+  const ticks=horizontalTicks(range,axis,right-left);
   for(const tick of ticks){
     if(tick.channel<=first||tick.channel>=last) continue;
     const column=x(tick.channel);
     line(g,[[column,top],[column,bottom]],"#e8ebf2",1);
   }
   line(g,[[left,top],[left,bottom],[right,bottom],[right,top],[left,top]],"#909aac",1);
-  series.forEach((item,index)=>{
+  series.forEach(item=>{
     if(!(item.divisor>0))return;
-    g.beginPath();g.strokeStyle=index?"#c65b35":accent;
-    g.lineWidth=index?1.4:1.7;g.setLineDash(index?[5,3]:[]);
+    g.beginPath();g.strokeStyle=item.reference?"#c65b35":accent;
+    g.lineWidth=item.reference?1.4:1.7;g.setLineDash(item.reference?[5,3]:[]);
     g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();g.beginPath();
-    if(index===0 && (lo>0 || hi<n-1) && hi>=first && lo<=last) {
+    if(!item.reference && (lo>0 || hi<n-1) && hi>=first && lo<=last) {
       const start=Math.max(first,lo),end=Math.min(last,hi);
       g.moveTo(x(start),bottom);
       for(let channel=start;channel<=end && channel<item.counts.length;channel++)g.lineTo(x(channel),y(item.counts[channel]/item.divisor));
@@ -233,5 +235,5 @@ export function drawSpectrum(canvas,series,n,roi,energy,label,range,maximum) {
     line(g,[[x(tick.channel),bottom],[x(tick.channel),bottom+4]],"#909aac");
     g.fillText(tick.label,x(tick.channel),bottom+18);
   }
-  g.fillText(energy?"能量 / MeV":"道号",(left+right)/2,height-6);
+  g.fillText(axis?axis.label:"道号",(left+right)/2,height-6,right-left);
 }

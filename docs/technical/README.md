@@ -6,7 +6,7 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 
 ## 目录
 
-1. [α 模型与谱数据](alpha.md)：ASTAR、单位、固定响应、刻度与旧厚度兼容。
+1. [α 模型与谱数据](alpha.md)：ASTAR、单位、固定响应、原生能量轴与刻度。
 2. [β 模型与计数窗](beta.md)：有效吸收曲线、输入与窗关系、逐窗字段和本底分析边界。
 3. [放射性计数统计](counting.md)：固定工况的泊松模型、双窗输入与数据复验。
 4. [康普顿散射](compton.md)：Klein-Nishina 有效散射模型、效率曲线、冻结输出响应与多道谱复验。

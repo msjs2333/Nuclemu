@@ -48,7 +48,7 @@ test('a fitted calibrated view uses absolute channels for ticks, and clips an of
   }, {get: (object, key) => object[key] ?? (() => {})});
   const canvas = {clientWidth: 589, clientHeight: 300, getContext: () => context};
   const draw = roi => drawSpectrum(canvas, [spectrum(1024, [[900, 1]])], 1024, roi,
-    channel => channel * .006, '每道计数', [840, 970], 1);
+    {label: '能量 / MeV', coordinate: channel => channel * .006}, '每道计数', [840, 970], 1);
   draw([100, 150]);
   assert.deepEqual(fills, []);
   const ticks = labels.filter(([, , y]) => y === 300 - margin.bottom + 18);
@@ -63,22 +63,26 @@ test('a fitted calibrated view uses absolute channels for ticks, and clips an of
   assert.ok(fills[0].some(([x,y]) => Math.abs(x-(margin.left+500*60/130)) < 1e-8 && y === margin.top));
 });
 
-test('390px phone displays multiple spaced MeV marks for the foil and reference overlay', () => {
+test('a descending native axis labels negative, zero and positive coordinates in channel order', () => {
   globalThis.window = {devicePixelRatio: 1};
-  const ticks = [], width = 370, height = 350;
+  const ticks = [], titles = [], width = 989, height = 350;
   const context = new Proxy({
     fillText(label, x, y) {
-      if (y === height - margin.bottom + 18) ticks.push({energy: Number(label), x});
+      if (y === height - margin.bottom + 18) ticks.push({coordinate: Number(label), x});
+      if (y === height - 6) titles.push(label);
     }
   }, {get: (object, key) => object[key] ?? (() => {})});
   const canvas = {clientWidth: width, clientHeight: height, getContext: () => context};
-  const energy = channel => 5.155 + (channel - 859.193818) * .65 / (967.472185 - 859.193818);
-  const range = [689, 997];
-  drawSpectrum(canvas, [], 1024, [0, 1023], energy, '每道计数', range, 1);
-  assert.deepEqual(ticks.map(t => t.energy), [4.5, 5, 5.5]);
+  const coordinate = channel => 5 - channel / 100;
+  const range = [0, 1000];
+  drawSpectrum(canvas, [], 1001, range, {label: 'velocity / mm/s', coordinate}, '每道计数', range, 1);
+  assert.deepEqual(titles, ['velocity / mm/s']);
+  assert.deepEqual(ticks.map(t => t.coordinate), [5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5]);
   for (const [index, tick] of ticks.entries()) {
     if (index) assert.ok(tick.x - ticks[index - 1].x > 40);
     const channel = range[0] + (range[1] - range[0]) * (tick.x - margin.left) / (width - margin.left - margin.right);
-    assert.ok(Math.abs(energy(channel) - tick.energy) < 1e-10);
+    assert.ok(Math.abs(coordinate(channel) - tick.coordinate) < 1e-10);
   }
+  drawSpectrum(canvas, [], 1001, range, null, '每道计数', range, 1);
+  assert.equal(titles.at(-1), '道号');
 });

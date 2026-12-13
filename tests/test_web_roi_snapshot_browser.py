@@ -61,5 +61,5 @@ class RoiSnapshotBrowserTests(unittest.TestCase):
         fresh=self.action('calculate_roi',lambda:self.page.locator('#roi button').click())['roi_result']
         self.assertNotEqual(fresh['id'],calculated['id'])
         self.assertEqual(fresh['exposure_s'],4)
-        self.assertIsNotNone(fresh['readout']['energy_MeV'])
+        self.assertIsNotNone(fresh['readout']['coordinate'])
         self.screenshot('roi-recalculated-and-resized')

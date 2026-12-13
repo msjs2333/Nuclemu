@@ -12,13 +12,14 @@ from threading import Thread
 import unittest
 from zipfile import ZipFile
 
+from nuclemu.exchange import load_item
 from nuclemu.web import make_server
 
 
 class DownloadParityTests(unittest.TestCase):
     def test_http_products_match_cli_for_both_instruments(self):
         scenarios = (
-            ("alpha", "mca", 187, [{}, {"foil_um": 5}]),
+            ("alpha", "mca", 187, [{}, {"foil_count": 5}]),
             ("beta", "counter", 42, [{"source_present": 0}, {"source_present": 1, "foil_count": 4}]),
         )
         for experiment, device, seed, settings in scenarios:
@@ -41,7 +42,7 @@ class DownloadParityTests(unittest.TestCase):
                         _, opened = post("open", {"experiment": experiment, "seed": seed})
                         session = json.loads(opened)["id"]
                         target = Path(directory, "cli.json")
-                        command = [sys.executable, "-m", "nuclemu", "run", experiment, "--seed", str(seed),
+                        command = [sys.executable, "-B", "-m", "nuclemu", "run", experiment, "--seed", str(seed),
                                    "--device", device, "--enable-output", f"{experiment}_detector",
                                    "--output", str(target)]
                         post("action", {"session": session, "action": "output",
@@ -66,9 +67,16 @@ class DownloadParityTests(unittest.TestCase):
                         with ZipFile(BytesIO(archive)) as bundle:
                             data, table = bundle.namelist()
                             self.assertEqual(json.loads(bundle.read(data)), expected)
-                            rows = csv.DictReader(StringIO(bundle.read(table).decode("utf-8")))
+                            analysis_csv = bundle.read(table)
+                            with self.assertRaises(ValueError):
+                                load_item(analysis_csv)
+                            rows = list(csv.DictReader(StringIO(analysis_csv.decode("utf-8"))))
                             self.assertEqual([int(row["counts"]) for row in rows],
                                              expected["segments"][1]["readings"][device])
+                            self.assertEqual({r["format"] for r in rows}, {"nuclemu.analysis/1"})
+                            self.assertNotIn("energy_MeV", rows[0])
+                            axes = ("energy", "MeV", "") if experiment == "alpha" else ("", "", "")
+                            self.assertEqual({(r["quantity"], r["unit"], r["coordinate"]) for r in rows}, {axes})
                         response, single = post("download", {"session": session, "products": [
                             {"device": device, "kind": "measurement", "indices": [0], "format": "json"}]})
                         self.assertIn("segment-1.json", response.getheader("Content-Disposition"))

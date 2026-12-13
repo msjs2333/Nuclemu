@@ -2,9 +2,8 @@
 
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
-from nuclemu.catalog import discover
+from examples.courses.split_signal import EXPERIMENT
 from nuclemu.web_session import Application
 
 
@@ -13,7 +12,7 @@ class CurrentWebOperationsTests(unittest.TestCase):
         self.folder = TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.now = 0
-        self.app = Application(discover(['examples/courses']), self.folder.name, lambda: self.now)
+        self.app = Application({EXPERIMENT.id: EXPERIMENT}, self.folder.name, lambda: self.now)
         self.app.open({'experiment': 'split-signal', 'seed': 187})
 
     def call(self, action, **fields):
@@ -104,27 +103,23 @@ class CurrentWebOperationsTests(unittest.TestCase):
         self.assertEqual(state['instrument']['acquisition'], first['instrument']['acquisition'])
         self.assertEqual(self.app.lab.work.session.snapshots[0].exposure_s, 1)
 
-    def test_live_cache_poll_and_exit_never_write_long_term_archives(self):
-        with patch.object(self.app.store, 'write', side_effect=AssertionError('Live course must not archive raw readings')), \
-                patch.object(self.app.store, 'remove', side_effect=AssertionError('Live close must not touch old archives')):
-            self.both()
-            self.now = 3
-            self.call('snapshot', device='a')
-            self.now = 5
-            current = self.app.state()
-            for _ in range(3):
-                self.assertEqual(self.app.state(session=current['id'])['id'], current['id'])
-            token = self.call('freeze')['confirmation_id']
-            package = self.app.lab.portable_download()[2]
-            from nuclemu.exchange import load_package
-            doc = load_package(package)
-            self.assertEqual(len(doc['items']), 1)
-            self.assertEqual(doc['items'][0]['document']['snapshot']['exposure_s'], 3)
-            self.call('discard', confirmation_id=token)
+    def test_live_cache_poll_and_exit_never_create_the_local_database(self):
+        self.both()
+        self.now = 3
+        self.call('snapshot', device='a')
+        self.now = 5
+        current = self.app.state()
+        for _ in range(3):
+            self.assertEqual(self.app.state(session=current['id'])['id'], current['id'])
+        token = self.call('freeze')['confirmation_id']
+        package = self.app.lab.portable_download()[2]
+        from nuclemu.exchange import load_package
+        doc = load_package(package)
+        self.assertEqual(len(doc['items']), 1)
+        self.assertEqual(doc['items'][0]['document']['snapshot']['exposure_s'], 3)
+        self.call('discard', confirmation_id=token)
         self.assertIsNone(self.app.lab)
-        self.assertEqual(self.app.catalog()['archives'], [])
-        self.assertEqual(self.app.catalog()['drafts'], [])
-
+        self.assertFalse(self.app.store.database_path.exists())
 
 if __name__ == '__main__':
     unittest.main()

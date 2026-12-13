@@ -42,7 +42,7 @@ The packages include Python and the workbench resources. Target machines need a 
 3. Choose an experiment from the catalogue. In the apparatus view, set the source and, where available, the foil. Switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
 4. Use **保存** (save) on the instrument to keep readings in the current experiment. In **实验记录** (experiment records), download the selected readings or the whole `.nuclemu` file to take your work away.
 
-See the [workbench guide](docs/student/gui.md) for acquisition, calibration, closing safely and reopening saved data.
+The two spectrum courses use energy in MeV. Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
 
 ### Run from source
 

@@ -15,14 +15,17 @@ except ImportError:
 
 
 ZERO_COURSE = '''
-from nuclemu.core import Component, Device, Experiment, Parameter
+from nuclemu.core import Component, Device, Experiment, Parameter, SignalOutput
 
 def count(settings, start, end, rng):
-    return {'meter': [3 if settings['mode'] == 5 else 0]}
+    background = int(3 * end) - int(3 * start)
+    return {'meter': [background if settings['mode'] == 5 else 0]}
 EXPERIMENT = Experiment('zero-counter', '零计数实验', '检查整数计数与曝光',
     (Parameter('mode', '源模式', '', 5, 0, 5, True, options=((5,'测本底'),(0,'测样品'))),),
-    (Device('meter','counter','计数器',background_conditions={'mode':5}),), count,
+    (Device('meter','counter','计数器',input='meter',background_conditions={'mode':5}),), count,
+    outputs=(SignalOutput('meter', '计数输入'),),
     components=(Component('holder','source','源座',parameters=('mode',)),
+                Component('detector','detector','探测器',output='meter'),
                 Component('meter','instrument','计数器',device='meter')))
 '''
 
@@ -56,12 +59,9 @@ class CounterBrowserTests(unittest.TestCase):
         expect(field).to_have_value(str(value))
         self.page.locator('[data-page=instrument]').click()
 
-    def raw_rows(self):
-        return self.page.locator('#counts tbody tr')
-
-    def export_row(self, device, index):
+    def export_row(self, index, device):
         self.page.locator('[data-page=records]').click()
-        row = self.page.locator(f'#products .product[data-device="{device}"][data-index="{index}"]')
+        row = self.page.locator('#products .product').nth(index)
         row.locator('input[type=checkbox]').check()
         row.locator('select').select_option('json')
         with self.page.expect_download() as download:
@@ -69,65 +69,34 @@ class CounterBrowserTests(unittest.TestCase):
         path = Path(self.folder.name, f'{device}-{index}.json')
         download.value.save_as(path)
         row.locator('input[type=checkbox]').uncheck()
-        return json.loads(path.read_text(encoding='utf-8'))
+        items = json.loads(path.read_text(encoding='utf-8'))['items']
+        return next(item['document'] for item in items if item['document']['snapshot']['device'] == device)
 
-    def test_legacy_beta_raw_measurements_and_readonly_archive(self):
-        self.enter(fixtures.install_legacy(self, 'beta'))
-        # Parameters are available without selecting a source part first.
-        expect(self.page.locator('[name=source_present]')).to_be_visible()
-        self.configure('source_present', 0)
-        self.collect(2.5)
-        self.configure('source_present', 1)
-        self.collect(4.25)
-        self.configure('source_present', 0)
-        self.collect(1.25)
-        expect(self.raw_rows()).to_have_count(3)
+    def test_beta_raw_measurements_keep_exposures_and_counts_after_reopen(self):
+        self.enter('beta')
+        measurements = []
+        for index, (source, seconds) in enumerate(((0, 2.5), (1, 4.25), (0, 1.25))):
+            self.configure('source_present', source)
+            self.collect(seconds)
+            fixtures.expect_counter_exposure(self.page, seconds)
+            fixtures.measurement_operation(self.page, 'save')
+            exported = self.export_row(index, 'counter')
+            self.assertEqual(exported['snapshot']['exposure_s'], seconds)
+            self.assertEqual({s['settings']['source_present'] for s in exported['segments']}, {source})
+            measurements.append(exported)
+        self.page.locator('[data-page=instrument]').click()
         expect(self.page.locator('#background, #counter-analysis')).to_have_count(0)
-        product = self.state()['product']
-        bg, sample, other_bg = product['segments']
-        self.assertEqual([s['settings']['source_present'] for s in product['segments']], [0, 1, 0])
-        self.assertEqual([s['end_s']-s['start_s'] for s in product['segments']], [2.5, 4.25, 1.25])
-        exported = self.export_row('counter', 1)
-        self.assertEqual(exported['segments'], [sample])
-        # Analysis is performed outside the student workbench using the raw values.
-        ns, nb = sample['readings']['counter'][0], bg['readings']['counter'][0]
+        bg, sample, other_bg = measurements
+        ns, nb = (sum(s['readings']['counter'][0] for s in item['segments']) for item in (sample, bg))
+        self.assertGreater(ns, 0)
         net, error = net_count_rate(ns, 4.25, nb, 2.5)
-        self.assertAlmostEqual(net, ns/4.25-nb/2.5)
-        self.assertAlmostEqual(error, math.sqrt(ns/4.25**2+nb/2.5**2))
-        self.assertNotEqual(bg['acquisition'], other_bg['acquisition'])
-        self.page.locator('#menu-file').click()
-        self.page.locator('#leave').click()
-        self.page.locator('#save-exit').click()
-        expect(self.page.locator('#catalog')).to_be_visible()
-        # The homepage no longer enumerates old archives; the explicit legacy
-        # fixture helper opens the public read-only archive protocol.
-        fixtures.open_legacy_archive(self)
-        expect(self.page.locator('#start')).to_be_disabled()
-        expect(self.raw_rows()).to_have_count(3)
-        self.assertEqual(self.state()['product'], product)
-        self.page.locator('[data-page=setup]').click()
-        expect(self.page.locator('[name=source_present]')).to_be_disabled()
-
-    def test_external_two_counters_keep_raw_device_readings_and_exports(self):
-        self.enter('records-test')
-        self.collect(1.25)
-        self.collect(.75)
-        self.page.locator('#device').select_option('left')
-        expect(self.raw_rows().first.locator('td').nth(1)).to_have_text('4')
-        expect(self.page.locator('#background')).to_have_count(0)
-        left = self.export_row('left', 0)['segments'][0]
-        self.page.locator('[data-page=instrument]').click()
-        self.page.locator('#device').select_option('right')
-        expect(self.raw_rows().first.locator('td').nth(1)).to_have_text('14')
-        right = self.export_row('right', 1)['segments'][0]
-        self.assertEqual(left['readings'], {'left': [4]})
-        self.assertEqual(right['readings'], {'right': [7]})
-        self.assertEqual((left['end_s']-left['start_s'], right['end_s']-right['start_s']), (1.25, .75))
-        self.page.locator('[data-page=instrument]').click()
-        self.page.locator('#device').select_option('left')
-        expect(self.raw_rows().first.locator('td').nth(1)).to_have_text('4')
-        self.assertEqual([s['readings'] for s in self.state()['product']['segments']],
-                         [{'left': [4], 'right': [14]}, {'left': [2], 'right': [7]}])
+        self.assertAlmostEqual(net, ns / 4.25 - nb / 2.5)
+        self.assertAlmostEqual(error, math.sqrt(ns / 4.25**2 + nb / 2.5**2))
+        self.assertNotEqual(bg['snapshot']['acquisition'], other_bg['snapshot']['acquisition'])
+        path = fixtures.save_and_exit(self, 'beta-records.nuclemu')
+        fixtures.open_package(self, path)
+        for index, measurement in enumerate(measurements):
+            self.assertEqual(self.export_row(index, 'counter'), measurement)
 
     def test_source_change_during_acquisition_preserves_both_gates_and_window_parts(self):
         self.enter('beta')
@@ -171,13 +140,23 @@ class CounterBrowserTests(unittest.TestCase):
         self.enter('zero-counter')
         expect(self.page.locator('[name=mode]')).to_have_value('5')
         self.collect(1)
+        expect(self.page.locator('#current-readout')).to_have_text('3 次')
+        fixtures.measurement_operation(self.page, 'save')
         self.configure('mode', 0)
         self.collect(1)
-        expect(self.raw_rows().nth(1).locator('td').nth(1)).to_have_text('0')
-        expect(self.raw_rows().nth(1).locator('td').nth(2)).to_have_text('1')
-        sample = self.export_row('meter', 1)['segments'][0]
-        self.assertEqual((sample['readings']['meter'], sample['end_s']-sample['start_s']), ([0], 1))
-        self.assertEqual(net_count_rate(0, 1, 3, 1), (-3, math.sqrt(3)))
+        expect(self.page.locator('#current-readout')).to_have_text('0 次')
+        expect(self.page.locator('#exposure')).to_have_text('1 s')
+        fixtures.measurement_operation(self.page, 'save')
+        background, = self.export_row(0, 'meter')['segments']
+        sample, = self.export_row(1, 'meter')['segments']
+        background_counts, = background['readings']['meter']
+        sample_counts, = sample['readings']['meter']
+        background_exposure = background['end_s'] - background['start_s']
+        sample_exposure = sample['end_s'] - sample['start_s']
+        self.assertEqual((background['settings']['mode'], background_counts, background_exposure), (5, 3, 1))
+        self.assertEqual((sample['settings']['mode'], sample_counts, sample_exposure), (0, 0, 1))
+        self.assertEqual(net_count_rate(sample_counts, sample_exposure, background_counts, background_exposure),
+                         (-3, math.sqrt(3)))
         self.page.locator('[data-page=instrument]').click()
         expect(self.page.locator('#background, #counter-analysis')).to_have_count(0)
         self.screenshot('counter-zero-raw')
@@ -190,17 +169,31 @@ class CounterBrowserTests(unittest.TestCase):
         definitions = discover([self.folder.name])
         old = definitions['zero-counter']
         definitions['zero-counter'] = replace(old, devices=(*old.devices,
-            Device('second', 'counter', '第二计数器', background_conditions={'mode': 5})),
+            Device('second', 'counter', '第二计数器', input='meter', background_conditions={'mode': 5})),
             components=(*old.components, Component('second', 'instrument', '第二计数器', device='second')),
-            model=lambda settings, start, end, rng: {'meter': (3,), 'second': (4,)})
+            model=lambda settings, start, end, rng: {'meter': (int(3 * end) - int(3 * start),)})
         self.server.app.definitions = definitions
         self.page.reload()
         self.enter('zero-counter')
         expect(self.page.locator('[name=mode]')).to_be_visible()
         self.configure('mode', 0)
-        self.collect(1)
-        self.page.locator('#device').select_option('second')
-        expect(self.raw_rows().first.locator('td').nth(1)).to_have_text('4')
-        self.page.locator('#device').select_option('meter')
-        expect(self.raw_rows().first.locator('td').nth(1)).to_have_text('3')
-        self.assertEqual(self.state()['product']['segments'][0]['settings']['mode'], 0)
+        fixtures.start_collection(self, 1)
+        self.assertEqual(self.state()['gates'], {'meter': True, 'second': False})
+        fixtures.select_counter(self.page, 'second')
+        fixtures.start_collection(self, 1)
+        state = self.state()
+        self.assertEqual(state['gates'], {'meter': True, 'second': True})
+        self.assertEqual(state['output_enabled'], {'meter': True})
+        self.now = 1
+        expect(self.page.locator('#stop')).to_be_disabled()
+        for index, device in enumerate(('second', 'meter')):
+            self.page.locator('[data-page=instrument]').click()
+            fixtures.select_counter(self.page, device)
+            expect(self.page.locator('#current-readout')).to_have_text('3 次')
+            expect(self.page.locator('#exposure')).to_have_text('1 s')
+            fixtures.measurement_operation(self.page, 'save')
+            segment, = self.export_row(index, device)['segments']
+            self.assertEqual((segment['start_s'], segment['end_s']), (0, 1))
+            self.assertEqual(segment['settings']['mode'], 0)
+            self.assertEqual(segment['readings'], {device: [3]})
+            self.assertEqual(segment['signal'], {'input': 'meter', 'consumers': ['meter', 'second']})

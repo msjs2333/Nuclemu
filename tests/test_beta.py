@@ -25,7 +25,7 @@ class BetaAbsorptionTests(unittest.TestCase):
         for count, expected_cps in ((0, 11650.0), (1, 4999.84), (4, 1452.01),
                                     (8, 1046.79), (14, 746.57), (24, 434.58)):
             with self.subTest(foil_count=count):
-                settings = {"source_present": 1, "foil_count": count}
+                settings = {"source_present": 1, "foil_count": count, "foil_spec_um": 100}
                 rng = Random(123)
                 windows = [sample_counts(settings, 0, 1, rng)[DETECTOR_OUTPUT][0] for _ in range(4096)]
                 self.assertAlmostEqual(mean(windows), expected_cps, delta=5 * math.sqrt(expected_cps / len(windows)))
@@ -35,7 +35,8 @@ class BetaAbsorptionTests(unittest.TestCase):
         for foil_count in (0, 24):
             rng = Random(82)
             samples = [
-                sample_counts({"source_present": 0, "foil_count": foil_count}, 0, 10, rng)[DETECTOR_OUTPUT][0]
+                sample_counts({"source_present": 0, "foil_count": foil_count, "foil_spec_um": 100},
+                              0, 10, rng)[DETECTOR_OUTPUT][0]
                 for _ in range(2000)
             ]
             self.assertAlmostEqual(mean(samples), 500, delta=3)
@@ -90,7 +91,10 @@ class BetaAbsorptionTests(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
 
         self.assertEqual(exported["experiment"], "beta")
-        self.assertEqual(exported["devices"], {"counter": {"kind": "counter", "channels": 1}})
+        self.assertEqual(exported["format"], "nuclemu.measurement/2")
+        self.assertEqual(exported["devices"], {"counter": {
+            "kind": "counter", "channels": 1, "axis": None, "unit": "count", "time_unit": "s",
+        }})
         self.assertEqual(len(exported["segments"]), len(conditions))
         self.assertEqual(len(rows), len(conditions))
         for segment, row, (source, foils, exposure), count in zip(
@@ -103,7 +107,8 @@ class BetaAbsorptionTests(unittest.TestCase):
             self.assertEqual(json.loads(row["settings"]), settings)
             self.assertEqual((row["experiment"], row["device"], row["channel"]),
                              ("beta", "counter", "0"))
-            self.assertEqual(row["energy_MeV"], "")
+            self.assertEqual(row["format"], "nuclemu.analysis/1")
+            self.assertEqual((row["quantity"], row["unit"], row["coordinate"]), ("", "", ""))
             self.assertEqual(float(row["exposure_s"]), exposure)
             self.assertEqual(float(row["end_s"]) - float(row["start_s"]), exposure)
             self.assertEqual(int(row["counts"]), count)

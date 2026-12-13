@@ -5,7 +5,6 @@ commands run with a minimal PATH, isolated HOME and no host Python variables.
 No downloads, pip, source imports or graphical session are used by this smoke.
 """
 import argparse
-from base64 import b64encode
 from contextlib import contextmanager
 import hashlib
 import json
@@ -24,6 +23,11 @@ from threading import Thread
 from time import monotonic
 from urllib.request import Request, urlopen
 from urllib.parse import urljoin, urlsplit
+
+
+# Reuse the offline fixture checks used by Linux acceptance.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'linux'))
+from verify import check_package, inspect_sample, read_recipes, reopen_sample, run_sample
 
 
 def run(*args, **kwargs):
@@ -46,7 +50,7 @@ def post(url, route, data):
         return json.load(response)
 
 
-def exercise(app, output, home):
+def exercise(app, output, home, samples):
     cli = app / 'Contents/MacOS/nuclemu-cli'
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
     # Reject links back into the builder's Python/Homebrew directories. The
@@ -79,20 +83,9 @@ def exercise(app, output, home):
     assert runtime['tcl'] and runtime['tk'], runtime
     assert runtime['resources_present'], runtime
     command('validate')
-    calibration = dict(format='nuclemu.calibration/1', unit='MeV', experiment='alpha',
-        device='mca', channels=1024, channel1=0, energy1=0, channel2=1000, energy2=6)
-    (output / 'calibration.json').write_text(json.dumps(calibration))
-    command('run', 'alpha', '--set', 'source_present=1', '--enable-output', 'alpha_detector',
-        '--seed', '187', '--duration', '3', '--calibration', 'calibration.json', '--package', 'AEL.nuclemu')
-    command('run', 'beta', '--set', 'source_present=1', '--enable-output', 'beta_detector',
-        '--seed', '187', '--window', 'counter=1', '--window', 'counter_b=5',
-        '--duration', '3', '--package', 'BABS.nuclemu')
-    command('run', 'compton', '--set', 'source_mode=1', '--set', 'target_present=1',
-        '--set', 'scattering_angle_deg=45', '--enable-output', 'compton_detector',
-        '--seed', '187', '--duration', '3', '--package', 'COMP.nuclemu')
-    command('run', 'rutherford', '--set', 'source_present=1', '--set', 'target=1',
-        '--set', 'scattering_angle_deg=20', '--enable-output', 'rutherford_detector',
-        '--seed', '42', '--window', 'counter=1', '--duration', '2.5', '--package', 'RUTH.nuclemu')
+    recipes = read_recipes(samples)
+    generated = output / 'measured'
+    generated.mkdir()
     process = subprocess.Popen([str(cli), 'serve', '--no-gui'], cwd=output, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines, logs = Queue(), []
@@ -125,54 +118,20 @@ def exercise(app, output, home):
             with urlopen(asset, timeout=10) as response:
                 assert response.read(), asset
         readings = {}
-        for name in ('AEL', 'BABS', 'COMP', 'RUTH'):
-            file = output / (name + '.nuclemu')
-            inspection = json.loads(command('files', 'inspect', file))
-            record = next(row for row in inspection['records'] if row['kind'] == 'measurement')
-            command('files', 'export', file, '--item', record['id'], '--output', name + '.json')
-            exported = json.loads((output / (name + '.json')).read_text())
-            products = [item['document'] for item in exported['items'] if item['kind'] == 'measurement']
-            state = post(url, 'api/open_package', dict(file=b64encode(file.read_bytes()).decode()))
-            assert state['portable_loaded'] and len(state['saved_measurements']) == len(products)
-            if name == 'AEL':
-                counts = [sum(window['counts'][i] for window in products[0]['windows']) for i in range(1024)]
-                assert state['selected_observation']['counts'] == counts and sum(counts) > 0
-                assert state['calibration']['energy2'] == 6
-                readings[name] = dict(channels=1024, counts=sum(counts), exposure_s=3, energy2=6)
-            elif name == 'BABS':
-                a, b = products
-                assert a['snapshot']['device'] == 'counter' and b['snapshot']['device'] == 'counter_b'
-                assert a['snapshot']['exposure_s'] == b['snapshot']['exposure_s'] == 3
-                assert len(a['windows']) == 3 and len(b['windows']) == 1 and not b['windows'][0]['complete']
-                for member, product in zip(record['measurements'], products):
-                    post(url, 'api/action', dict(session=state['id'], action='device', device=member['device']))
-                    display = post(url, 'api/action', dict(session=state['id'], action='select',
-                        device=member['device'], item_id=member['id']))
-                    assert display['selected_observation']['counts'][0] == sum(w['counts'][0] for w in product['windows'])
-                readings[name] = dict(exposure_s=3, a_windows=3, b_partial_windows=1,
-                    counts=[sum(w['counts'][0] for w in p['windows']) for p in products])
-            elif name == 'COMP':
-                product, = products
-                counts = [sum(window['counts'][i] for window in product['windows']) for i in range(1024)]
-                assert state['definition']['id'] == 'compton' and state['definition']['short_code'] == 'COMP'
-                assert product['snapshot']['device'] == 'mca' and product['snapshot']['exposure_s'] == 3
-                assert state['selected_observation']['counts'] == counts and sum(counts) > 0
-                assert state['selected_observation']['exposure_s'] == 3
-                readings[name] = dict(channels=1024, counts=sum(counts), exposure_s=3)
-            else:
-                product, = products
-                windows = product['windows']
-                assert state['definition']['id'] == 'rutherford' and state['definition']['short_code'] == 'RUTH'
-                assert product['snapshot']['device'] == 'counter' and product['snapshot']['exposure_s'] == 2.5
-                assert [w['complete'] for w in windows] == [True, True, False]
-                assert [w['end_exposure_s'] - w['start_exposure_s'] for w in windows] == [1, 1, .5]
-                counts = sum(w['counts'][0] for w in windows)
-                selected = state['selected_observation']
-                assert selected['counts'] == [counts] and counts > 0 and selected['exposure_s'] == 2.5
-                readings[name] = dict(exposure_s=2.5, counts=counts, windows=len(windows))
-            confirmation = post(url, 'api/action', dict(session=state['id'], action='freeze'))
-            post(url, 'api/action', dict(session=state['id'], action='discard',
-                confirmation_id=confirmation['confirmation_id']))
+        def send(route, **data):
+            return post(url, 'api/' + route, data)
+
+        for name, recipe in recipes.items():
+            file = samples / (name + '.nuclemu')
+            _, record, _, calibration, counts = inspect_sample(command, file, name, recipe, output)
+            fresh = run_sample(command, name, recipe, generated)
+            _, _, _, _, fresh_counts = inspect_sample(command, fresh, name, recipe, generated)
+            assert counts == fresh_counts, name
+            session = reopen_sample(send, file, record, calibration, counts)
+            readings[name] = [dict(device=device, exposure_s=3, counts=sum(values))
+                              for device, values in counts.items()]
+            confirmation = send('action', session=session, action='freeze')
+            send('action', session=session, action='discard', confirmation_id=confirmation['confirmation_id'])
     finally:
         if process.poll() is None:
             process.send_signal(signal.SIGINT)
@@ -200,9 +159,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dmg', required=True, type=Path)
     parser.add_argument('--previous-dmg', type=Path)
+    parser.add_argument('--samples', type=Path, default=Path(__file__).resolve().parents[1] / 'samples')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     assert sys.platform == 'darwin', 'Run on native macOS'
+    samples = args.samples.resolve()
+    recipes = read_recipes(samples)
     dmg = args.dmg.resolve()
     previous = args.previous_dmg.resolve() if args.previous_dmg else dmg.with_name(dmg.stem + '-r1.dmg')
     assert dmg != previous and previous.is_file()
@@ -224,11 +186,12 @@ def main():
         old_revision = plistlib.load(stream)['CFBundleVersion']
     assert old_revision == '1'
     assert (target / 'Contents/Resources/obsolete-revision-1.txt').is_file()
-    old_result = exercise(target, out / 'revision-1', home)
+    old_result = exercise(target, out / 'revision-1', home, samples)
     saved = out / 'student-files'
     saved.mkdir()
-    for name in ('AEL.nuclemu', 'BABS.nuclemu', 'COMP.nuclemu', 'RUTH.nuclemu'):
-        shutil.copy2(out / 'revision-1' / name, saved / name)
+    for name in recipes:
+        file = name + '.nuclemu'
+        shutil.copy2(out / 'revision-1' / 'measured' / file, saved / file)
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in saved.iterdir()}
     # macOS drag replacement removes the old bundle; only program files live here.
     shutil.rmtree(target)
@@ -238,10 +201,13 @@ def main():
         new_revision = plistlib.load(stream)['CFBundleVersion']
     assert new_revision == '2' and new_revision != old_revision
     assert not (target / 'Contents/Resources/obsolete-revision-1.txt').exists()
-    new_result = exercise(target, out / 'revision-2', home)
+    new_result = exercise(target, out / 'revision-2', home, samples)
     cli = target / 'Contents/MacOS/nuclemu-cli'
     for file in saved.iterdir():
-        run(cli, 'files', 'inspect', file, cwd=out, env={**os.environ, 'HOME': str(home), 'PATH': '/usr/bin:/bin'})
+        check_package(file, recipes[file.stem]['course'])
+        info = json.loads(run(cli, 'files', 'inspect', file, cwd=out,
+                              env={**os.environ, 'HOME': str(home), 'PATH': '/usr/bin:/bin'}))
+        assert info['format'] == 'nuclemu.experiment/2'
     assert settings.read_bytes() == original_settings
     assert workbench_sentinel.read_text() == 'Existing user workbench data\n'
     shutil.rmtree(target)

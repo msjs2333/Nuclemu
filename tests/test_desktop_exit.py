@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 
 from nuclemu import desktop
 from nuclemu.exchange import load_package
-from nuclemu.web_service import WorkbenchService, CloseSaveResult
+from nuclemu.web_service import WorkbenchService
 
 
 @unittest.skipUnless(os.environ.get('NUCLEMU_TEST_TK') == '1', 'Set NUCLEMU_TEST_TK=1 with a display')
@@ -238,24 +238,6 @@ class DesktopExitTkTests(unittest.TestCase):
         self.window.close_window.discard_button.invoke()
         self.until(lambda: self.window.closed)
 
-    def test_success_warning_is_visible_without_retry_or_resume(self):
-        dialog = self.close_dialog()
-        original = self.service.save_close
-        def warning(context, path):
-            original(context, path)
-            return CloseSaveResult(str(path), '文件已保存，旧恢复草稿未清理。')
-        with patch('tkinter.filedialog.asksaveasfilename', return_value=str(self.target)), \
-                patch.object(self.service, 'save_close', side_effect=warning):
-            dialog.save_button.invoke()
-            self.until(lambda: dialog.completed)
-        self.assertFalse(self.window.closed)
-        self.assertEqual(dialog.heading['text'], '文件已保存')
-        self.assertFalse(dialog.save_button.shell.winfo_ismapped())
-        self.assertFalse(dialog.discard_button.shell.winfo_ismapped())
-        self.assertEqual(dialog.cancel_button['text'], '关闭')
-        dialog.cancel_button.invoke()
-        self.until(lambda: self.window.closed)
-
     def test_exit_layout_bounds_across_simulated_dpi(self):
         dialog = self.close_dialog()
         for dpi in (96, 144, 192, 144, 96):
@@ -269,18 +251,8 @@ class DesktopExitTkTests(unittest.TestCase):
                     self.assertLessEqual(bottom, dialog.root.winfo_height())
                 self.assertFalse(dialog.message_label.winfo_ismapped())
 
-    def test_legacy_whole_session_exit_has_no_lost_readings_warning(self):
-        from nuclemu.catalog import describe
-        from nuclemu.core import Device, Experiment
-        from nuclemu.web_session import WebLab
-        definition = Experiment('old', 'Old', '', (), (Device('c', 'counter', 'C'),),
-            lambda settings, start, end, rng: {'c': (round(end - start),)})
-        with self.service._server.app_lock:
-            app = self.service._server.app
-            app.lab = WebLab(definition, describe(definition), 0, app.store, lambda: self.now)
-            app.lab.work.session.start(10)
-            self.now += 3
-            app.state()
+    def test_fully_cached_session_exits_without_unsaved_readings_warning(self):
+        self.now = 3
         dialog = self.close_dialog()
         self.assertFalse(self.window.close_context.has_uncached)
         self.assertEqual(dialog.description['text'], '')
@@ -288,9 +260,9 @@ class DesktopExitTkTests(unittest.TestCase):
         with patch('tkinter.filedialog.asksaveasfilename', return_value=str(self.target)):
             dialog.save_button.invoke()
         self.until(lambda: self.window.closed)
-        segments = load_package(self.target)['legacy']['document']['product']['segments']
-        self.assertEqual(sum(segment['readings']['c'][0] for segment in segments), 3)
-
+        items = load_package(self.target)['items']
+        self.assertEqual(len(items), 2)
+        self.assertTrue(all(item['document']['snapshot']['exposure_s'] == 3 for item in items))
 
 if __name__ == '__main__':
     unittest.main()

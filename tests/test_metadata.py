@@ -1,11 +1,11 @@
-"""Optional teaching metadata must not change numeric measurements or old modules."""
+"""Optional teaching metadata must not change numeric measurements."""
 
 from dataclasses import replace
 import json
 import unittest
 
 from nuclemu.catalog import describe, discover, resolve_short_code
-from nuclemu.core import Device, Experiment, Parameter, Session
+from nuclemu.core import Axis, Device, Experiment, Parameter, Session, SignalOutput
 
 
 def counter(settings, start, end, rng):
@@ -16,8 +16,8 @@ def definition():
     return Experiment("custom", "Counter", "Example", (
         Parameter("mode", "Mode", "", 2, 0, 2, integer=True,
                   options=((0, "Sample"), (2, "Background"))),
-    ), (Device("meter", "counter", "Meter", background_conditions={"mode": 2}),), counter,
-        course="Counting course")
+    ), (Device("meter", "counter", "Meter", background_conditions={"mode": 2}, input="meter"),), counter,
+        course="Counting course", outputs=(SignalOutput("meter", "Detector"),))
 
 
 class OptionalMetadataTests(unittest.TestCase):
@@ -38,7 +38,8 @@ class OptionalMetadataTests(unittest.TestCase):
                 replace(old, short_code=value)
         custom = replace(old, short_code="TEACH_1")
         session = Session(custom)
-        session.start(1)
+        session.set_output("meter", True)
+        session.start(1, device="meter")
         session.advance(1)
         self.assertEqual(session.records[0].readings["meter"], (2,))
 
@@ -53,30 +54,36 @@ class OptionalMetadataTests(unittest.TestCase):
         restored = replace(exp, parameters=tuple(Parameter(**p) for p in info["parameters"]),
                            devices=tuple(Device(**d) for d in info["devices"]))
         session = Session(restored, seed=42)
-        session.start(1)
+        session.set_output("meter", True)
+        session.start(1, device="meter")
         session.advance(1)
         session.set("mode", 0.0)
-        session.start(1)
+        session.clear(device="meter")
+        session.start(1, device="meter")
         session.advance(1)
         self.assertEqual([r.readings["meter"][0] for r in session.records], [2, 0])
         self.assertIs(type(session.settings["mode"]), int)
         with self.assertRaisesRegex(ValueError, "options"):
             session.set("mode", 1)
 
-    def test_legacy_definition_and_archived_fields_use_defaults(self):
-        old = Experiment("old", "Old", "", (Parameter("mode", "Mode", "", 1, 0, 2),),
-                         (Device("meter", "counter", "Meter"),), counter)
-        entry = describe(old)
+    def test_optional_definition_fields_have_defaults(self):
+        course = Experiment("minimal", "Minimal", "", (Parameter("mode", "Mode", "", 1, 0, 2),),
+                            (Device("meter", "counter", "Meter", input="meter"),), counter,
+                            outputs=(SignalOutput("meter", "Detector"),))
+        entry = describe(course)
         self.assertEqual(entry["course"], "核物理实验")
         self.assertEqual(entry["parameters"][0]["options"], [])
         self.assertEqual(entry["devices"][0]["background_conditions"], {})
-        # Historic archives omit all three new fields.
-        parameter = dict(entry["parameters"][0]); parameter.pop("options")
-        device = dict(entry["devices"][0]); device.pop("background_conditions")
-        restored = Experiment("old", "Old", "", (Parameter(**parameter),),
-                              (Device(**device),), counter)
-        self.assertEqual(restored, old)
-        self.assertEqual(restored.parameters[0].value(0.5), 0.5)
+        self.assertIsNone(entry["devices"][0]["axis"])
+        self.assertEqual(course.parameters[0].value(0.5), 0.5)
+
+    def test_all_builtin_devices_declare_their_native_axis_in_catalogue(self):
+        for experiment in discover().values():
+            expected = Axis("energy", "MeV") if experiment.short_code in {"AEL", "COMP"} else None
+            for device, info in zip(experiment.devices, describe(experiment)["devices"]):
+                with self.subTest(experiment=experiment.id, device=device.id):
+                    self.assertEqual(device.axis, expected)
+                    self.assertEqual(info["axis"], {"quantity": "energy", "unit": "MeV"} if expected else None)
 
     def test_option_constraints_fail_at_definition_or_setting_boundary(self):
         exp = definition()
@@ -93,7 +100,7 @@ class OptionalMetadataTests(unittest.TestCase):
             with self.subTest(conditions=conditions), self.assertRaises(ValueError):
                 replace(exp, devices=(replace(exp.devices[0], background_conditions=conditions),))
         with self.assertRaisesRegex(ValueError, "counter"):
-            replace(exp, devices=(replace(exp.devices[0], kind="spectrum"),))
+            replace(exp, devices=(replace(exp.devices[0], kind="spectrum", axis=Axis("energy", "MeV")),))
         with self.assertRaisesRegex(ValueError, "course"):
             replace(exp, course=" ")
 

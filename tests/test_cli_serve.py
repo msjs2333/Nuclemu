@@ -1,11 +1,17 @@
 """Explicit server modes keep desktop dependencies out of terminal service startup."""
-from contextlib import redirect_stderr
+from base64 import b64encode
+from contextlib import closing, redirect_stderr, redirect_stdout
+from http.client import HTTPConnection
 from io import StringIO
+import json
+from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import types
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import urlsplit
 
 from nuclemu.cli import main
 
@@ -26,7 +32,59 @@ class ServeCliTests(unittest.TestCase):
             self.assertEqual(main(['--path', 'first', 'serve', '--no-gui', '--path', 'second']), 0)
         web.launch.assert_called_once_with(paths=['first', 'second'], open_browser=False)
 
-    def test_desktop_forwards_paths_without_entering_the_old_browser_launcher(self):
+    def test_headless_only_loads_course_directories_from_cli_paths(self):
+        from nuclemu.catalog import discover
+        from nuclemu.core import Session
+        from nuclemu.exchange import capture_session, package_bytes
+        from nuclemu.web_service import WorkbenchService
+
+        join = WorkbenchService.join
+        with TemporaryDirectory() as folder:
+            directory = Path(folder)
+            trusted = directory / 'trusted'
+            trusted.mkdir()
+            course = Path(__file__).resolve().parents[1] / 'examples' / 'courses' / 'split_signal.py'
+            (trusted / 'teacher.py').write_bytes(course.read_bytes())
+            foreign = directory / 'request-path'
+            foreign.mkdir()
+            marker = directory / 'unexpected-import'
+            (foreign / 'foreign.py').write_text(
+                f'from pathlib import Path\nPath({str(marker)!r}).touch()\n', encoding='utf-8')
+
+            package = capture_session(Session(discover()['beta']))
+            package['paths'] = [str(foreign)]
+            payload = dict(file=b64encode(package_bytes(package)).decode(), paths=[str(foreign)])
+            checked = Mock()
+
+            def check_then_stop(service, timeout=None):
+                if timeout is not None:
+                    try:
+                        url = urlsplit(service.wait_ready(3))
+                        with closing(HTTPConnection(url.hostname, url.port, timeout=3)) as client:
+                            client.request('GET', '/api/catalog')
+                            response = client.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertIn('split-signal', {entry['id'] for entry in json.load(response)['experiments']})
+                            client.request('POST', '/api/open_package', json.dumps(payload),
+                                           {'Content-Type': 'application/json'})
+                            response = client.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(json.load(response)['experiment'], 'beta')
+                        self.assertFalse(marker.exists())
+                        checked()
+                    finally:
+                        service.stop(force=True)
+                    self.assertTrue(join(service, 3))
+                    return True
+                return join(service, timeout)
+
+            with patch.object(Path, 'home', return_value=directory), redirect_stdout(StringIO()), \
+                    patch.object(WorkbenchService, 'join', check_then_stop), patch('nuclemu.web.webbrowser.open') as browser:
+                self.assertEqual(main(['serve', '--no-gui', '--path', str(trusted)]), 0)
+            checked.assert_called_once_with()
+            browser.assert_not_called()
+
+    def test_desktop_forwards_paths_without_entering_the_browser_launcher(self):
         desktop = types.ModuleType('nuclemu.desktop')
         desktop.launch = Mock()
         with patch.dict(sys.modules, {'nuclemu.desktop': desktop, 'nuclemu.web': None}):

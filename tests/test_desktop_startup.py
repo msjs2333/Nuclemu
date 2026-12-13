@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from nuclemu import desktop
+from nuclemu.catalog import discover
+from nuclemu.core import Component, Device, Experiment, SignalOutput
 from nuclemu.launcher_instance import ServiceRegistration, plan_start, discover_services
 from nuclemu.launcher_settings import LauncherSettings
 from nuclemu.web_service import WorkbenchService
@@ -31,6 +33,10 @@ class DesktopStartupTkTests(unittest.TestCase):
         self.now = 0
         self.services = []
         self.window = None
+        self.courses = {}
+        discovery = patch("nuclemu.web.discover", side_effect=self.discover)
+        discovery.start()
+        self.addCleanup(discovery.stop)
         self.addCleanup(self.cleanup)
 
     def cleanup(self):
@@ -53,18 +59,24 @@ class DesktopStartupTkTests(unittest.TestCase):
             time.sleep(.01)
         self.fail('Tk/start condition did not complete')
 
+    def discover(self, paths):
+        if not paths:
+            return discover()
+        definition = self.courses[tuple(paths)]
+        if isinstance(definition, Exception):
+            raise definition
+        return {definition.id: definition}
+
     def course(self, name):
-        path = self.base / name
-        path.mkdir()
-        (path / 'course.py').write_text(
-            "from nuclemu.core import Device, Experiment, SignalOutput, Component\n"
-            f"EXPERIMENT = Experiment({name!r}, {name!r}, '', (), "
-            "(Device('a','counter','Counter',input='detector'),), "
-            "lambda settings,start,end,rng: {'detector':(round(10*(end-start)),)}, "
-            "outputs=(SignalOutput('detector','Detector'),), "
-            "components=(Component('counter','instrument','Counter',device='a',devices=('a',)),))\n",
-            encoding='utf-8')
-        return (str(path),)
+        # Paths distinguish launcher registrations. Test definitions are
+        # supplied directly and no course script is executed.
+        paths = (str(self.base / name),)
+        self.courses[paths] = Experiment(name, name, '', (),
+            (Device('a', 'counter', 'Counter', input='detector'),),
+            lambda settings, start, end, rng: {'detector': (round(10 * (end - start)),)},
+            outputs=(SignalOutput('detector', 'Detector'),),
+            components=(Component('counter', 'instrument', 'Counter', device='a'),))
+        return paths
 
     def old(self, paths=(), *, gui=False):
         owner = ServiceRegistration(paths, gui=gui, directory=self.registry, workbench_directory=self.store)
@@ -101,7 +113,7 @@ class DesktopStartupTkTests(unittest.TestCase):
     def collect(self, service, name, seed):
         state = self.post(service, 'open', experiment=name, seed=seed)
         self.post(service, 'action', session=state['id'], action='output', output='detector', enabled=True)
-        self.post(service, 'action', session=state['id'], action='start_group', component='counter')
+        self.post(service, 'action', session=state['id'], action='start', device='a')
         return state['id']
 
     def test_first_frame_and_responsive_cancel_during_slow_discovery(self):
@@ -244,14 +256,13 @@ class DesktopStartupTkTests(unittest.TestCase):
 
     def test_failed_discovery_retry_gets_a_fresh_registration(self):
         paths = self.course('fixed_course')
-        source = Path(paths[0]) / 'course.py'
-        valid = source.read_text(encoding='utf-8')
-        source.write_text("raise ValueError('broken course')\n", encoding='utf-8')
+        valid = self.courses[paths]
+        self.courses[paths] = ValueError('broken course')
         window = self.launch_window(paths)
         self.until(lambda: window.status.get() == '启动失败' and window.service.join(0))
         first = window.instance.registration_id
         self.assertEqual(discover_services(self.registry), [])
-        source.write_text(valid, encoding='utf-8')
+        self.courses[paths] = valid
         window.retry_button.invoke()
         self.until(lambda: window.url is not None)
         self.assertNotEqual(window.instance.registration_id, first)

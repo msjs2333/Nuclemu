@@ -451,9 +451,6 @@ class _Launcher:
         if self.closing:
             return
         if self.checking_close:
-            if self.close_window is not None and self.close_window.completed:
-                self._closing_service()
-                return
             self.activate()
             return
         self.checking_close = True
@@ -525,9 +522,6 @@ class _Launcher:
             self.close_window.activate()
         elif action == 'cancel':
             self._return_from_close('已取消关闭，实验继续运行。')
-        elif action == 'save' and getattr(result, 'warning', None):
-            self.close_context = None
-            self.close_window.saved(result.warning)
         else:
             self._closing_service()
 

@@ -71,6 +71,7 @@ def test_catalogue_and_signal_contract():
         "mca", "spectrum", 1024, "compton_detector",
     )
     assert device["calibration_parameters"] == ()
+    assert device["axis"] == {"quantity": "energy", "unit": "MeV"}
     assert entry["outputs"] == [{
         "id": "compton_detector", "label": "NaI(Tl) 探测器幅度输出",
         "channels": 1024, "unit": "count", "time_unit": "s", "response": RESPONSE,
@@ -102,7 +103,7 @@ def test_reference_source_calibration_and_cli_reproduction(tmp_path):
         centroids[0], REFERENCE_LINES[0], centroids[2], REFERENCE_LINES[2], "--output", calibration_path)
     calibration = Calibration.load(calibration_path)
     assert calibration.conditions == ()
-    assert calibration.energy(centroids[1]) == pytest.approx(REFERENCE_LINES[1], abs=0.001)
+    assert calibration.coordinate(centroids[1]) == pytest.approx(REFERENCE_LINES[1], abs=0.001)
 
     path = tmp_path / "reference.json"
     output = cli("run", "compton", "--seed", 42, "--enable-output", "compton_detector",
@@ -110,9 +111,11 @@ def test_reference_source_calibration_and_cli_reproduction(tmp_path):
                  "--duration", exposure, "--device", "spectrum:mca", "--roi", "455:565",
                  "--calibration", calibration_path, "--output", path)
     saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["calibration"]["format"] == "nuclemu.calibration/3"
     assert saved["calibration"]["unit"] == "MeV"
+    assert saved["devices"]["mca"]["axis"] == {"quantity": "energy", "unit": "MeV"}
     assert saved["segments"][0]["readings"]["mca"] == list(reference)
-    measured_mev = float(output.split("energy=")[1].split()[0])
+    measured_mev = float(output.split("coordinate=")[1].split()[0])
     assert measured_mev == pytest.approx(REFERENCE_LINES[1], abs=0.001)
 
 

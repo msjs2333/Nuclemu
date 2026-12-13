@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 import test_catalog_records_browser as fixtures
-from nuclemu.core import Device, Experiment, Parameter
+from nuclemu.core import Device, Experiment, Parameter, SignalOutput
 
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
@@ -88,8 +88,9 @@ class ApparatusGeometryBrowserTests(unittest.TestCase):
             (Parameter('gain', '增益', '', 1, 1, 8, True),
              Parameter('threshold', '阈值', '', 1, 1, 8, True),
              Parameter('offset', '偏置', '', 1, 1, 8, True)),
-            (Device('counter', 'counter', '计数器'),),
-            lambda settings, start, end, rng: {'counter': [0]})
+            (Device('counter', 'counter', '计数器', input='counter'),),
+            lambda settings, start, end, rng: {'counter': [0]},
+            outputs=(SignalOutput('counter', '计数输入'),))
         self.server.app.definitions[course.id] = course
         self.page.reload()
         self.enter(course.id)

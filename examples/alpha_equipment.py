@@ -38,7 +38,7 @@ def run(seed=187):
     reference = product["segments"][0]["readings"]["mca"]
     low = roi_centroid(reference, *REGIONS[0][0])
     high = roi_centroid(reference, *REGIONS[0][2])
-    calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805)
+    calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805, quantity="energy", unit="MeV")
     rows = []
     for segment, regions in zip(product["segments"], REGIONS):
         counts = segment["readings"]["mca"]
@@ -48,7 +48,8 @@ def run(seed=187):
             center = roi_centroid(counts, first, last)
             peaks.append(dict(roi=[first, last], counts=sum(counts[first:last + 1]),
                               centroid_channel=center,
-                              energy_MeV=None if center is None else calibration.energy(center)))
+                              quantity=calibration.quantity, unit=calibration.unit,
+                              coordinate=None if center is None else calibration.coordinate(center)))
         rows.append(dict(settings=segment["settings"], thickness_um=foil.thickness_mm * 1000,
                          areal_density_g_cm2=foil.areal_density_g_cm2,
                          exposure_s=segment["end_s"] - segment["start_s"],

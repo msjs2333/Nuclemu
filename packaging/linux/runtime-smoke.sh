@@ -22,8 +22,11 @@ if grep -q 'not found' "$output/ldd.txt"; then
     exit 1
 fi
 runuser -u student -- "$cli" validate
-runuser -u student -- "$cli" run beta --set source_present=1 --enable-output beta_detector --seed 187 --window counter=1 --window counter_b=5 --duration 3 --package "$output/beta.nuclemu"
+runuser -u student -- "$cli" run beta --set source_present=1 --enable-output beta_detector --seed 187 --window counter=1 --window counter_b=5 --duration 3 --package "$output/beta.nuclemu" --output "$output/beta-analysis.csv"
 runuser -u student -- "$cli" files inspect "$output/beta.nuclemu" > "$output/inspect.json"
+grep -q '"format": "nuclemu.experiment/2"' "$output/inspect.json"
+grep -q '^format,.*quantity,unit,coordinate,' "$output/beta-analysis.csv"
+grep -q '^nuclemu\.analysis/1,beta,counter,' "$output/beta-analysis.csv"
 set +e
 runuser -u student -- "$cli" serve --gui > "$output/gui.out" 2> "$output/gui.err"
 code=$?

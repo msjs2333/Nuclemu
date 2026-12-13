@@ -14,7 +14,7 @@ class MeasurementViewTests(unittest.TestCase):
 
     def test_calibration_needs_a_device_id(self):
         with self.assertRaisesRegex(ValueError, "device id"):
-            Calibration("alpha", None, 1024, 100, 1, 200, 2)
+            Calibration("alpha", None, 1024, 100, 1, 200, 2, quantity="energy", unit="MeV")
 
     def test_calibration_rejects_booleans_in_each_point_field(self):
         for index, value in enumerate((False, False, True, True)):
@@ -22,7 +22,7 @@ class MeasurementViewTests(unittest.TestCase):
                 points = [0, 0, 1, 1]
                 points[index] = value
                 with self.assertRaises(ValueError):
-                    Calibration("alpha", "mca", 1024, *points)
+                    Calibration("alpha", "mca", 1024, *points, quantity="energy", unit="MeV")
 
     def test_adjacent_repeats_remain_distinct_in_live_and_batch_results(self):
         session = Session(EXPERIMENT, seed=42)

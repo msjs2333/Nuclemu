@@ -5,7 +5,7 @@ from bisect import bisect_left
 from random import Random
 from typing import Mapping
 
-from nuclemu.core import Component, Connection, Device, Experiment, Parameter, SignalOutput
+from nuclemu.core import Axis, Component, Connection, Device, Experiment, Parameter, SignalOutput
 from nuclemu.physics import AluminumFoil, poisson
 
 
@@ -41,24 +41,6 @@ LINE_RATE_HZ = 25.0
 DETECTOR_SIGMA_MEV = 0.012
 DETECTOR_OUTPUT = "alpha_detector"
 FOIL_SPEC_UM = (1.0, 2.0)
-
-
-def normalize_settings(batch: Mapping[str, float]) -> Mapping[str, float]:
-    """Adapt exact legacy live commands; archived thickness is never converted."""
-    if "foil_um" not in batch:
-        return batch
-    if "foil_spec_um" in batch or "foil_count" in batch:
-        raise ValueError("foil_um 与 foil_spec_um/foil_count 不能在同一批设置中混用，箔厚含义有歧义。")
-    thickness = batch["foil_um"]
-    if (isinstance(thickness, bool) or not isinstance(thickness, (int, float))
-            or not math.isfinite(thickness) or not 0 <= thickness <= 40
-            or int(thickness) != thickness):
-        raise ValueError(
-            "旧实时 foil_um 仅兼容 0–40 µm 的整数厚度；请迁移为 foil_spec_um=1 与 foil_count。"
-            "2.5 µm 等历史厚度应直接读取原档案，不要用新实时设置重建。"
-        )
-    return {**{key: value for key, value in batch.items() if key != "foil_um"},
-            "foil_spec_um": 1.0, "foil_count": int(thickness)}
 
 
 def configured_foil(settings: Mapping[str, float]) -> AluminumFoil:
@@ -141,7 +123,8 @@ EXPERIMENT = Experiment(
                   options=tuple((spec, f"Al {spec:g} µm/片") for spec in FOIL_SPEC_UM)),
         Parameter("foil_count", "铝箔片数", "片", 0, 0, 40, integer=True),
     ),
-    devices=(Device("mca", "spectrum", "多道谱仪", channels=CHANNELS, input=DETECTOR_OUTPUT),),
+    devices=(Device("mca", "spectrum", "多道谱仪", channels=CHANNELS, input=DETECTOR_OUTPUT,
+                    axis=Axis("energy", "MeV")),),
     model=measure,
     question="α 粒子穿过铝箔后，谱峰能量怎样随箔厚变化？",
     guide=(
@@ -168,7 +151,6 @@ EXPERIMENT = Experiment(
     ),
     outputs=(SignalOutput(DETECTOR_OUTPUT, "硅探测器幅度输出", channels=CHANNELS,
                           response="固定几何及效率已计入每线25 s⁻¹；含12 keV标准差响应及0.006 MeV/道量化，无本底"),),
-    normalize_settings=normalize_settings,
     particle_flow=particle_flow,
     short_code="AEL",
 )

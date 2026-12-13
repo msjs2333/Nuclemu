@@ -1,21 +1,23 @@
 """Native close files cross the HTTP service, CLI and a fresh service intact."""
 
 from base64 import b64encode
-from dataclasses import asdict
+from contextlib import closing
+from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from zipfile import ZipFile
 
-from nuclemu.catalog import describe
-from nuclemu.core import Device, Experiment, Parameter
 from nuclemu.exchange import load_package
 from nuclemu.results import Calibration
 from nuclemu.web_service import WorkbenchService
-from nuclemu.web_store import ArchiveStore
 
 
 class ServiceClient:
@@ -55,7 +57,7 @@ class ServiceClient:
         if course == 'alpha':
             state = self.state()
             self.action('load_calibration', device='mca', calibration_context=state['calibration_context'],
-                        calibration=Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6).document())
+                        calibration=Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6, quantity='energy', unit='MeV').document())
             state = self.state()
             self.action('cache_calibration', device='mca', calibration_context=state['calibration_context'],
                         title='Energy calibration')
@@ -96,7 +98,7 @@ class DesktopCloseExchangeTests(unittest.TestCase):
         return client
 
     def inspect(self, path):
-        result = subprocess.run([sys.executable, '-m', 'nuclemu', 'files', 'inspect', str(path)],
+        result = subprocess.run([sys.executable, '-B', '-m', 'nuclemu', 'files', 'inspect', str(path)],
                                 cwd=Path(__file__).resolve().parents[1], capture_output=True,
                                 encoding='utf-8', timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -131,9 +133,9 @@ class DesktopCloseExchangeTests(unittest.TestCase):
             if device == 'mca':
                 calibration = next(row['document'] for row in document['items']
                                    if row['id'] == item['calibration_id'])
-                self.assertEqual(state['calibration'], json.loads(json.dumps(asdict(Calibration.from_document(calibration)))))
+                self.assertEqual(state['calibration'], calibration)
             exported = path.with_name(device + '.json')
-            result = subprocess.run([sys.executable, '-m', 'nuclemu', 'files', 'export', str(path),
+            result = subprocess.run([sys.executable, '-B', '-m', 'nuclemu', 'files', 'export', str(path),
                                      '--item', item['id'], '--output', str(exported)],
                                     capture_output=True, encoding='utf-8', timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -167,13 +169,11 @@ class DesktopCloseExchangeTests(unittest.TestCase):
                 self.assertTrue(all(row['exposure_s'] == 5 for row in live['instruments'].values()))
                 context = client.service.begin_close()
                 self.assertEqual(context.session, client.session)
-                self.assertFalse(context.readonly)
                 self.assertTrue(context.has_uncached)
                 self.assertTrue(context.filename.endswith('.nuclemu'))
                 path = self.folder / f'{course}.nuclemu'
                 result = client.service.save_close(context, path)
                 self.assertEqual(Path(result.path), path)
-                self.assertIsNone(result.warning)
                 self.assertTrue(client.service.join(5))
                 self.assertEqual(client.service.status().phase, 'stopped')
                 document = self.assert_cached_items_reopen(path, expected)
@@ -186,47 +186,71 @@ class DesktopCloseExchangeTests(unittest.TestCase):
                     self.assertEqual(len(by_device['counter_b']['windows']), 1)
                     self.assertFalse(by_device['counter_b']['windows'][0]['complete'])
 
-    def test_readonly_archive_and_converted_file_close_remain_readonly_and_keep_data(self):
+    def test_reopened_spectrum_saves_same_item_and_applies_updated_live_calibration(self):
+        producer = self.client()
+        expected, _ = producer.cached_sample('alpha')
+        source = self.folder / 'source.nuclemu'
+        producer.service.save_close(producer.service.begin_close(), source)
+        original = source.read_bytes()
+        client, state = self.reopen(source)
+        item = next(row for row in expected['items'] if row['kind'] == 'measurement')
+        self.assertEqual(state['selected_observation']['exposure_s'], 3)
+        self.assertEqual(state['calibration']['value2'], 6)
+        client.action('select', device='mca', index=None)
+        state = client.state()
+        client.action('calibrate', device='mca', points=[0, 0, 1000, 3],
+                      calibration_context=state['calibration_context'])
+        state = client.state()
+        client.action('cache_calibration', device='mca', title='Updated calibration',
+                      calibration_context=state['calibration_context'])
+        path = self.folder / 'copy.nuclemu'
+        client.service.save_close(client.service.begin_close(), path)
+        actual = load_package(path)
+        self.assertEqual(actual['id'], expected['id'])
+        self.assertIn(item, actual['items'])
+        live_id = actual['live_calibrations']['mca']
+        updated = next(row for row in actual['items'] if row['id'] == live_id)
+        self.assertEqual(updated['document']['format'], 'nuclemu.calibration/3')
+        self.assertEqual(updated['document']['value2'], 3)
+        self.assertEqual(source.read_bytes(), original)
+        again, state = self.reopen(path)
+        self.assertFalse(state['any_running'])
+        state = again.action('select', device='mca', item_id=item['id'])
+        self.assertEqual(state['calibration']['value2'], 6)
+        state = again.action('select', device='mca', index=None)
+        self.assertEqual(state['calibration']['value2'], 3)
+
+    def test_legacy_zip_and_bare_sqlite_are_rejected_by_desktop_service(self):
         client = self.client()
-        definition = Experiment('alpha', 'Archived spectrum', '',
-            (Parameter('foil_um', 'Total thickness', 'µm', 0, 0, 40),),
-            (Device('mca', 'spectrum', 'MCA', 1024),), lambda *args: {})
-        counts = [0] * 1024
-        counts[500] = 172
-        product = dict(format='nuclemu.measurement/1', experiment='alpha', seed=187,
-            devices={'mca': {'kind': 'spectrum', 'channels': 1024}}, segments=[dict(
-                acquisition=1, start_s=0, end_s=2.25, settings={'foil_um': 2.5}, readings={'mca': counts})])
-        document = dict(definition=describe(definition), time_s=2.25, settings={'foil_um': 2.5},
-            device='mca', analysis={'mca': dict(roi=[0, 1023], selected=0, reference=None, background=None)},
-            calibrations={'mca': asdict(Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6))}, product=product)
-        store = ArchiveStore(client.service.directory)
-        store.write('archived-alpha', 'archive', document)
-        database = Path(client.service.directory) / 'workbench.sqlite3'
-        original = database.read_bytes()
-        state = client.post('open', archive='archived-alpha')
-        client.session = state['id']
-        self.assertTrue(state['readonly'])
-        previous_package = None
-        for label in ('store', 'portable'):
-            with self.subTest(source=label):
-                context = client.service.begin_close()
-                self.assertTrue(context.readonly)
-                path = self.folder / f'readonly-{label}.nuclemu'
-                result = client.service.save_close(context, path)
-                self.assertEqual(Path(result.path), path)
-                self.assertIsNone(result.warning)
-                self.assertTrue(client.service.join(5))
-                self.inspect(path)
-                saved = load_package(path)
-                self.assertEqual(saved['legacy']['document']['product'], product)
-                if previous_package is not None:
-                    self.assertEqual(saved['id'], previous_package['id'])
-                    self.assertEqual(saved['items'], previous_package['items'])
-                previous_package = saved
-                client, state = self.reopen(path)
-                self.assertTrue(state['readonly'])
-                self.assertFalse(state['any_running'])
-                self.assertEqual((state['readout']['counts'], state['readout']['exposure_s']), (172, 2.25))
-                self.assertEqual(state['calibration']['energy2'], 6)
-                self.assertEqual(state['settings'], {'foil_um': 2.5})
-        self.assertEqual(database.read_bytes(), original)
+        producer = self.client()
+        current, _ = producer.cached_sample('alpha')
+        header = {key: value for key, value in current.items()
+                  if key not in ('items', 'rounds', 'live_calibrations', 'analysis')}
+        header['format'] = 'nuclemu.experiment/1'
+        for device in header['definition']['devices']:
+            device.pop('axis')
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript("""
+                PRAGMA user_version=1;
+                CREATE TABLE manifest (data TEXT NOT NULL);
+                CREATE TABLE rounds (idx INTEGER PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE items (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE segments (item TEXT NOT NULL, idx INTEGER NOT NULL, data TEXT NOT NULL,
+                    PRIMARY KEY (item, idx));
+            """)
+            db.execute('INSERT INTO manifest VALUES(?)', (json.dumps(header),))
+            db.commit()
+            data = db.serialize()
+        manifest = dict(format='nuclemu.package/1', version=1, schema=header['format'],
+                        id=header['id'], experiment='alpha', database='experiment.sqlite3',
+                        sha256=sha256(data).hexdigest())
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            archive.writestr('manifest.json', json.dumps(manifest))
+            archive.writestr('experiment.sqlite3', data)
+        for kind, payload in (('ZIP', output.getvalue()), ('bare SQLite', data)):
+            with self.subTest(kind=kind), self.assertRaises(HTTPError) as raised:
+                client.post('open_package', file=b64encode(payload).decode())
+            self.assertEqual(raised.exception.code, 400)
+            self.assertIsNone(client.service.active_session())
+        self.assertEqual(client.post('open', experiment='alpha')['experiment'], 'alpha')

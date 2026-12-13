@@ -185,9 +185,14 @@ class InstrumentAcquisition:
         self.session = session
         self.gates = {d.id: _Gate() for d in session.experiment.devices}
         self.enabled = {o.id: False for o in session.experiment.outputs}
-        signals = {o.id: SignalBinding(o.id, tuple(d.id for d in session.experiment.devices if d.input == o.id))
-                   for o in session.experiment.outputs if any(d.input == o.id for d in session.experiment.devices)}
-        self._signals = {d.id: signals[d.input] for d in session.experiment.devices}
+        consumers = {output: [] for output in self.enabled}
+        for device in session.experiment.devices:
+            consumers[device.input].append(device.id)
+        self._signals = {}
+        for output, devices in consumers.items():
+            if devices:
+                signal = SignalBinding(output, tuple(devices))
+                self._signals.update(dict.fromkeys(devices, signal))
         self._output_groups = {key: (key,) for key in self.enabled}
         for part in session.experiment.components:
             if part.outputs:

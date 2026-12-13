@@ -92,7 +92,7 @@ class AcquisitionReviewTests(unittest.TestCase):
         w.advance(1)
         saved = w.snapshot()
         before = w.session.records.copy(), w.session._rng.getstate(), w.lab.selected
-        cal = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6)
+        cal = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6, quantity="energy", unit="MeV")
         result = w.readout_snapshot(saved, 850, 900, calibration=cal)
         self.assertEqual((result["counts"], result["exposure_s"]), (221, 3))
         self.assertEqual([sum(p.readings["mca"]) for p in saved.segments], [153, 68])

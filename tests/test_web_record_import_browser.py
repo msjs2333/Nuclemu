@@ -104,12 +104,14 @@ class RecordImportBrowserTests(unittest.TestCase):
 
     def test_calibration_choice_names_its_instrument_and_quantity(self):
         doc = capture_session(Session(ALPHA))
-        identity = cache_calibration(doc, Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6))
+        identity = cache_calibration(doc, Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6,
+                                                     quantity='energy', unit='MeV'), title='参考刻度')
         path = Path(self.folder.name, 'calibration.json')
         path.write_bytes(export_item(doc, identity, 'json'))
         self.enter('alpha')
         self.page.locator('[data-page=records]').click()
         self.inspect(path)
         option = self.page.locator('#import-selection option')
-        expect(option).to_contain_text(['多道谱仪 · 能量刻度'])
+        expect(option).to_have_count(1)
+        expect(option).to_contain_text('参考刻度 · 多道谱仪 · 能量刻度')
         self.assertNotIn('mca', option.inner_text())

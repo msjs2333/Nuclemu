@@ -1,19 +1,11 @@
 """Course response, equal areal density, and saved-response continuation."""
 from copy import deepcopy
-from random import Random
+from dataclasses import replace
 import unittest
 
-from nuclemu.catalog import describe
 from nuclemu.core import Session
 from nuclemu.exchange import capture_session, decode_measurement, export_item, load_package, package_bytes, reopen_session
 from nuclemu.experiments import beta
-
-
-def previous_definition():
-    info = describe(beta.EXPERIMENT)
-    for output, response in zip(info['outputs'], beta.LEGACY_INDEPENDENT_RESPONSES):
-        output['response'] = response
-    return beta.restore_definition(info)
 
 
 class BetaResponseTests(unittest.TestCase):
@@ -35,42 +27,36 @@ class BetaResponseTests(unittest.TestCase):
         self.assertEqual(beta.CALIBRATED_AREAL_DENSITY_G_CM2, .4)
         self.assertGreater(beta.expected_rates(dict(source_present=1, foil_spec_um=100, foil_count=16))['areal_density_g_cm2'], .4)
 
-    def test_previous_independent_whole_preserves_original_mean_and_observations(self):
-        previous = previous_definition()
-        source = Session(previous, seed=187)
+    def acquired(self, course=beta.EXPERIMENT):
+        source = Session(course, seed=187)
         source.set('source_present', 1)
         source.set_output(beta.DETECTOR_OUTPUT, True)
         source.start_group(('counter', 'counter_b'))
         source.advance(3)
         source.stop_group(('counter', 'counter_b'))
-        for device in ('counter', 'counter_b'):
-            source.snapshot(device)
+        source.snapshot_group(('counter', 'counter_b'))
+        return source
+
+    def test_current_whole_preserves_observations_and_opens_a_new_round(self):
+        source = self.acquired()
         document = capture_session(source)
         original = deepcopy(document)
         restored = reopen_session(load_package(package_bytes(document)), beta.EXPERIMENT)
-        self.assertEqual([s.counts for s in restored.snapshots], [(284,), (290,)])
-        self.assertIn('历史响应', restored.experiment.title)
-        self.assertEqual(restored.experiment.particle_flow({'source_present': 0, 'foil_count': 0})['background_rate_s'], 2)
-        self.assertEqual(restored.experiment.model({'source_present': 1, 'foil_count': 0}, 0, 1, Random(187)),
-                         {'beta_detector': (97,), 'beta_detector_b': (105,)})
+        self.assertEqual(restored.snapshots, source.snapshots)
+        self.assertEqual(restored.random_stream['generation'], source.random_stream['generation'] + 1)
+        self.assertFalse(restored.clock_running)
         restored.set_output(beta.DETECTOR_OUTPUT, True)
         restored.start_group(('counter', 'counter_b'))
         restored.advance(1)
-        for device in ('counter', 'counter_b'):
-            restored.snapshot(device)
+        new = restored.snapshot_group(('counter', 'counter_b'))
+        self.assertEqual([snapshot.acquisition for snapshot in new], [2, 2])
         again = reopen_session(load_package(package_bytes(capture_session(restored, document))), beta.EXPERIMENT)
-        self.assertIn('历史响应', again.experiment.title)
+        self.assertEqual(again.snapshots, restored.snapshots)
         self.assertEqual(document, original)
 
-    def test_previous_single_items_keep_fixed_prefix_and_add_current_response(self):
-        old = Session(previous_definition(), seed=187)
-        old.set('source_present', 1)
-        old.set_output(beta.DETECTOR_OUTPUT, True)
-        old.start_group(('counter', 'counter_b'))
-        old.advance(3)
-        for device in ('counter', 'counter_b'):
-            old.snapshot(device)
-        document = capture_session(old)
+    def test_current_json_and_csv_items_keep_fixed_prefix_during_continuation(self):
+        source = self.acquired()
+        document = capture_session(source)
         for format in ('json', 'csv'):
             target, fresh = Session(beta.EXPERIMENT, seed=187), Session(beta.EXPERIMENT, seed=187)
             for session in (target, fresh):
@@ -83,21 +69,31 @@ class BetaResponseTests(unittest.TestCase):
             for session in (target, fresh):
                 session.start_group(('counter', 'counter_b'))
                 session.advance(1)
-            for device, prefix in (('counter', 284), ('counter_b', 290)):
+            for saved in source.snapshots:
+                device, prefix = saved.device, saved.counts[0]
                 self.assertEqual(target.instrument(device).counts[0]-prefix, fresh.instrument(device).counts[0])
                 self.assertEqual(target.instrument(device).exposure_s, 4)
                 snapshot = target.snapshot(device)
                 self.assertIsNotNone(snapshot.segments[0].origin)
                 self.assertIsNone(snapshot.segments[-1].origin)
-            self.assertIs(target.experiment, beta.EXPERIMENT)
 
-    def test_unknown_previous_response_or_binding_is_not_accepted(self):
-        info = describe(previous_definition())
-        info['outputs'][1]['response'] += ' different response'
-        self.assertIs(beta.restore_definition(info), NotImplemented)
-        info = describe(previous_definition())
-        info['devices'][1]['input'] = beta.DETECTOR_OUTPUT
-        self.assertIs(beta.restore_definition(info), NotImplemented)
+    def test_different_response_can_be_read_but_cannot_be_reopened_or_continued(self):
+        different = replace(beta.EXPERIMENT, outputs=(
+            replace(beta.EXPERIMENT.outputs[0], response='Different physical response'),
+            beta.EXPERIMENT.outputs[1],
+        ))
+        source = self.acquired(different)
+        document = load_package(package_bytes(capture_session(source)))
+        with self.assertRaises(ValueError):
+            reopen_session(document, beta.EXPERIMENT)
+        item = next(item for item in document['items'] if item['document']['snapshot']['device'] == 'counter')
+        for format in ('json', 'csv'):
+            with self.subTest(format=format):
+                data = export_item(document, item['id'], format)
+                with self.assertRaises(ValueError):
+                    decode_measurement(data, beta.EXPERIMENT, 'counter')
+                result = decode_measurement(data, beta.EXPERIMENT, 'counter', purpose='record')
+                self.assertEqual(result.snapshot.counts, source.snapshots[0].counts)
 
 
 if __name__ == '__main__':

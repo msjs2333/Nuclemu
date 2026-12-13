@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)] [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
+$samples = 'AEL','BABS','RCS','COMP','RUTH'
 if ($env:COMPUTERNAME -ne $ExpectedComputerName) { throw 'Wrong test machine; refusing installation' }
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -ErrorAction Stop).FullName
 Start-Transcript -Path "$out/transcript.txt" | Out-Null
@@ -50,10 +51,12 @@ function Profile-Hashes {
       ForEach-Object { $_.FullName + ':' + (Get-FileHash -LiteralPath $_.FullName).Hash })
 }
 function Check-Fixtures {
-    foreach ($name in 'AEL','BABS') {
+    foreach ($name in $samples) {
         $file = Join-Path $data "$name.nuclemu"
         & "$app/nuclemu.exe" files inspect $file | Out-File "$out/$name-inspect.json" -Encoding UTF8
         if ($LASTEXITCODE -ne 0) { throw "Fixture cannot reopen: $name" }
+        $fixture = Get-Content -LiteralPath "$out/$name-inspect.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($fixture.format -ne 'nuclemu.experiment/2') { throw "Unexpected fixture schema: $name" }
         if ((Get-FileHash -LiteralPath $file).Hash -ne $fixtureHashes[$name]) { throw "Fixture changed: $name" }
     }
 }
@@ -68,11 +71,11 @@ try {
     if (!(Test-Path "$app/obsolete-runtime.txt")) { throw 'Old fixture lacks obsolete tracked file' }
     $data = (New-Item -ItemType Directory -Force "$env:USERPROFILE/Documents/实验 文件").FullName
     $fixtureHashes = @{}
-    foreach ($name in 'AEL','BABS') {
+    foreach ($name in $samples) {
         Copy-Item -LiteralPath (Join-Path $FixtureDirectory "$name.nuclemu") -Destination $data
         $fixtureHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $data "$name.nuclemu")).Hash
     }
-    & "$PSScriptRoot/smoke.ps1" -Executable "$app/nuclemu.exe" -OutputDirectory "$out/old-smoke"
+    & "$PSScriptRoot/smoke.ps1" -Executable "$app/nuclemu.exe" -FixtureDirectory $FixtureDirectory -OutputDirectory "$out/old-smoke"
     $preferences = "$env:USERPROFILE/.nuclemu/launcher.json"
     New-Item -ItemType Directory -Force (Split-Path $preferences) | Out-Null
     [IO.File]::WriteAllText($preferences, '{"port":54321,"open_browser":false}', [Text.UTF8Encoding]::new($false))
@@ -85,7 +88,7 @@ try {
     if (!(Test-Path "$app/student-file.nuclemu")) { throw 'Untracked user file removed during upgrade' }
     if (($before -join '|') -ne ((Profile-Hashes) -join '|')) { throw 'Profile files changed during upgrade' }
     Check-Fixtures
-    & "$PSScriptRoot/smoke.ps1" -Executable "$app/nuclemu.exe" -OutputDirectory "$out/new-smoke"
+    & "$PSScriptRoot/smoke.ps1" -Executable "$app/nuclemu.exe" -FixtureDirectory $FixtureDirectory -OutputDirectory "$out/new-smoke"
     $gui = Start-Process -FilePath $shortcut -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(20)
     do {
@@ -126,7 +129,7 @@ public static class InstallerTestWindow {
     if (!(Test-Path "$app/student-file.nuclemu")) { throw 'Uninstall removed untracked user file' }
     if (($beforeUninstall -join '|') -ne ((Profile-Hashes) -join '|')) { throw 'Uninstall changed retained workbench/profile files' }
     if ((Get-Content -LiteralPath $preferences -Raw) -ne '{"port":54321,"open_browser":false}') { throw 'Preferences lost on uninstall' }
-    foreach ($name in 'AEL','BABS') {
+    foreach ($name in $samples) {
         if ((Get-FileHash -LiteralPath "$data/$name.nuclemu").Hash -ne $fixtureHashes[$name]) { throw 'Saved user experiment lost on uninstall' }
     }
     # Reinstall after uninstall and reopen the retained user files and settings.

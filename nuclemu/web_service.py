@@ -20,7 +20,6 @@ class ServiceStatus:
 class CloseContext:
     session: str
     confirmation_id: int
-    readonly: bool
     has_uncached: bool
     filename: str
 
@@ -32,7 +31,6 @@ class StaleCloseError(ValueError):
 @dataclass(frozen=True)
 class CloseSaveResult:
     path: str
-    warning: str | None = None
 
 
 class WorkbenchService:
@@ -152,9 +150,8 @@ class WorkbenchService:
             lab.act(dict(action='freeze'))
             pending = lab.unsaved()
             from .download_names import download_prefix
-            return CloseContext(lab.id, lab.confirmation_id, lab.readonly,
-                not lab.readonly and bool(lab.work.session.experiment.outputs)
-                and bool(pending['measurements'] or pending['calibrations']),
+            return CloseContext(lab.id, lab.confirmation_id,
+                bool(pending['measurements'] or pending['calibrations']),
                 download_prefix(lab.info) + '.nuclemu')
 
     def _close_server(self):
@@ -235,13 +232,7 @@ class WorkbenchService:
         with server.app_lock:
             lab = self._check_close(server, context)
             self._check_save_target(server, target)
-            if lab.readonly or not lab.work.session.experiment.outputs:
-                from .exchange import archive_package, package_bytes
-                content = package_bytes(archive_package(lab.document(finish=True), lab.archive_id,
-                    original=getattr(lab, 'portable_archive', None)))
-            else:
-                content = lab.portable_download()[2]
-            cleanup_draft = not lab.readonly and not lab.work.session.experiment.outputs
+            content = lab.portable_download()[2]
         fd, temporary = mkstemp(prefix='.nuclemu-', suffix='.tmp', dir=target.parent)
         try:
             with os.fdopen(fd, 'wb') as output:
@@ -258,13 +249,7 @@ class WorkbenchService:
                 os.unlink(temporary)
             except FileNotFoundError:
                 pass
-        warning = None
-        if cleanup_draft:
-            try:
-                lab.store.remove(lab.draft_id)
-            except Exception as error:
-                warning = f'文件已保存，旧恢复草稿未清理：{error}'
-        return CloseSaveResult(str(target), warning)
+        return CloseSaveResult(str(target))
 
     def stop(self, *, force=False):
         """Check and gate mutations under the same lock as HTTP requests.

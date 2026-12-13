@@ -18,7 +18,7 @@
 | `source` | `source` | 源座 | `source_mode`（`0`: 空源座，`1`: Cs-137 散射源，`2`: γ 刻度参考源；默认 `0`） | `source` |
 | `target` | `sample` | 散射体 | `target_present`（`0`: 无散射体，`1`: 铝散射柱；默认 `0`） | `foil` |
 | `detector` | `detector` | NaI(Tl) 探测器 | `scattering_angle_deg`（`20`–`135`°，整数，默认 `30`°）；`output="compton_detector"` | `silicon` |
-| `mca` | `instrument` | 多道谱仪 | `device="mca"`（`kind="spectrum"`, `channels=1024`, `input="compton_detector"`） | `mca` |
+| `mca` | `instrument` | 多道谱仪 | `device="mca"`（`kind="spectrum"`, `channels=1024`, `input="compton_detector"`, `axis=Axis("energy", "MeV")`） | `mca` |
 
 连接关系：`source -> target`（`particle`，“入射 γ 光子”）、`target -> detector`（`particle`，“散射 γ 光子”）、`detector -> mca`（`signal`，“幅度脉冲”）。
 
@@ -29,7 +29,7 @@
 
 ### 冻结 `SignalOutput` 契约
 
-为维持 `.nuclemu` 存档的响应版本识别与刻度兼容判定，下列 `SignalOutput` 定义冻结后**严禁随意改动 `response` 字符串**，且不得在公开 `response` 中泄露隐藏模型常数（如 $K$、$\sigma(E)$ 系数或本底率）：
+整场重开与载入续采用 `SignalOutput.response` 校验响应。保持以下字符串原样，公开描述不得泄露待测常数。输出单位为 `count`，时间单位为 `s`。
 
 - `id = "compton_detector"`
 - `label = "NaI(Tl) 探测器幅度输出"`
@@ -124,11 +124,11 @@ python -B -m nuclemu files inspect compton-scan.nuclemu
 | 90 | 1,439 | 252–324 | 1,015 | 39 | 288.155665 | 0.288247 | 16.2667 | 0.3201 | 0.6140 | 26.4923 | 0.2001 | 0.2022 |
 | 135 | 1,477 | 176–236 | 1,058 | 47 | 206.041588 | 0.206042 | 16.8500 | 0.3316 | 0.7014 | 24.0217 | 0.1814 | 0.1804 |
 
-`files inspect compton-scan.nuclemu` 返回 `format = "nuclemu.experiment/1"`、`experiment = "compton"`，包含 7 条 `COMP_` 前缀的 60 s `mca` 测量记录、1 条关联能量刻度记录及全部 7 段 `seed = 187` 采集轮次元数据。
+`files inspect compton-scan.nuclemu` 返回 `format = "nuclemu.experiment/2"`、`experiment = "compton"`，包含 7 条 `COMP_` 前缀的 60 s `mca` 测量记录、1 条关联能量刻度记录及全部 7 段 `seed = 187` 采集轮次元数据。
 
 ### 课程专项测试入口
 
-在仓库根目录运行（`test_compton.py` 包含 29 项模型与 CLI 专项测试，`test_compton_browser.py` 覆盖浏览器端到端验收）：
+在仓库根目录运行模型、CLI 与浏览器专项测试。
 
 ```text
 python -B -m pytest -q tests/test_compton.py tests/test_compton_browser.py

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import re
 from threading import Lock
 
-from .catalog import resolve_short_code
+from .core import resolve_short_code
 
 
 _lock = Lock()

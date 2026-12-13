@@ -39,7 +39,8 @@ class DownloadNameTests(unittest.TestCase):
         session.advance(1)
         session.snapshot("mca")
         doc = capture_session(session)
-        calibration = cache_calibration(doc, Calibration("alpha", "mca", 1024, 0, 0, 1000, 6))
+        calibration = cache_calibration(doc, Calibration("alpha", "mca", 1024, 0, 0, 1000, 6,
+                                                      quantity="energy", unit="MeV"))
         return doc, doc["items"][0]["id"], calibration
 
     def test_package_and_single_formats_use_save_time_not_simulation_time(self):
@@ -79,7 +80,7 @@ class DownloadNameTests(unittest.TestCase):
         self.assertRegex(name,r'^AEL_\d{8}-\d{6}-\d{6}_spectrum\.csv$')
         self.assertEqual(load_item(data)['items'][0]['id'],measurement)
 
-    def test_legacy_measurement_calibration_and_batch_names(self):
+    def test_analysis_measurement_calibration_and_batch_names(self):
         lab = SimpleNamespace(info={"id": "beta", "short_code": "BABS"}, export=lambda item: b"unchanged")
         products = [dict(kind="measurement", device="counter_b", indices=[0], format="csv"),
                     dict(kind="measurement", device="counter", indices=[0, 1], format="json"),
@@ -94,7 +95,7 @@ class DownloadNameTests(unittest.TestCase):
             self.assertEqual(len(set(archive.namelist())), 4)
             self.assertTrue(all(n.startswith(stamp + "_") for n in archive.namelist()))
 
-    def test_old_package_missing_code_downloads_with_current_catalogue_code(self):
+    def test_package_without_code_downloads_with_current_catalogue_code(self):
         for experiment, code in ((EXPERIMENT, "AEL"), (BETA, "BABS")):
             with self.subTest(experiment=experiment.id), TemporaryDirectory() as folder:
                 session = Session(experiment)

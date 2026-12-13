@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from math import isfinite
 from pathlib import Path
+from types import MappingProxyType
 from uuid import UUID
 
 from .catalog import discover
@@ -69,6 +71,24 @@ class _Lab:
         return {device: calibration for device, calibration in self.calibrations.items()
                 if any(file.calibrations.get((experiment, device)) == calibration
                        for file in self.files)}
+
+
+@dataclass(frozen=True)
+class Observation:
+    """One instrument observation and the settings that contributed to it."""
+
+    counts: tuple[int, ...]
+    exposure_s: float
+    time_s: float
+    settings: tuple[Mapping[str, int | float], ...]
+    acquisition: int | None
+    _conditions: tuple[tuple[str, int | float], ...] | None = field(repr=False)
+    _intervals: tuple[tuple[str | None, float, float], ...] = field(repr=False)
+
+    @property
+    def conditions(self) -> dict[str, int | float] | None:
+        """Return the common calibration settings, or None for mixed settings."""
+        return None if self._conditions is None else dict(self._conditions)
 
 
 class Workbench:
@@ -171,19 +191,9 @@ class Workbench:
         return self.lab.view.product()
 
     def select(self, index):
-        if index is not None and not 0 <= index < len(self.product()["segments"]):
-            raise ValueError("Select a completed measurement segment.")
+        if index is not None:
+            self._selected_segment(index)
         self.lab.selected = index
-
-    def segment(self):
-        segments = self.product()["segments"]
-        if not segments:
-            return None
-        index = self.lab.selected
-        if index is None:
-            return next((s for s in reversed(segments) if self.device.id in s["readings"]), None)
-        segment = segments[index]
-        return segment if self.device.id in segment["readings"] else None
 
     def set_background(self, index):
         segments = self.product()["segments"]
@@ -193,50 +203,73 @@ class Workbench:
             raise ValueError("Background segment belongs to another instrument.")
         self.lab.background = index
 
-    def spectrum_settings(self):
-        segment = self.segment()
-        return self.session.settings if segment is None else segment["settings"]
-
-    def active_calibration(self):
-        calibration = self.lab.calibrations.get(self.device.id)
-        if calibration and all(calibration.applies_to(settings) for settings in self._spectrum_conditions()):
-            return calibration
-        return None
-
-    def _spectrum_conditions(self):
-        if self.session.experiment.outputs and self.lab.selected is None:
-            if self.session.instrument(self.device.id).readable_exposure_s > 0:
-                return tuple(row.settings for row in self.snapshot(cache=False).segments)
-            return (self.session.settings,)
-        return (self.spectrum_settings(),)
-
-    def readout(self, first=0, last=None):
-        segment = self.segment()
-        cumulative_acquisition = None
-        if self.session.experiment.outputs and self.lab.selected is None:
-            current = self.session.instrument(self.device.id)
+    def observation(self, snapshot=None) -> Observation:
+        """Read an explicit snapshot, a selected segment or this device's current round."""
+        device = self.device
+        if snapshot is None:
+            if self.lab.selected is not None:
+                return self._segment_observation(self.lab.selected)
+            current = self.session.instrument(device.id)
             if current.readable_exposure_s == 0:
-                return None
-            counts, exposure = current.counts, current.readable_exposure_s
-            cumulative_acquisition = current.acquisition
-        else:
-            if segment is None:
-                return None
-            counts = segment["readings"][self.device.id]
-            exposure = segment["end_s"] - segment["start_s"]
-        return self._readout(segment, counts, exposure, first, last, cumulative_acquisition,
-                             measurement_index=self.lab.selected)
+                return self._observation(current.counts, 0.0, self.session.time_s,
+                                         (self.session.settings,), current.acquisition, ())
+            snapshot = self.snapshot(cache=False)
+        if (snapshot.device != device.id or len(snapshot.counts) != device.channels
+                or not snapshot.segments):
+            raise ValueError("Saved measurement belongs to another instrument or has no exposure")
+        return self._observation(snapshot.counts, snapshot.exposure_s, snapshot.time_s,
+                                 (row.settings for row in snapshot.segments), snapshot.acquisition,
+                                 ((row.origin if row.origin is not None else snapshot.source, row.start_s, row.end_s)
+                                  for row in snapshot.segments))
 
-    def readout_for(self, index, first=0, last=None):
-        """Analyze one nonoverlapping historical segment without changing selection."""
+    def _selected_segment(self, index):
         segments = self.product()["segments"]
         if type(index) is not int or not 0 <= index < len(segments):
             raise ValueError("Select a completed measurement segment")
         segment = segments[index]
         if self.device.id not in segment["readings"]:
             raise ValueError("Measurement segment belongs to another instrument")
-        return self._readout(segment, segment["readings"][self.device.id],
-                             segment["end_s"] - segment["start_s"], first, last, measurement_index=index)
+        return segment
+
+    def _segment_observation(self, index):
+        segment = self._selected_segment(index)
+        start, end = segment["start_s"], segment["end_s"]
+        return self._observation(segment["readings"][self.device.id], end - start, end,
+                                 (segment["settings"],), segment["acquisition"],
+                                 ((segment.get("origin"), start, end),))
+
+    def _observation(self, counts, exposure_s, time_s, settings, acquisition, intervals):
+        settings = tuple(MappingProxyType(dict(row)) for row in settings)
+        keys = self.device.calibration_parameters
+        conditions = tuple((key, settings[0][key]) for key in keys if key in settings[0])
+        if len(conditions) != len(keys) or any(
+                not all(row.get(key) == value for key, value in conditions) for row in settings[1:]):
+            conditions = None
+        return Observation(tuple(counts), exposure_s, time_s, settings, acquisition,
+                           conditions, tuple(intervals))
+
+    def active_calibration(self, observation=None):
+        calibration = self.lab.calibrations.get(self.device.id)
+        if calibration is None:
+            return None
+        if observation is None:
+            observation = self.observation()
+        return self._applicable_calibration(observation, calibration)
+
+    @staticmethod
+    def _applicable_calibration(observation, calibration):
+        if calibration is not None:
+            conditions = observation.conditions
+            if conditions is not None and calibration.applies_to(conditions):
+                return calibration
+        return None
+
+    def readout(self, first=0, last=None):
+        return self._readout(self.observation(), first, last, measurement_index=self.lab.selected)
+
+    def readout_for(self, index, first=0, last=None):
+        """Analyze one nonoverlapping historical segment without changing selection."""
+        return self._readout(self._segment_observation(index), first, last, measurement_index=index)
 
     def _measurement_origin(self, index):
         origin = getattr(self.lab.view, "measurement_origin", None)
@@ -253,57 +286,51 @@ class Workbench:
         self.lab.source = source
 
     def readout_snapshot(self, snapshot, first=0, last=None, *, calibration=None):
-        """Read a whole saved spectrum, retaining every contributing condition."""
-        if snapshot.device != self.device.id or len(snapshot.counts) != self.device.channels:
-            raise ValueError("Saved measurement belongs to another instrument")
+        """Read a whole saved measurement with the current background or supplied calibration."""
         if calibration is not None:
-            if self.device.kind != "spectrum":
-                raise ValueError("Energy calibration requires a spectrum instrument")
-            calibration.check(self.session.experiment.id, self.device.id, self.device.channels,
-                              self.device.calibration_parameters)
-        if self.device.kind != "spectrum":
-            return dict(counts=sum(snapshot.counts), exposure_s=snapshot.exposure_s,
-                        rate=sum(snapshot.counts) / snapshot.exposure_s)
-        return self._readout({"settings": snapshot.segments[-1].settings}, snapshot.counts,
-                             snapshot.exposure_s, first, last,
-                             conditions=tuple(row.settings for row in snapshot.segments), calibration=calibration)
+            self._check_calibration(calibration)
+        observation = self.observation(snapshot)
+        # Without saved provenance, only this session's own cache can identify the snapshot.
+        origin = None
+        if (self.lab.background is not None and any(source is None for source, _, _ in observation._intervals)
+                and any(snapshot is cached for cached in self.session.snapshots)):
+            origin = self._measurement_origin(None)
+        return self._readout(observation, first, last, calibration=calibration, fallback_origin=origin)
 
-    def _readout(self, segment, counts, exposure, first, last, cumulative_acquisition=None,
-                 *, measurement_index=None, conditions=None, calibration=_UNCHANGED):
+    def _readout(self, observation, first, last, *, measurement_index=None,
+                 calibration=_UNCHANGED, fallback_origin=_UNCHANGED):
+        counts, exposure = observation.counts, observation.exposure_s
+        if exposure == 0:
+            return None
         result = dict(counts=sum(counts), exposure_s=exposure, rate=sum(counts) / exposure)
-        if self.device.kind == "spectrum":
+        axis = self.device.axis
+        if axis is not None:
             last = len(counts) - 1 if last is None else last
             center = roi_centroid(counts, first, last)
             result["roi_counts"] = sum(counts[first:last + 1])
             result["centroid"] = center
             if calibration is _UNCHANGED:
-                calibration = self.lab.calibrations.get(self.device.id)
-            if conditions is None:
-                conditions = (segment["settings"],) if cumulative_acquisition is None else self._spectrum_conditions()
-            if calibration and not all(calibration.applies_to(settings) for settings in conditions):
-                calibration = None
-            result["energy_MeV"] = calibration.energy(center) if calibration and center is not None else None
-        elif self.device.kind == "counter" and self.lab.background is not None:
-            background = self.product()["segments"][self.lab.background]
-            if cumulative_acquisition is not None:
-                source = self._measurement_origin(None)
-                intervals = [(row.origin if row.origin is not None else source, row.start_s, row.end_s)
-                             for row in self.snapshot(cache=False).segments]
+                calibration = self.active_calibration(observation)
             else:
-                source = segment.get("origin")
-                if source is None:
-                    source = self._measurement_origin(measurement_index)
-                intervals = [(source, segment["start_s"], segment["end_s"])]
+                calibration = self._applicable_calibration(observation, calibration)
+            result.update(quantity=axis.quantity, unit=axis.unit,
+                          coordinate=calibration.coordinate(center) if calibration and center is not None else None)
+        elif self.lab.background is not None:
+            background = self.product()["segments"][self.lab.background]
+            if fallback_origin is _UNCHANGED:
+                fallback_origin = self._measurement_origin(measurement_index)
+            intervals = [(origin if origin is not None else fallback_origin, start, end)
+                         for origin, start, end in observation._intervals]
             reference_source = background.get("origin")
             if reference_source is None:
                 reference_source = self._measurement_origin(self.lab.background)
             background_interval = background["start_s"], background["end_s"]
-            same_observation = (background is segment
-                                and [(start, end) for _, start, end in intervals] == [background_interval]
-                                and list(counts) == background["readings"][self.device.id]
-                                and (cumulative_acquisition is None or all(
-                                    source is not None and _source_namespace(source) == _source_namespace(reference_source)
-                                    for source, _, _ in intervals)))
+            same_observation = (measurement_index == self.lab.background or
+                                (reference_source is not None and
+                                 [(_source_namespace(source), start, end) for source, start, end in intervals]
+                                 == [(_source_namespace(reference_source), *background_interval)]
+                                 and observation.acquisition == background["acquisition"]
+                                 and counts == tuple(background["readings"][self.device.id])))
             if same_observation:
                 result["background_reference"] = True
             else:
@@ -325,30 +352,23 @@ class Workbench:
                 )
         return result
 
-    def calibrate(self, channel1, energy1, channel2, energy2):
-        return self._calibrate((channel1, energy1, channel2, energy2), self._spectrum_conditions())
+    def calibrate(self, channel1, value1, channel2, value2):
+        return self._calibrate((channel1, value1, channel2, value2), self.observation())
 
-    def _snapshot_conditions(self, snapshot):
-        if (snapshot.device != self.device.id or len(snapshot.counts) != self.device.channels
-                or not snapshot.segments):
-            raise ValueError("Saved measurement belongs to another instrument or has no spectrum")
-        return tuple(row.settings for row in snapshot.segments)
+    def calibrate_snapshot(self, snapshot, channel1, value1, channel2, value2):
+        return self._calibrate((channel1, value1, channel2, value2), self.observation(snapshot))
 
-    def calibrate_snapshot(self, snapshot, channel1, energy1, channel2, energy2):
-        return self._calibrate((channel1, energy1, channel2, energy2), self._snapshot_conditions(snapshot))
-
-    def _calibrate(self, points, settings_sequence):
-        if self.device.kind != "spectrum":
-            raise ValueError("Energy calibration requires a spectrum instrument.")
-        settings = settings_sequence[0]
-        if any(key not in settings for key in self.device.calibration_parameters):
-            raise ValueError("Spectrum is missing its instrument calibration settings")
-        conditions = tuple((key, settings[key]) for key in self.device.calibration_parameters)
-        calibration = Calibration(self.session.experiment.id, self.device.id, self.device.channels,
-                                  *map(_form_number, points), conditions=conditions)
-        if not all(calibration.applies_to(settings) for settings in settings_sequence):
+    def _calibrate(self, points, observation):
+        device = self.device
+        if device.axis is None:
+            raise ValueError("Calibration requires a spectrum instrument.")
+        conditions = observation.conditions
+        if conditions is None:
             raise ValueError("Select a spectrum with matching instrument settings before calibrating")
-        self.lab.calibrations[self.device.id] = calibration
+        calibration = Calibration(self.session.experiment.id, device.id, device.channels,
+                                  *map(_form_number, points), quantity=device.axis.quantity,
+                                  unit=device.axis.unit, conditions=conditions.items())
+        self.lab.calibrations[device.id] = calibration
         return calibration
 
     def load_calibration(self, path):
@@ -357,17 +377,21 @@ class Workbench:
         self._remember_file(path, {}, {(self.current, self.device.id): calibration})
 
     def apply_calibration(self, calibration):
-        self._apply_calibration(calibration, self._spectrum_conditions())
+        self._apply_calibration(calibration, self.observation())
 
     def apply_snapshot_calibration(self, snapshot, calibration):
-        self._apply_calibration(calibration, self._snapshot_conditions(snapshot))
+        self._apply_calibration(calibration, self.observation(snapshot))
 
-    def _apply_calibration(self, calibration, settings_sequence):
-        if self.device.kind != "spectrum":
-            raise ValueError("Energy calibration requires a spectrum instrument.")
-        calibration.check(self.session.experiment.id, self.device.id, self.device.channels,
-                          self.device.calibration_parameters)
-        if not all(calibration.applies_to(settings) for settings in settings_sequence):
+    def _check_calibration(self, calibration):
+        device = self.device
+        if device.axis is None:
+            raise ValueError("Calibration requires a spectrum instrument.")
+        calibration.check(self.session.experiment.id, device.id, device.channels,
+                          device.calibration_parameters, device.axis)
+
+    def _apply_calibration(self, calibration, observation):
+        self._check_calibration(calibration)
+        if self._applicable_calibration(observation, calibration) is None:
             raise ValueError("Calibration does not match the selected spectrum's settings.")
         self.lab.calibrations[self.device.id] = calibration
 
@@ -388,15 +412,12 @@ class Workbench:
     def export(self, path, *, all_segments=False):
         product = self.product()
         available = [i for i, s in enumerate(product["segments"]) if self.device.id in s["readings"]]
-        if self.session.experiment.outputs and not all_segments and self.lab.selected is None:
+        if not all_segments and self.lab.selected is None:
             current = self.snapshot(cache=False)
             selected = snapshot_product(self.session.experiment, current, self.session.seed)
             indices = [i for i in available if product["segments"][i]["acquisition"] == current.acquisition]
         elif all_segments:
             indices = available
-            selected = dict(product, segments=[product["segments"][i] for i in indices])
-        elif self.lab.selected is None:
-            indices = available[-1:]
             selected = dict(product, segments=[product["segments"][i] for i in indices])
         else:
             indices = [self.lab.selected] if self.lab.selected in available else []

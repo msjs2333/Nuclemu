@@ -104,12 +104,6 @@ onBeforeUnmount(() => {
 })
 defineExpose({focusDevice: () => (selector.value ?? workspace.value)?.focus()})
 const instrument = computed(() => props.state.definition.devices.find(d => d.id === props.state.device)!)
-const segment = computed(() => {
-  const segments = props.state.product.segments
-  if (props.state.selected !== null) return segments[props.state.selected]
-  for (let i = segments.length - 1; i >= 0; i--) if (instrument.value.id in segments[i].readings) return segments[i]
-})
-const independent = computed(() => !!props.state.definition.outputs?.length)
 const binding = computed(() => instrumentBinding(props.state.definition, instrument.value.id))
 const group = computed(() => binding.value.devices.length > 1 ? binding.value.component : undefined)
 const targets = computed(() => instrumentDevices(props.state.definition))
@@ -130,7 +124,7 @@ function appliedTargets() {
 }
 function appliedSettings() {
   const target = props.state.instrument
-  return {mode: target?.count_limit != null ? 'count' : target?.duration_s != null || !independent.value ? 'timed' : 'manual',
+  return {mode: target?.count_limit != null ? 'count' : target?.duration_s != null ? 'timed' : 'manual',
     duration: target?.duration_s ?? 10, countLimit: target?.count_limit ?? 100,
     windowSize: group.value ? 1 : target?.next_window_s ?? target?.window_s ?? 1}
 }
@@ -169,10 +163,10 @@ async function start() {
     return
   }
   const device = instrument.value.id, session = props.state.id, fields = acquisitionTargets(), component = group.value?.id
-  const edited = formEdited.value, modern = independent.value, legacyDuration = mode.value === 'manual' ? null : duration.value
+  const edited = formEdited.value
   const expected = {...formExpected}
   emit('task', async () => {
-    if (edited && modern) {
+    if (edited) {
       try {
         await props.act(component ? 'instrument_group_config' : 'instrument_config', component
           ? {component, duration_s: fields.duration_s, count_limit: fields.count_limit, expected}
@@ -184,15 +178,15 @@ async function start() {
       }
     }
     try {
-      const opening = edited && modern ? {expected: component
+      const opening = edited ? {expected: component
         ? {duration_s: fields.duration_s, count_limit: fields.count_limit} : fields} : {}
       if (component) {
         await props.act('start_group', {component, ...opening}, session)
-      } else if (modern) {
+      } else {
         await props.act('start', {device, ...opening}, session)
-      } else await props.act('start', {duration: legacyDuration}, session)
+      }
     } catch (error) {
-      if (!edited || !modern) throw error
+      if (!edited) throw error
       acquisitionError.value = errorMessage(error)
       formConflict.value = true
       return
@@ -260,13 +254,11 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
       :reference-calibration="state.reference_calibration"
       :saved-measurements="state.saved_measurements" :selected-item-id="state.selected_item_id" :reference-item-id="state.reference_item_id"
       :selected-observation="state.selected_observation" :reference-observation="state.reference_observation"
-      :current-acquisition="state.instrument?.acquisition"
       :instrument="state.instrument"
-      :readout="state.readout" :roi-result="state.roi_result" :roi-context="state.roi_context" :session="state.id" :act="act" @task="emit('task', $event)"/>
-    <CounterPanel v-else-if="instrument.kind === 'counter'" :course="state.definition" :device="instrument" :segments="state.product.segments"
-      :readonly="state.readonly" :state="state" @window-change="(device, seconds) => run('window_config', {component: group?.id, device, window_s: seconds})"/>
+      :roi-result="state.roi_result" :roi-context="state.roi_context" :session="state.id" :act="act" @task="emit('task', $event)"/>
+    <CounterPanel v-else-if="instrument.kind === 'counter'" :course="state.definition" :device="instrument"
+      :state="state" @window-change="(device, seconds) => run('window_config', {component: group?.id, device, window_s: seconds})"/>
     <p v-if="state.readout_error" id="readout-error" class="notice" role="status">{{ state.readout_error }}</p>
-    <div v-if="instrument.kind !== 'spectrum' && instrument.kind !== 'counter'" id="other">{{ segment ? instrument.label + '　' + segment.readings[instrument.id].join(' · ') : '等待读数' }}</div>
     </main>
     <div v-if="instrument.kind === 'spectrum'" class="controls-divider" role="separator" aria-label="调整仪器操作栏宽度" aria-orientation="vertical" :aria-valuenow="controlsWidth" :aria-valuemin="280" :aria-valuemax="560" tabindex="0" @pointerdown="resizeControls" @pointermove="moveControls" @pointerup="resizeStart = null" @lostpointercapture="resizeStart = null" @keydown="resizeKey"></div>
     <aside class="instrument-controls" aria-label="仪器操作">
@@ -284,26 +276,26 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
         </dl>
       </div>
       <form id="acquisition" class="fixed-acquisition" @submit.prevent="start">
-        <button class="primary" id="start" :disabled="applyingTarget || (groupActions ? !groupActions.can_start : state.running) || state.readonly || state.instrument?.clearing">{{ group ? hasExposure ? '继续测量' : '开始测量' : state.instrument?.readable_exposure_s ? '继续采集' : '开始采集' }}</button>
-        <button type="button" id="stop" :disabled="(groupActions ? !groupActions.can_stop : !state.running) || state.readonly" @click="pause">{{ group ? '暂停测量' : '暂停采集' }}</button>
+        <button class="primary" id="start" :disabled="applyingTarget || (groupActions ? !groupActions.can_start : state.running) || state.instrument?.clearing">{{ group ? hasExposure ? '继续测量' : '开始测量' : state.instrument?.readable_exposure_s ? '继续采集' : '开始采集' }}</button>
+        <button type="button" id="stop" :disabled="groupActions ? !groupActions.can_stop : !state.running" @click="pause">{{ group ? '暂停测量' : '暂停采集' }}</button>
       </form>
       <div v-if="instrument.kind === 'spectrum'" class="instrument-tabs" role="tablist" aria-label="仪器工具" @keydown="toolKey">
         <button id="acquisition-tool-tab" :ref="el => { if (el) toolTabs[0] = el as HTMLButtonElement }" role="tab" aria-controls="acquisition-fields" :tabindex="tool === 'acquisition' ? 0 : -1" :aria-selected="tool === 'acquisition'" @click="chooseTool('acquisition')">采集</button>
         <button id="analysis-tool-tab" :ref="el => { if (el) toolTabs[1] = el as HTMLButtonElement }" role="tab" aria-controls="spectrum-analysis-tools" :tabindex="tool === 'analysis' ? 0 : -1" :aria-selected="tool === 'analysis'" @click="chooseTool('analysis')">谱分析</button>
       </div>
       <div id="acquisition-fields" v-show="tool === 'acquisition' || instrument.kind !== 'spectrum'" class="acquisition-fields" :role="instrument.kind === 'spectrum' ? 'tabpanel' : undefined" :aria-labelledby="instrument.kind === 'spectrum' ? 'acquisition-tool-tab' : undefined">
-        <div class="snapshot-actions"><button id="save-current" :disabled="openingSave || state.readonly || !hasExposure || state.instrument?.clearing" @click="nameMeasurement">保存</button>
-          <button id="clear" :disabled="state.readonly || state.instrument?.clearing" @click="run('begin_clear_group', {component: binding.component?.id, device: state.device})">清空</button></div>
+        <div class="snapshot-actions"><button id="save-current" :disabled="openingSave || !hasExposure || state.instrument?.clearing" @click="nameMeasurement">保存</button>
+          <button id="clear" :disabled="state.instrument?.clearing" @click="run('begin_clear_group', {component: binding.component?.id, device: state.device})">清空</button></div>
         <p v-if="formConflict || acquisitionError" id="acquisition-error" role="alert">{{ acquisitionError || '采集设置已在其他页面更新，请核对后重新应用输入。' }}</p>
-        <label>采集方式 <select id="mode" v-model="mode" :disabled="groupRunning || state.readonly" @change="editForm"><option value="manual">普通</option><option value="timed">定时</option><option value="count">定计数</option></select></label>
-        <label v-if="mode === 'timed'">目标曝光 / s <input ref="durationInput" id="duration" v-model.number="duration" type="number" min="0.000001" step="any" required :disabled="groupRunning || state.readonly" @input="editForm"></label>
-        <label v-if="mode === 'count'">目标计数 / 次 <input id="count-limit" v-model.number="countLimit" type="number" min="1" step="1" :disabled="groupRunning || state.readonly" @input="editForm"></label>
-        <label v-if="!group">统计窗 / s <input id="window-size" v-model.number="windowSize" type="number" min="0.000001" step="any" :disabled="state.readonly" @input="editForm"></label>
-        <button id="apply-acquisition" :disabled="applyingTarget || state.readonly" @click="configureTarget">应用采集设置</button>
+        <label>采集方式 <select id="mode" v-model="mode" :disabled="groupRunning" @change="editForm"><option value="manual">普通</option><option value="timed">定时</option><option value="count">定计数</option></select></label>
+        <label v-if="mode === 'timed'">目标曝光 / s <input ref="durationInput" id="duration" v-model.number="duration" type="number" min="0.000001" step="any" required :disabled="groupRunning" @input="editForm"></label>
+        <label v-if="mode === 'count'">目标计数 / 次 <input id="count-limit" v-model.number="countLimit" type="number" min="1" step="1" :disabled="groupRunning" @input="editForm"></label>
+        <label v-if="!group">统计窗 / s <input id="window-size" v-model.number="windowSize" type="number" min="0.000001" step="any" @input="editForm"></label>
+        <button id="apply-acquisition" :disabled="applyingTarget" @click="configureTarget">应用采集设置</button>
         <p v-if="mode === 'count'" class="notice">在完整统计窗末判断目标，计数可能超过目标。</p>
         <fieldset class="load-measurement"><legend>载入测量数据</legend>
-          <button :disabled="state.readonly || state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'cache')">从本场实验记录选择</button>
-          <button :disabled="state.readonly || state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'file')">从文件选择</button>
+          <button :disabled="state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'cache')">从本场实验记录选择</button>
+          <button :disabled="state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'file')">从文件选择</button>
         </fieldset>
       </div>
       <div id="spectrum-analysis-tools" v-show="instrument.kind === 'spectrum' && tool === 'analysis'" class="spectrum-analysis-tools" role="tabpanel" aria-labelledby="analysis-tool-tab"></div>

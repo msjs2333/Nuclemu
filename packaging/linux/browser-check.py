@@ -7,7 +7,7 @@ import subprocess
 import time
 from urllib.request import Request, urlopen
 
-from verify import save_compton, save_rutherford
+from verify import read_recipes
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--samples', type=Path, required=True)
@@ -57,29 +57,16 @@ with (args.output / 'desktop.log').open('w') as log:
     time.sleep(2)
     subprocess.run(['scrot', str(args.output / 'default-browser.png')], check=True, timeout=10)
     samples = []
-    compton = args.output / 'COMP.nuclemu'
-    rutherford = args.output / 'RUTH.nuclemu'
-    invoke = lambda *args: subprocess.run(['/usr/bin/nuclemu', *args], check=True, timeout=30)
-    save_compton(invoke, compton)
-    save_rutherford(invoke, rutherford)
-    sources = {name: args.samples / (name + '.nuclemu') for name in ('AEL', 'BABS')}
-    sources['COMP'] = compton
-    sources['RUTH'] = rutherford
-    for name, path in sources.items():
+    for name, recipe in read_recipes(args.samples).items():
+        path = args.samples / (name + '.nuclemu')
         state = post('open_package', file=base64.b64encode(path.read_bytes()).decode())
         assert state['portable_loaded']
-        if name == 'COMP':
-            assert state['definition']['id'] == 'compton' and state['definition']['short_code'] == 'COMP'
-            measurement, = state['saved_measurements']
-            assert measurement['device'] == 'mca'
-            assert state['selected_observation']['exposure_s'] == 3
-            assert len(state['selected_observation']['counts']) == 1024 and sum(state['selected_observation']['counts']) > 0
-        if name == 'RUTH':
-            assert state['definition']['id'] == 'rutherford' and state['definition']['short_code'] == 'RUTH'
-            measurement, = state['saved_measurements']
-            assert measurement['device'] == 'counter'
-            assert state['selected_observation']['exposure_s'] == 2.5
-            assert state['selected_observation']['counts'][0] > 0
+        assert state['definition']['id'] == recipe['course'] and state['definition']['short_code'] == name
+        devices = tuple(recipe['windows']) or ('mca',)
+        assert {measurement['device'] for measurement in state['saved_measurements']} == set(devices)
+        observation = state['selected_observation']
+        assert observation['exposure_s'] == 3 and sum(observation['counts']) > 0
+        assert len(observation['counts']) == (1 if recipe['windows'] else 1024)
         subprocess.run(['xdotool', 'windowactivate', '--sync', browser], check=True, timeout=10)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+r'], check=True, timeout=5)
         time.sleep(1)

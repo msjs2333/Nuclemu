@@ -15,7 +15,7 @@ from nuclemu.catalog import describe
 from nuclemu.experiments.beta import EXPERIMENT
 from nuclemu.web import make_server
 from nuclemu.web_session import WebLab
-from nuclemu.web_store import ArchiveStore
+from nuclemu.web_store import WorkbenchStore
 
 
 def merge(previous, response):
@@ -29,7 +29,7 @@ class WindowDeltaTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.lab = WebLab(EXPERIMENT, describe(EXPERIMENT), 42, ArchiveStore(folder.name), lambda: 0)
+        self.lab = WebLab(EXPERIMENT, describe(EXPERIMENT), 42, WorkbenchStore(folder.name), lambda: 0)
 
     def since(self, previous):
         return self.lab.state(product_cursor=previous['product_cursor'], window_cursor=previous['window_cursor'])

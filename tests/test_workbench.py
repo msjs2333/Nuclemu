@@ -9,15 +9,17 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from nuclemu.core import Device, Experiment, Parameter, Session, SignalOutput
-from nuclemu.workbench import Workbench
+from nuclemu.core import Axis, Device, Experiment, Parameter, Session, SignalOutput
+from nuclemu.workbench import Observation, Workbench
 from nuclemu.results import collect, net_count_rate
 
 
 class WorkbenchTests(unittest.TestCase):
     def test_saved_counter_subtraction_uses_source_and_interval_not_round_number(self):
-        definition = Experiment("saved", "Saved", "", (), (Device("counter", "counter", "Counter"),),
-                                lambda *args: {"counter": (0,)})
+        definition = Experiment("saved", "Saved", "", (),
+                                (Device("counter", "counter", "Counter", input="counter"),),
+                                lambda *args: {"counter": (0,)},
+                                outputs=(SignalOutput("counter", "Detector"),))
         c = Workbench(definitions={"saved": definition})
         def segment(start, end, counts):
             return dict(start_s=start, end_s=end, acquisition=1, settings={}, readings={"counter": [counts]})
@@ -42,7 +44,8 @@ class WorkbenchTests(unittest.TestCase):
     def test_roi_counts_and_mixed_gain_cumulative_calibration(self):
         definition = Experiment("gain", "Gain", "",
             (Parameter("gain", "Gain", "", 1, 1, 2),),
-            (Device("mca", "spectrum", "MCA", 4, calibration_parameters=("gain",), input="out"),),
+            (Device("mca", "spectrum", "MCA", 4, calibration_parameters=("gain",), input="out",
+                    axis=Axis("velocity", "mm/s")),),
             lambda settings, start, end, rng: {"out": (1, 2, 3, 4)},
             outputs=(SignalOutput("out", "Detector", channels=4),))
         c = Workbench(definitions={"gain": definition})
@@ -50,20 +53,37 @@ class WorkbenchTests(unittest.TestCase):
         c.start(device="mca")
         c.advance(1)
         history = c.snapshot(cache=False)
+        first_round = c.observation()
+        self.assertIsInstance(first_round, Observation)
+        self.assertEqual(first_round.counts, (1, 2, 3, 4))
+        self.assertEqual(first_round.settings, ({"gain": 1},))
+        self.assertEqual(first_round.conditions, {"gain": 1})
+        first_round.conditions["gain"] = 2
+        self.assertEqual(first_round.conditions, {"gain": 1})
+        with self.assertRaises(TypeError):
+            first_round.settings[0]["gain"] = 2
         c.configure({"gain": 2})
         c.advance(1)
         c.select(1)
-        calibration = c.calibrate(0, 0, 3, 6)
+        calibration = c.calibrate(0, -5, 3, 5)
+        selected = c.observation()
+        self.assertEqual((selected.time_s, selected.exposure_s, selected.acquisition), (2, 1, 1))
+        self.assertEqual(selected.conditions, {"gain": 2})
+        self.assertEqual(c.observation(history), first_round)
         single = c.readout(1, 2)
         self.assertEqual(single["roi_counts"], 5)
-        self.assertAlmostEqual(single["energy_MeV"], 3.2)
+        self.assertEqual((single["quantity"], single["unit"]), ("velocity", "mm/s"))
+        self.assertAlmostEqual(single["coordinate"], -5 + 1.6 * 10 / 3)
         c.select(None)
+        mixed = c.observation()
+        self.assertEqual(mixed.settings, ({"gain": 1}, {"gain": 2}))
+        self.assertIsNone(mixed.conditions)
         cumulative = c.readout(1, 2)
         self.assertEqual((cumulative["counts"], cumulative["roi_counts"]), (20, 10))
         self.assertAlmostEqual(cumulative["centroid"], 1.6)
-        self.assertIsNone(cumulative["energy_MeV"])
+        self.assertIsNone(cumulative["coordinate"])
         self.assertIsNone(c.active_calibration())
-        self.assertAlmostEqual(c.readout_for(1, 1, 2)["energy_MeV"], 3.2)
+        self.assertAlmostEqual(c.readout_for(1, 1, 2)["coordinate"], single["coordinate"])
         with self.assertRaisesRegex(ValueError, "matching instrument settings"):
             c.calibrate(0, 0, 3, 6)
         self.assertEqual(c.lab.calibrations["mca"], calibration)
@@ -77,7 +97,7 @@ class WorkbenchTests(unittest.TestCase):
                   c.lab.selected, c.session._rng.getstate())
         historical_calibration = c.calibrate_snapshot(history, 0, 0, 3, 3)
         self.assertEqual(dict(historical_calibration.conditions), {"gain": 1})
-        self.assertAlmostEqual(c.readout_snapshot(history, 1, 2, calibration=historical_calibration)["energy_MeV"], 1.6)
+        self.assertAlmostEqual(c.readout_snapshot(history, 1, 2, calibration=historical_calibration)["coordinate"], 1.6)
         with self.assertRaisesRegex(ValueError, "does not match"):
             c.apply_snapshot_calibration(history, calibration)
         with self.assertRaisesRegex(ValueError, "matching instrument settings"):
@@ -86,6 +106,36 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(c.lab.calibrations["mca"], historical_calibration)
         self.assertEqual((dict(c.session.settings), c.session.records, c.session.instrument("mca"),
                           c.lab.selected, c.session._rng.getstate()), before)
+        c.clear(device="mca")
+        c.start(device="mca")
+        empty = c.observation()
+        self.assertEqual((empty.counts, empty.exposure_s, empty.time_s, empty.acquisition),
+                         ((0, 0, 0, 0), 0, 2, 2))
+        self.assertEqual(empty.settings, ({"gain": 2},))
+        self.assertEqual(empty.conditions, {"gain": 2})
+        self.assertIsNone(c.active_calibration())
+        self.assertIsNone(c.readout())
+        self.assertEqual(c.observation(history).conditions, {"gain": 1})
+
+    def test_noncalibration_setting_changes_preserve_a_common_axis(self):
+        definition = Experiment("offset", "Offset", "",
+            (Parameter("gain", "Gain", "", 1, 1, 2), Parameter("sample", "Sample", "", 1, 1, 2)),
+            (Device("mca", "spectrum", "MCA", 2, input="out", axis=Axis("velocity", "mm/s"),
+                    calibration_parameters=("gain",)),),
+            lambda settings, start, end, rng: {"out": (1, 0)},
+            outputs=(SignalOutput("out", "Detector", 2),))
+        c = Workbench(definitions={"offset": definition})
+        c.set_output("out", True)
+        c.start()
+        c.advance(1)
+        c.configure({"sample": 2})
+        c.advance(1)
+        observation = c.observation()
+        self.assertEqual(observation.settings, ({"gain": 1, "sample": 1}, {"gain": 1, "sample": 2}))
+        self.assertEqual(observation.conditions, {"gain": 1})
+        self.assertIsNone(c.readout()["coordinate"])
+        c.calibrate(0, -1, 1, 1)
+        self.assertEqual(c.readout()["coordinate"], -1)
 
     def test_beta_reference_reading_background_export_and_repeated_display(self):
         c = Workbench(seed=42)
@@ -120,6 +170,7 @@ class WorkbenchTests(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["counts"], "61")
+            self.assertEqual([rows[0][key] for key in ("quantity", "unit", "coordinate")], ["", "", ""])
         for _ in range(10):
             c.product()
             c.readout()
@@ -128,6 +179,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_alpha_reference_roi_and_bound_calibration_round_trip(self):
         c = Workbench(seed=187)
         c.switch("alpha")
+        self.assertEqual(c.observation().conditions, {})
         c.set_output("alpha_detector", True)
         c.configure({"source_present": 1})
         c.start(device="mca")
@@ -153,7 +205,7 @@ class WorkbenchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     c.calibrate(*points)
                 self.assertIs(c.active_calibration(), calibration)
-        self.assertAlmostEqual(c.readout(850, 870)["energy_MeV"], peak * .006)
+        self.assertAlmostEqual(c.readout(850, 870)["coordinate"], peak * .006)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "energy.json"
             calibration.save(path)
@@ -163,7 +215,8 @@ class WorkbenchTests(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 2048)
             self.assertEqual(sum(int(r["counts"]) for r in rows), 258)
-            self.assertEqual(rows[1000]["energy_MeV"], "6.0")
+            self.assertEqual((rows[1000]["quantity"], rows[1000]["unit"]), ("energy", "MeV"))
+            self.assertEqual(float(rows[1000]["coordinate"]), 6.0)
             c.switch("beta")
             with self.assertRaises(ValueError):
                 c.load_calibration(path)
@@ -249,10 +302,15 @@ class WorkbenchTests(unittest.TestCase):
                 self.assertEqual(c.session.records, [])
 
     def test_same_kind_devices_keep_instance_readings_and_calibration(self):
+        axis = Axis("energy", "MeV")
         definition = Experiment("two", "Two spectra", "", (),
-            (Device("left", "spectrum", "MCA", 4), Device("right", "spectrum", "MCA", 4)),
-            lambda settings, start, end, rng: {"left": [0, 2, 0, 0], "right": [0, 0, 5, 0]})
+            (Device("left", "spectrum", "MCA", 4, input="left", axis=axis),
+             Device("right", "spectrum", "MCA", 4, input="right", axis=axis)),
+            lambda settings, start, end, rng: {"left": [0, 2, 0, 0], "right": [0, 0, 5, 0]},
+            outputs=(SignalOutput("left", "Left", 4), SignalOutput("right", "Right", 4)))
         c = Workbench(definitions={"two": definition})
+        c.set_output("left", True)
+        c.set_output("right", True)
         c.start(1)
         c.advance(1)
         self.assertEqual(c.readout()["centroid"], 1)
@@ -264,7 +322,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertTrue(c.unsaved())  # right has not been exported
             c.bind_device("right")
             self.assertEqual(c.readout()["centroid"], 2)
-            self.assertIsNone(c.readout()["energy_MeV"])
+            self.assertIsNone(c.readout()["coordinate"])
             with self.assertRaisesRegex(ValueError, "different instrument"):
                 c.load_calibration(path)
             c.export(Path(directory) / "right-reading.json")
@@ -274,7 +332,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_refresh_partition_does_not_change_real_measurements(self):
         for experiment, seed, first, second, setting in (
-                ("alpha", 187, 2.25, 1.25, {"foil_um": 5}),
+                ("alpha", 187, 2.25, 1.25, {"foil_spec_um": 1, "foil_count": 5}),
                 ("beta", 42, 1.25, 2.5, {"source_present": 1, "foil_count": 4})):
             c = Workbench(seed=seed)
             c.switch(experiment)
@@ -461,16 +519,20 @@ class SaveTrackingTests(unittest.TestCase):
 
     def test_same_file_cannot_preserve_two_device_exports(self):
         definition = Experiment("two", "Two counters", "", (),
-            (Device("left", "counter", "Counter"), Device("right", "counter", "Counter")),
-            lambda settings, start, end, rng: {"left": [2], "right": [5]})
+            (Device("left", "counter", "Counter", input="left"),
+             Device("right", "counter", "Counter", input="right")),
+            lambda settings, start, end, rng: {"left": [2], "right": [5]},
+            outputs=(SignalOutput("left", "Left"), SignalOutput("right", "Right")))
         c = Workbench(definitions={"two": definition})
+        c.set_output("left", True)
+        c.set_output("right", True)
         c.start(1)
         c.advance(1)
         c.export(self.path)
         c.bind_device("right")
         c.export(self.path)
         self.assertTrue(c.unsaved())
-        self.assertEqual(c.lab.saved, {(0, "right"): 1})
+        self.assertEqual(c.lab.saved, {(1, "right"): 1})
 
     def test_old_partial_copy_does_not_cover_new_exposure_and_no_external_polling(self):
         c = self.c

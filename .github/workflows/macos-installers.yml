@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/macos-installers.yml'
       - 'packaging/macos/**'
+      - 'packaging/linux/verify.py'
+      - 'packaging/samples/**'
       - 'nuclemu/**'
       - 'tests/test_desktop_exit.py'
       - 'pyproject.toml'
@@ -59,5 +61,5 @@ jobs:
           name: macOS-acceptance-${{ matrix.arch }}
           path: |
             build/macos-smoke-${{ matrix.arch }}/report.json
-            build/macos-smoke-${{ matrix.arch }}/revision-2/*.nuclemu
+            build/macos-smoke-${{ matrix.arch }}/revision-2/measured/*.nuclemu
           if-no-files-found: error

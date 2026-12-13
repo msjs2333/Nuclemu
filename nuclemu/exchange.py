@@ -22,18 +22,21 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4, uuid5
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
-from .catalog import describe, resolve_saved_experiment
+from .axes import Axis
+from .catalog import describe
 from .core import SignalBinding
 from .download_names import calibration_label, download_prefix, measurement_label
-from .results import Calibration, configuration_document, round_document, snapshot_product
+from .results import (MEASUREMENT_FORMAT, PHYSICAL_COLUMNS, Calibration, configuration_document,
+                      physical_row, round_document, snapshot_product)
 
 if TYPE_CHECKING:
     from .acquisition import Snapshot
 
 
-FORMAT = "nuclemu.experiment/1"
-ITEM_FORMAT = "nuclemu.item/1"
-PACKAGE_FORMAT = "nuclemu.package/1"
+FORMAT = "nuclemu.experiment/2"
+ITEM_FORMAT = "nuclemu.item/2"
+PACKAGE_FORMAT = "nuclemu.package/2"
+PACKAGE_VERSION = 2
 _csv_field_limit_lock = Lock()
 
 
@@ -45,46 +48,14 @@ def _copy(value):
     return json.loads(_json(value))
 
 
-def measurement_response_context(item, definition, container):
-    """Use a saved response contract, or infer it only from native observations."""
-    if 'response_context' in item:
-        return item['response_context']
-    if (item['kind'] != 'measurement' or item['source']['package'] != container
-            or item['source']['item'] != item['id']
-            or any(s.get('origin') is not None for s in item['document']['segments'])):
-        return None
-    device = item['document']['snapshot']['device']
-    signal_input = next((d.get('input') for d in definition['devices'] if d['id'] == device), None)
-    output = next((o for o in definition.get('outputs', ()) if o['id'] == signal_input), None)
-    return dict(input=signal_input, response=output.get('response', '')) if output else None
+def _native_item(item, container):
+    return item["source"]["package"] == container and item["source"]["item"] == item["id"]
 
 
-def _measurement_item(item, definition, container):
-    """Preserve known contracts; infer only native observations of this container."""
-    if (item["kind"] != "measurement" or item["source"]["package"] != container
-            or item["source"]["item"] != item["id"]):
-        return item
-    context = measurement_response_context(item, definition, container)
-    if context is not None and 'response_context' not in item:
-        item = dict(item, response_context=context)
-    if not any(row.get("origin") is None and "signal" not in row for row in item["document"]["segments"]):
-        return item
-    bindings = {d["id"]: d.get("input") for d in definition["devices"]}
-    outputs = {o["id"] for o in definition.get("outputs", ())}
-    product = item["document"]
-    device = product["snapshot"]["device"]
-    signal_input = bindings.get(device)
-    if signal_input not in outputs:
-        return item
-    signal = SignalBinding(signal_input, tuple(key for key, value in bindings.items() if value == signal_input))
-    def annotate(row):
-        if row.get("origin") is None and "signal" not in row:
-            return dict(row, signal=signal.document())
-        return row
-    # Copy only metadata being augmented; immutable count arrays stay shared.
-    return dict(item, document=dict(product, segments=[annotate(row) for row in product["segments"]],
-        **({"windows": [dict(w, parts=[annotate(p) for p in w["parts"]]) for w in product["windows"]]}
-           if "windows" in product else {})))
+def _response_context(definition, device):
+    signal_input = next(d["input"] for d in definition["devices"] if d["id"] == device)
+    output = next(o for o in definition["outputs"] if o["id"] == signal_input)
+    return dict(input=signal_input, response=output["response"])
 
 
 def capture_session(session, previous=None, *, definition=None, device=None, analysis=None, additional_snapshots=()):
@@ -94,17 +65,17 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
     and calibration items stay in that document. Analysis references are item
     UUIDs, never live product indices.
     """
-    if not session.experiment.outputs:
-        raise ValueError("Portable live capture requires explicit instrument snapshots")
-    doc = dict(previous, items=list(previous["items"])) if previous is not None else dict(
-        format=FORMAT, id=str(uuid4()), items=[], analysis={})
-    if doc.get("format") != FORMAT:
-        raise ValueError("Expected a portable Nuclemu experiment")
-    if previous is not None and doc["definition"]["id"] != session.experiment.id:
-        raise ValueError("Cannot capture a different experiment into this package")
+    current = describe(session.experiment)
     if previous is not None:
-        doc["items"] = [_measurement_item(i, previous["definition"], doc["id"]) for i in doc["items"]]
-    doc.update(definition=_copy(definition if definition is not None else describe(session.experiment)),
+        _check_experiment_format(previous)
+        _check_session_binding(previous["definition"], current)
+        doc = dict(previous, items=list(previous["items"]))
+    else:
+        doc = dict(format=FORMAT, id=str(uuid4()), items=[], analysis={})
+    saved_definition = _copy(definition) if definition is not None else current
+    if definition is not None:
+        _check_session_binding(saved_definition, current)
+    doc.update(definition=_copy(saved_definition),
                seed=session.seed, random_stream=session.random_stream, configuration=configuration_document(session),
                rounds=[round_document(r) for r in session.rounds],
                device=device or doc.get("device", session.experiment.devices[0].id),
@@ -120,10 +91,11 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
     for snapshot in (*session.snapshots, *additional_snapshots):
         identity = native_snapshot_id(doc, snapshot)
         if identity not in known:
-            doc["items"].append(_measurement_item(dict(id=identity, kind="measurement",
+            doc["items"].append(dict(id=identity, kind="measurement",
                 title=default_record_name(doc["definition"]),
                 source=dict(package=doc["id"], item=identity),
-                document=snapshot_product(session.experiment, snapshot, session.seed)), doc['definition'], doc['id']))
+                response_context=_response_context(current, snapshot.device),
+                document=snapshot_product(session.experiment, snapshot, session.seed)))
             known.add(identity)
     validate_document(doc)
     return doc
@@ -131,11 +103,10 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
 
 def cache_calibration(doc, calibration, *, title=None):
     """Explicitly append one saved calibration; return its stable item UUID."""
+    validate_document(doc)
     devices = {d["id"]: d for d in doc["definition"]["devices"]}
     d = devices.get(calibration.device)
-    if d is None:
-        raise ValueError("Calibration belongs to an unknown instrument")
-    calibration.check(doc["definition"]["id"], d["id"], d["channels"], d.get("calibration_parameters", ()))
+    _check_calibration_device(calibration, doc["definition"]["id"], d)
     identity = str(uuid4())
     item = dict(id=identity, kind="calibration", title=validate_record_name(title) if title is not None else default_record_name(doc["definition"]),
                 source=dict(package=doc["id"], item=identity), document=calibration.document())
@@ -152,6 +123,7 @@ def _item(doc, identity):
 
 def rename_record(doc, identity, title):
     """Rename by stable item identity; equal names never redirect references."""
+    _check_experiment_format(doc)
     title = validate_record_name(title)
     for item in _record_items(doc, identity):
         item["title"] = title
@@ -197,6 +169,7 @@ def _record_items(doc, identity):
 
 
 def bind_calibration(doc, measurement_id, calibration_id):
+    _check_experiment_format(doc)
     measurement, calibration = _item(doc, measurement_id), _item(doc, calibration_id)
     if measurement["kind"] != "measurement" or calibration["kind"] != "calibration":
         raise ValueError("Bind a measurement item to a calibration item")
@@ -205,14 +178,21 @@ def bind_calibration(doc, measurement_id, calibration_id):
 
 
 def _check_calibration(measurement, calibration):
+    if measurement["kind"] != "measurement" or calibration["kind"] != "calibration":
+        raise ValueError("Bind a measurement item to a calibration item")
     product = measurement["document"]
     cal = Calibration.from_document(calibration["document"])
-    device = product["devices"].get(cal.device)
-    if device is None:
-        raise ValueError("Saved calibration belongs to another instrument")
-    cal.check(product["experiment"], cal.device, device["channels"], device.get("calibration_parameters", ()))
+    device = product["snapshot"]["device"]
+    _check_calibration_device(cal, product["experiment"], dict(product["devices"][device], id=device))
     if any(not cal.applies_to(s["settings"]) for s in product["segments"]):
         raise ValueError("Saved calibration does not apply to the measurement settings")
+
+
+def _check_calibration_device(calibration, experiment, device):
+    if device is None or device["kind"] != "spectrum":
+        raise ValueError("Saved calibration belongs to an unknown spectrum instrument")
+    calibration.check(experiment, device["id"], device["channels"],
+                      device.get("calibration_parameters", ()), device["axis"])
 
 
 def _number(value, label, *, positive=False):
@@ -220,22 +200,89 @@ def _number(value, label, *, positive=False):
         raise ValueError(f"Invalid {label}")
 
 
-def _check_product(product):
-    if not isinstance(product, dict) or product.get("format") != "nuclemu.measurement/1":
-        raise ValueError("Expected a saved Nuclemu measurement")
+def _named(rows, label):
+    result = {row["id"]: row for row in rows}
+    if not result or len(result) != len(rows) or any(not isinstance(key, str) or not key for key in result):
+        raise ValueError(f"Saved {label} must have distinct nonempty identifiers")
+    return result
+
+
+def _device_contract(device):
+    kind, channels, axis = device["kind"], device["channels"], device["axis"]
+    if type(channels) is not int or channels < 1:
+        raise ValueError("Instrument channels must be positive integers")
+    if kind == "spectrum":
+        axis = Axis.from_document(axis)
+    elif axis is not None or (kind == "counter" and channels != 1):
+        raise ValueError("Invalid saved instrument binding, axis or channel count")
+    parameters = device.get("calibration_parameters", ())
+    if (not isinstance(parameters, (list, tuple))
+            or any(not isinstance(key, str) or not key for key in parameters)
+            or len(set(parameters)) != len(parameters)):
+        raise ValueError("Invalid saved calibration parameters")
+    return kind, channels, axis, frozenset(parameters)
+
+
+def _output_contract(output):
+    channels, unit, time_unit, response = (output[k] for k in ("channels", "unit", "time_unit", "response"))
+    if (type(channels) is not int or channels < 1 or unit != "count"
+            or time_unit != "s" or not isinstance(response, str)):
+        raise ValueError("Invalid saved signal output contract")
+    return channels, unit, time_unit, response
+
+
+def _definition_bindings(definition):
+    devices = _named(definition["devices"], "instruments")
+    outputs = _named(definition["outputs"], "signal outputs")
+    contracts = {key: _output_contract(output) for key, output in outputs.items()}
+    device_contracts = {}
+    for key, device in devices.items():
+        contract = _device_contract(device)
+        signal_input = device["input"]
+        if signal_input not in contracts or contract[1] != contracts[signal_input][0]:
+            raise ValueError("Saved instrument binding does not match a declared output")
+        device_contracts[key] = (*contract, signal_input)
+    return device_contracts, contracts
+
+
+def _check_session_binding(saved, current):
+    if saved["id"] != current["id"]:
+        raise ValueError("Saved definition belongs to a different experiment")
+    saved_devices, saved_outputs = _definition_bindings(saved)
+    current_devices, current_outputs = _definition_bindings(current)
+    if saved_outputs != current_outputs:
+        raise ValueError("The current course does not match the archived signal output bindings")
+    if saved_devices != current_devices:
+        raise ValueError("The current course does not match the archived instrument binding or axis")
+
+
+def _settings_document(settings):
+    if not isinstance(settings, dict) or any(
+        not isinstance(key, str) or not key or type(value) not in (int, float) or not isfinite(value)
+        for key, value in settings.items()
+    ):
+        raise ValueError("Saved measurement settings must contain finite named values")
+
+
+def _check_product(product, signal_input, native_signal=None):
+    if not isinstance(product, dict) or product.get("format") != MEASUREMENT_FORMAT:
+        raise ValueError("Unsupported Nuclemu measurement format")
     devices = product["devices"]
     if not devices or not product["segments"]:
         raise ValueError("A saved measurement requires actual exposure")
-    if any(type(d["channels"]) is not int or d["channels"] < 1 for d in devices.values()):
-        raise ValueError("Instrument channels must be positive integers")
+    for device in devices.values():
+        _device_contract(device)
+        if device["unit"] != "count" or device["time_unit"] != "s":
+            raise ValueError("Saved instrument readings require counts and seconds")
     exposure, previous_end = 0, {}
     for segment in product["segments"]:
-        if "signal" in segment:
-            if not isinstance(segment["signal"], dict):
-                raise ValueError("Invalid signal provenance")
-            signal = SignalBinding(**segment["signal"])
-            if not set(segment["readings"]) <= set(signal.consumers):
-                raise ValueError("Signal provenance does not include the measured instrument")
+        if not isinstance(segment.get("signal"), dict):
+            raise ValueError("Saved measurement requires signal input provenance")
+        signal = SignalBinding(**segment["signal"])
+        if (signal.input != signal_input or not segment["readings"].keys() <= set(signal.consumers)
+                or (native_signal is not None and segment.get("origin") is None and signal != native_signal)):
+            raise ValueError("Saved signal provenance does not match the instrument input")
+        _settings_document(segment["settings"])
         if segment.get("origin") is not None and (not isinstance(segment["origin"], str) or not segment["origin"]):
             raise ValueError("Invalid measurement origin")
         start, end = segment["start_s"], segment["end_s"]
@@ -253,40 +300,50 @@ def _check_product(product):
             if any(type(c) is not int or c < 0 for c in counts):
                 raise ValueError("Measurement counts must be nonnegative integers")
         exposure += end - start
-    snapshot = product.get("snapshot")
-    if snapshot is not None:
-        device = snapshot["device"]
-        if any(type(snapshot[key]) is not int or snapshot[key] < 1 for key in ("id", "acquisition")):
-            raise ValueError("Invalid snapshot identity")
-        if snapshot.get("source") is not None and (not isinstance(snapshot["source"], str) or not snapshot["source"]):
-            raise ValueError("Invalid snapshot source identity")
-        _number(snapshot["exposure_s"], "snapshot exposure", positive=True)
-        _number(snapshot["time_s"], "snapshot time")
-        if (set(devices) != {device}
-                or any(set(s["readings"]) != {device} for s in product["segments"])
-                or any(s["acquisition"] != snapshot["acquisition"] for s in product["segments"])
-                or not isclose(exposure, snapshot["exposure_s"], rel_tol=1e-10, abs_tol=1e-10)
-                or any(s["end_s"] > snapshot["time_s"] for s in product["segments"] if s.get("origin") is None)):
-            raise ValueError("Snapshot cutoff exposure does not match its saved data")
+    snapshot = product["snapshot"]
+    if not isinstance(snapshot, dict):
+        raise ValueError("Saved measurement requires a snapshot")
+    device = snapshot["device"]
+    if any(type(snapshot[key]) is not int or snapshot[key] < 1 for key in ("id", "acquisition")):
+        raise ValueError("Invalid snapshot identity")
+    if snapshot.get("source") is not None and (not isinstance(snapshot["source"], str) or not snapshot["source"]):
+        raise ValueError("Invalid snapshot source identity")
+    _number(snapshot["exposure_s"], "snapshot exposure", positive=True)
+    _number(snapshot["time_s"], "snapshot time")
+    if (set(devices) != {device}
+            or any(set(s["readings"]) != {device} for s in product["segments"])
+            or any(type(s["acquisition"]) is not int or s["acquisition"] != snapshot["acquisition"]
+                   for s in product["segments"])
+            or not isclose(exposure, snapshot["exposure_s"], rel_tol=1e-10, abs_tol=1e-10)
+            or any(s["end_s"] > snapshot["time_s"] for s in product["segments"] if s.get("origin") is None)):
+        raise ValueError("Snapshot cutoff exposure does not match its saved data")
     windows = product.get("windows", [])
     prefix = product.get("window_prefix", {"exposure_s": 0, "counts": []})
     _number(prefix["exposure_s"], "window prefix exposure")
     prefix_counts = prefix["counts"]
+    if not prefix["exposure_s"] and prefix_counts:
+        raise ValueError("A zero window prefix cannot carry counts")
     if prefix["exposure_s"]:
-        if (snapshot is None or len(prefix_counts) != devices[snapshot["device"]]["channels"]
+        if (len(prefix_counts) != devices[device]["channels"]
                 or any(type(c) is not int or c < 0 for c in prefix_counts)
                 or prefix["exposure_s"] > snapshot["exposure_s"]):
             raise ValueError("Invalid unknown window prefix")
     if windows:
-        if snapshot is None:
-            raise ValueError("Instrument windows require a snapshot")
         end_exposure = prefix["exposure_s"]
         totals = list(prefix_counts) if end_exposure else [0] * devices[snapshot["device"]]["channels"]
         for number, window in enumerate(windows, 1):
+            _number(window["start_exposure_s"], "window start exposure")
+            _number(window["end_exposure_s"], "window end exposure", positive=True)
+            window_s = window["window_s"]
+            if window_s is not None:
+                _number(window_s, "window length", positive=True)
             if (window["device"] != snapshot["device"] or window["number"] != number
-                    or type(window["number"]) is not int or window["acquisition"] != snapshot["acquisition"]
+                    or type(window["number"]) is not int or type(window["acquisition"]) is not int
+                    or window["acquisition"] != snapshot["acquisition"]
                     or type(window["complete"]) is not bool
                     or not isclose(window["start_exposure_s"], end_exposure, abs_tol=1e-10)
+                    or (window_s is not None and window["end_exposure_s"] - window["start_exposure_s"] > window_s + 1e-10)
+                    or any(type(count) is not int for count in window["counts"])
                     or (not window["complete"] and number != len(windows))):
                 raise ValueError("Invalid instrument window sequence")
             end_exposure = window["end_exposure_s"]
@@ -294,7 +351,7 @@ def _check_product(product):
             part_product.pop("windows", None)
             part_product.pop("window_prefix", None)
             part_product["snapshot"] = dict(snapshot, exposure_s=end_exposure-window["start_exposure_s"])
-            _check_product(part_product)
+            _check_product(part_product, signal_input, native_signal)
             counts = [sum(p["readings"][snapshot["device"]][i] for p in window["parts"])
                       for i in range(len(totals))]
             if counts != window["counts"]:
@@ -321,6 +378,33 @@ def _check_product(product):
         raise ValueError("Unknown window prefix disagrees with saved measurement")
 
 
+def _check_measurement_item(item, definition, devices, container):
+    product = item["document"]
+    if not isinstance(product, dict) or product.get("format") != MEASUREMENT_FORMAT:
+        raise ValueError("Unsupported Nuclemu measurement format")
+    context = item.get("response_context")
+    if (not isinstance(context, dict) or set(context) != {"input", "response"}
+            or not isinstance(context["input"], str) or not context["input"]
+            or not isinstance(context["response"], str)):
+        raise ValueError("Saved measurement requires an explicit input and response contract")
+    if product["experiment"] != definition["id"]:
+        raise ValueError("Saved measurement belongs to a different experiment")
+    device = product["snapshot"]["device"]
+    if (device not in devices or set(product["devices"]) != {device}
+            or _device_contract(product["devices"][device]) != _device_contract(devices[device])):
+        raise ValueError("Saved measurement does not match the archived instrument binding or axis")
+    native_signal = None
+    if _native_item(item, container):
+        if context != _response_context(definition, device):
+            raise ValueError("Saved measurement response does not match the archived output")
+        native_signal = SignalBinding(context["input"], tuple(
+            key for key, spec in devices.items() if spec["input"] == context["input"]))
+    _check_product(product, context["input"], native_signal)
+    conditions = set(devices[device].get("calibration_parameters", ()))
+    if any(not conditions <= segment["settings"].keys() for segment in product["segments"]):
+        raise ValueError("Saved measurement settings omit calibration conditions")
+
+
 def _coalesce(rows):
     """Compare the two saved views without merging different source timelines."""
     merged = []
@@ -340,46 +424,78 @@ def _coalesce(rows):
     return merged
 
 
+def _check_experiment_format(doc):
+    if not isinstance(doc, dict) or doc.get("format") != FORMAT:
+        raise ValueError("Unsupported Nuclemu experiment format")
+    if "legacy" in doc:
+        raise ValueError("Historical experiment archives are unsupported")
+
+
+def _check_analysis(doc, devices):
+    references = {"selected", "reference", "background"}
+    fields = references | {"roi", "physical_axis", "rate_axis", "unresolved"}
+    analysis = doc.get("analysis", {})
+    if not isinstance(analysis, dict):
+        raise ValueError("Analysis must map instruments to their saved selections")
+    for device, selection in analysis.items():
+        if device not in devices:
+            raise ValueError("Analysis belongs to an unknown instrument")
+        if not isinstance(selection, dict) or not selection.keys() <= fields:
+            raise ValueError("Unknown or invalid analysis fields")
+        for key in ("physical_axis", "rate_axis"):
+            if key in selection and type(selection[key]) is not bool:
+                raise ValueError(f"Analysis {key} must be boolean")
+        if "roi" in selection:
+            roi = selection["roi"]
+            if (not isinstance(roi, list) or len(roi) != 2
+                    or any(type(channel) is not int for channel in roi)
+                    or not 0 <= roi[0] <= roi[1] < devices[device]["channels"]):
+                raise ValueError("Analysis ROI must be an ordered pair of instrument channels")
+        for key in references:
+            identity = selection.get(key)
+            if identity is not None:
+                item = _item(doc, identity)
+                if item["kind"] != "measurement" or device not in item["document"]["devices"]:
+                    raise ValueError("Analysis must refer to a saved measurement from this instrument")
+        unresolved = selection.get("unresolved", {})
+        if not isinstance(unresolved, dict) or not unresolved.keys() <= references:
+            raise ValueError("Invalid unresolved analysis references")
+        for key, value in unresolved.items():
+            identity = selection.get(key)
+            if identity is None:
+                valid = type(value) is int and value >= 0
+            else:
+                valid = isinstance(value, str) and value == identity
+            if not valid:
+                raise ValueError("Invalid unresolved analysis reference")
+
+
 def validate_document(doc):
     """Check the file boundary, preserving archived parameter values verbatim."""
+    _check_experiment_format(doc)
     try:
-        if doc.get("format") != FORMAT:
-            raise ValueError("Unsupported Nuclemu experiment format")
         UUID(doc["id"])
         info = doc["definition"]
-        devices = {d["id"]: d for d in info["devices"]}
-        if not devices or doc["device"] not in devices:
+        _definition_bindings(info)
+        devices = _named(info["devices"], "instruments")
+        if doc["device"] not in devices:
             raise ValueError("The selected instrument is not defined")
         _number(doc["configuration"]["time_s"], "laboratory time")
-        if not isinstance(doc["configuration"]["settings"], dict):
-            raise ValueError("Saved settings must be a mapping")
+        _settings_document(doc["configuration"]["settings"])
         identifiers = set()
         for item in doc["items"]:
             UUID(item["id"])
             UUID(item["source"]["package"])
             UUID(item["source"]["item"])
-            if item["id"] in identifiers or not isinstance(item["title"], str):
+            if item["id"] in identifiers:
                 raise ValueError("Duplicate saved item identity or invalid title")
+            validate_record_name(item["title"])
             identifiers.add(item["id"])
             if item["kind"] == "measurement":
-                _check_product(item["document"])
-                if 'response_context' in item:
-                    context = item['response_context']
-                    if (not isinstance(context, dict) or set(context) != {'input', 'response'}
-                            or not isinstance(context['input'], str) or not context['input']
-                            or not isinstance(context['response'], str)):
-                        raise ValueError('Invalid measurement response context')
-                if item["document"]["experiment"] != info["id"]:
-                    raise ValueError("Saved measurement belongs to a different experiment")
-                for key, d in item["document"]["devices"].items():
-                    if key not in devices or any(devices[key][field] != d[field] for field in ("kind", "channels")):
-                        raise ValueError("Saved measurement does not match the archived instrument")
+                _check_measurement_item(item, info, devices, doc["id"])
             elif item["kind"] == "calibration":
                 cal = Calibration.from_document(item["document"])
-                d = devices.get(cal.device)
-                if d is None or d["kind"] != "spectrum":
-                    raise ValueError("Saved calibration belongs to an unknown spectrum instrument")
-                cal.check(info["id"], cal.device, d["channels"], d.get("calibration_parameters", ()))
+                _check_calibration_device(cal, info["id"], devices.get(cal.device))
             else:
                 raise ValueError("Unknown saved item kind")
         grouped = set()
@@ -415,15 +531,7 @@ def validate_document(doc):
                 item = _item(doc, identity)
                 if item['kind'] != 'calibration' or item['document']['device'] != device:
                     raise ValueError('Live calibration must refer to a saved calibration from this instrument')
-        for device, selection in doc.get("analysis", {}).items():
-            if device not in devices:
-                raise ValueError("Analysis belongs to an unknown instrument")
-            for key in ("reference", "background", "selected"):
-                identity = selection.get(key)
-                if identity is not None:
-                    item = _item(doc, identity)
-                    if item["kind"] != "measurement" or device not in item["document"]["devices"]:
-                        raise ValueError("Analysis must refer to a saved measurement from this instrument")
+        _check_analysis(doc, devices)
         for row in doc["rounds"]:
             if row["device"] not in devices or any(key in row for key in ("counts", "readings", "segments")):
                 raise ValueError("Round metadata must not contain unsaved measurements")
@@ -440,7 +548,7 @@ def validate_document(doc):
 def package_bytes(doc):
     """Build a .nuclemu ZIP containing a versioned manifest and SQLite database."""
     data = _sqlite_bytes(doc)
-    manifest = dict(format=PACKAGE_FORMAT, version=1, schema=FORMAT,
+    manifest = dict(format=PACKAGE_FORMAT, version=PACKAGE_VERSION, schema=FORMAT,
                     id=doc["id"], experiment=doc["definition"]["id"],
                     database="experiment.sqlite3", sha256=sha256(data).hexdigest())
     output = BytesIO()
@@ -454,13 +562,13 @@ def _sqlite_bytes(doc):
     validate_document(doc)
     with closing(sqlite3.connect(":memory:")) as db, db:
         db.executescript("""
-            PRAGMA user_version=1;
             CREATE TABLE manifest (data TEXT NOT NULL);
             CREATE TABLE rounds (idx INTEGER PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE items (id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE segments (item TEXT NOT NULL, idx INTEGER NOT NULL, data TEXT NOT NULL,
                                    PRIMARY KEY(item, idx));
         """)
+        db.execute(f"PRAGMA user_version={PACKAGE_VERSION}")
         db.execute("INSERT INTO manifest VALUES(?)", (_json({k: v for k, v in doc.items() if k not in ("items", "rounds")}),))
         db.executemany("INSERT INTO rounds VALUES(?,?)", ((i, _json(row)) for i, row in enumerate(doc["rounds"])))
         for item in doc["items"]:
@@ -492,27 +600,28 @@ def _save_bytes(path, data):
 def load_package(source):
     """Open bytes or a path without a live experiment, catalogue, model or local store."""
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
-    manifest = None
-    if not data.startswith(b"SQLite format 3\0"):
-        try:
-            with ZipFile(BytesIO(data)) as archive:
-                if sorted(archive.namelist()) != ["experiment.sqlite3", "manifest.json"]:
-                    raise ValueError("Experiment package must contain one manifest and one SQLite database")
-                manifest = json.loads(archive.read("manifest.json"))
-                if (manifest.get("format") != PACKAGE_FORMAT or manifest.get("version") != 1
-                        or manifest.get("schema") != FORMAT or manifest.get("database") != "experiment.sqlite3"):
-                    raise ValueError("Unsupported experiment package manifest")
-                data = archive.read("experiment.sqlite3")
-                if sha256(data).hexdigest() != manifest.get("sha256"):
-                    raise ValueError("Experiment database does not match its manifest")
-        except (BadZipFile, KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
-            raise ValueError("Invalid .nuclemu experiment package") from error
+    if data.startswith(b"SQLite format 3\0"):
+        raise ValueError("A bare SQLite database is unsupported. The package requires a ZIP manifest")
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            if sorted(archive.namelist()) != ["experiment.sqlite3", "manifest.json"]:
+                raise ValueError("Experiment package must contain one manifest and one SQLite database")
+            manifest = json.loads(archive.read("manifest.json"))
+            if (manifest.get("format") != PACKAGE_FORMAT or type(manifest.get("version")) is not int
+                    or manifest["version"] != PACKAGE_VERSION
+                    or manifest.get("schema") != FORMAT or manifest.get("database") != "experiment.sqlite3"):
+                raise ValueError("Unsupported experiment package manifest")
+            data = archive.read("experiment.sqlite3")
+            if sha256(data).hexdigest() != manifest.get("sha256"):
+                raise ValueError("Experiment database does not match its manifest")
+    except (BadZipFile, KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
+        raise ValueError("Invalid .nuclemu experiment package") from error
     try:
         with closing(sqlite3.connect(":memory:")) as db:
             db.deserialize(data)
             db.execute("PRAGMA query_only=ON")
-            if db.execute("PRAGMA user_version").fetchone()[0] != 1:
-                raise ValueError("Unsupported experiment database version; convert legacy archives explicitly")
+            if db.execute("PRAGMA user_version").fetchone()[0] != PACKAGE_VERSION:
+                raise ValueError("Unsupported experiment database version")
             sqlite_manifest, = db.execute("SELECT data FROM manifest").fetchall()
             doc = json.loads(sqlite_manifest[0])
             doc["rounds"] = [json.loads(row[0]) for row in db.execute("SELECT data FROM rounds ORDER BY idx")]
@@ -530,7 +639,7 @@ def load_package(source):
     except (sqlite3.Error, json.JSONDecodeError, KeyError, TypeError) as error:
         raise ValueError("Invalid portable SQLite experiment") from error
     validate_document(doc)
-    if manifest and (manifest.get("id") != doc["id"] or manifest.get("experiment") != doc["definition"]["id"]):
+    if manifest.get("id") != doc["id"] or manifest.get("experiment") != doc["definition"]["id"]:
         raise ValueError("Manifest identity does not match the experiment database")
     return doc
 
@@ -542,7 +651,7 @@ def _snapshot(product):
     def parts(rows):
         return tuple(Measurement(s["start_s"], s["end_s"], MappingProxyType(dict(s["settings"])),
             MappingProxyType({key: tuple(counts) for key, counts in s["readings"].items()}), s["acquisition"], s.get("origin"),
-            SignalBinding(**s["signal"]) if "signal" in s else None)
+            SignalBinding(**s["signal"]))
             for s in rows)
     metadata = product["snapshot"]
     device = metadata["device"]
@@ -570,23 +679,31 @@ class DecodedMeasurement:
 def _measurement_source(source):
     if not isinstance(source, dict):
         raw = source if isinstance(source, bytes) else Path(source).read_bytes()
-        source = load_package(raw) if raw.startswith((b"PK", b"SQLite format 3")) else load_item(raw)
+        return load_package(raw) if raw.startswith((b"PK", b"SQLite format 3")) else load_item(raw)
     if source.get("format") == FORMAT:
-        validate_document(source)
-        bundle = source
-    elif source.get("format") == ITEM_FORMAT:
-        bundle = load_item((_json(source)+"\n").encode("utf-8"))
-    else:
-        raise ValueError("Expected a portable experiment or saved item")
-    return bundle
+        return validate_document(source)
+    if source.get("format") == ITEM_FORMAT:
+        return _validate_bundle(source)
+    raise ValueError("Unsupported Nuclemu experiment or saved item format")
 
 
-def decode_measurement(source, experiment, device, item_id=None):
-    """Validate a saved measurement for loading, without changing a live session."""
-    return _decode_measurement(_measurement_source(source), experiment, device, item_id)
+def _check_measurement_target(product, current, device):
+    target = next((d for d in current["devices"] if d["id"] == device), None)
+    saved = product["devices"].get(device)
+    if (product["experiment"] != current["id"] or target is None or saved is None
+            or _device_contract(saved) != _device_contract(target)):
+        raise ValueError("Measurement does not match the target experiment, instrument or axis")
 
 
-def _decode_measurement(bundle, experiment, device, item_id):
+def _check_purpose(purpose):
+    if purpose not in ("continuation", "record"):
+        raise ValueError("Measurement purpose must be 'continuation' or 'record'")
+
+
+def decode_measurement(source, experiment, device, item_id=None, *, purpose="continuation"):
+    """Decode a saved item for replacement, continuation or independent analysis."""
+    _check_purpose(purpose)
+    bundle = _measurement_source(source)
     candidates = [i for i in bundle["items"] if i["kind"] == "measurement"]
     if item_id is None:
         if len(candidates) != 1:
@@ -596,18 +713,14 @@ def _decode_measurement(bundle, experiment, device, item_id):
         item = next((i for i in candidates if i["id"] == item_id), None)
         if item is None:
             raise ValueError("Selected measurement is not in the source")
-    restored = resolve_saved_experiment(experiment, bundle["definition"])
-    bound = next((d for d in restored.devices if d.id == device), None)
-    target = next((d for d in experiment.devices if d.id == device), None)
-    product = _measurement_item(item, bundle["definition"], bundle.get("id", bundle.get("package")))["document"]
-    saved = product["devices"].get(device)
-    archived = next((d for d in bundle["definition"]["devices"] if d["id"] == device), None)
-    if (product["experiment"] != experiment.id or bound is None or target is None or saved is None
-            or product["snapshot"]["device"] != device or archived is None
-            or (saved["kind"], saved["channels"]) != (target.kind, target.channels)
-            or (saved["kind"], saved["channels"], archived.get("input")) !=
-               (bound.kind, bound.channels, bound.input)):
-        raise ValueError("Measurement does not match the target experiment and instrument")
+    return _decode_measurement(bundle, describe(experiment), device, item, purpose)
+
+
+def _decode_measurement(bundle, current, device, item, purpose):
+    product = item["document"]
+    _check_measurement_target(product, current, device)
+    if purpose == "continuation" and item["response_context"] != _response_context(current, device):
+        raise ValueError("Saved measurement input or response does not match the current instrument")
     cal = (Calibration.from_document(_item(bundle, item["calibration_id"])["document"])
            if item.get("calibration_id") else None)
     snapshot = replace(_snapshot(product), source=f"{item['source']['package']}:{item['source']['item']}")
@@ -615,8 +728,9 @@ def _decode_measurement(bundle, experiment, device, item_id):
                               item["id"], item["title"])
 
 
-def decode_measurements(source, experiment, devices, record_id=None):
-    """Decode one saved instrument set; old single items stay single items."""
+def decode_measurements(source, experiment, devices, record_id=None, *, purpose="continuation"):
+    """Validate every saved instrument in a record before a group can be changed."""
+    _check_purpose(purpose)
     source = _measurement_source(source)
     if record_id is None:
         choices = [i for i in list_records(source) if i["kind"] == "measurement"]
@@ -626,45 +740,38 @@ def decode_measurements(source, experiment, devices, record_id=None):
     primary = _item(source, record_id)
     if primary["kind"] != "measurement":
         raise ValueError("Selected record is not a measurement")
-    targets = tuple(devices)
+    targets = tuple(devices) if not isinstance(devices, str) else ()
     if not targets or len(set(targets)) != len(targets):
         raise ValueError("Select distinct target instruments")
     if "group" in primary and set(primary["group"]["members"]) != set(targets):
         raise ValueError("Saved instrument group does not match the target")
+    if "group" not in primary and targets != (primary["document"]["snapshot"]["device"],):
+        raise ValueError("A single saved measurement requires exactly its own instrument")
+    current = describe(experiment)
+    current_devices = _named(current["devices"], "instruments")
+    archived_devices = _named(source["definition"]["devices"], "instruments")
+    if any(d not in current_devices or d not in archived_devices
+           or _device_contract(current_devices[d]) != _device_contract(archived_devices[d]) for d in targets):
+        raise ValueError("Saved instrument group does not match the target instrument binding or axis")
     result = []
     for item in _record_items(source, record_id):
         device = item["document"]["snapshot"]["device"]
         if device not in targets:
             raise ValueError("Saved measurement does not match the target instruments")
-        result.append(_decode_measurement(source, experiment, device, item["id"]))
+        result.append(_decode_measurement(source, current, device, item, purpose))
     return tuple(result)
 
 
 def reopen_session(doc, experiment, *, seed=None):
     """Create a fresh idle live session with archived metadata and saved snapshots.
 
-    A new derived random stream starts; unsaved readings are not restored. Legacy definitions remain
-    readable, but must be imported as references into a new compatible course.
+    A new derived random stream starts. Unsaved readings are left out.
     """
     from .acquisition import ConfigurationChange, RoundInfo, SettingChange, TargetChange, WindowChange
     from .core import Session
 
     validate_document(doc)
-    if doc.get("legacy") or experiment.id != doc["definition"]["id"]:
-        raise ValueError("Open historical data for viewing, or import it into a new experiment")
-    experiment = resolve_saved_experiment(experiment, doc["definition"])
-    saved_outputs = {o["id"]: (o.get("channels", 1), o.get("unit", "count"),
-                              o.get("time_unit", "s"), o.get("response", ""))
-                     for o in doc["definition"].get("outputs", ())}
-    current_outputs = {o.id: (o.channels, o.unit, o.time_unit, o.response) for o in experiment.outputs}
-    if saved_outputs != current_outputs:
-        raise ValueError("The current course does not match the archived signal output bindings")
-    current_devices = {d.id: d for d in experiment.devices}
-    for saved in doc["definition"]["devices"]:
-        current = current_devices.get(saved["id"])
-        if (current is None or (saved["kind"], saved["channels"], saved.get("input")) !=
-                (current.kind, current.channels, current.input)):
-            raise ValueError("The current course does not match the archived instrument binding")
+    _check_session_binding(doc["definition"], describe(experiment))
     rounds = []
     for row in doc["rounds"]:
         values = dict(row)
@@ -675,11 +782,9 @@ def reopen_session(doc, experiment, *, seed=None):
         rounds.append(RoundInfo(**values))
     snapshots = []
     for item in doc["items"]:
-        if (item["kind"] != "measurement" or item["source"]["package"] != doc["id"]
-                or item["source"]["item"] != item["id"]):
+        if item["kind"] != "measurement" or not _native_item(item, doc["id"]):
             continue
-        product = _measurement_item(item, doc["definition"], doc["id"])["document"]
-        snapshots.append(_snapshot(product))
+        snapshots.append(_snapshot(item["document"]))
     configuration = doc["configuration"]
     history = tuple(ConfigurationChange(**change) for change in configuration.get("history", ()))
     return Session.reopen(experiment, doc["seed"] if seed is None else seed,
@@ -722,7 +827,7 @@ def _bundle(doc, identity):
             items.append(_item(doc, item["calibration_id"]))
     container = doc.get("id", doc.get("package"))
     return dict(format=ITEM_FORMAT, package=container, definition=doc["definition"],
-                items=deepcopy([_measurement_item(i, doc["definition"], container) for i in items]),
+                items=deepcopy(items),
                 rounds=deepcopy(doc.get("rounds", [])))
 
 
@@ -737,10 +842,7 @@ def _export_record(doc, identity):
 
 def export_item(doc, identity, format="json"):
     """JSON includes the selected item and dependencies; CSV has one metadata line."""
-    if doc.get("format") == ITEM_FORMAT:
-        doc = load_item((_json(doc)+"\n").encode("utf-8"))
-    else:
-        validate_document(doc)
+    doc = _measurement_source(doc)
     bundle = _bundle(doc, _export_record(doc, identity)["id"])
     if format == "json":
         return (_json(bundle) + "\n").encode("utf-8")
@@ -749,24 +851,25 @@ def export_item(doc, identity, format="json"):
     return _export_csv(bundle)
 
 
-_WINDOW_COLUMNS = ("experiment", "device", "window", "channel", "counts", "exposure_s", "parts")
+_WINDOW_COLUMNS = ("experiment", "device", "window", "channel", *PHYSICAL_COLUMNS, "counts", "exposure_s", "parts")
 _SEGMENT_COLUMNS = ("experiment", "device", "start_s", "end_s", "exposure_s", "settings",
-                    "channel", "energy_MeV", "counts", "acquisition")
+                    "channel", *PHYSICAL_COLUMNS, "counts", "acquisition")
 
 
 def _measurement_rows(product, calibration=None):
     if product.get("windows"):
         for window in product["windows"]:
             parts = _json(window["parts"])
+            axis = product["devices"][window["device"]]["axis"]
             for channel, count in enumerate(window["counts"]):
                 yield dict(experiment=product["experiment"], device=window["device"],
                     window=window["number"], channel=channel, counts=count,
                     exposure_s=window["end_exposure_s"]-window["start_exposure_s"],
-                    parts=parts if channel == 0 else "")
+                    parts=parts if channel == 0 else "", **physical_row(axis, calibration, channel))
     else:
         for segment in product["segments"]:
             settings = json.dumps(segment["settings"], sort_keys=True)
-            apply_energy = calibration is not None and calibration.applies_to(segment["settings"])
+            applicable = calibration if calibration is not None and calibration.applies_to(segment["settings"]) else None
             common = dict(experiment=product["experiment"], start_s=segment["start_s"],
                 end_s=segment["end_s"], exposure_s=segment["end_s"]-segment["start_s"],
                 settings=settings, acquisition=segment["acquisition"])
@@ -775,9 +878,10 @@ def _measurement_rows(product, calibration=None):
             if segment.get("signal") is not None:
                 common["signal"] = _json(segment["signal"])
             for device, counts in segment["readings"].items():
+                axis = product["devices"][device]["axis"]
                 for channel, count in enumerate(counts):
                     yield dict(common, device=device, channel=channel, counts=count,
-                        energy_MeV=calibration.energy(channel) if apply_energy and device == calibration.device else "")
+                               **physical_row(axis, applicable, channel))
 
 
 def _export_csv(bundle):
@@ -822,12 +926,22 @@ def load_item(source):
 class _MeasurementCSVReader:
     """Rebuild one instrument from its dispatched rows, then validate the bundle."""
 
-    def __init__(self, product, windowed):
-        self.product, self.windowed = product, windowed
+    def __init__(self, product, calibration):
+        self.product, self.windowed = product, bool(product.get("windows"))
+        self.calibration = calibration
         self.seen, self.groups, self.segments = set(), {}, []
-        if windowed:
+        if self.windowed:
             for window in product["windows"]:
                 window["counts"] = [None] * product["devices"][window["device"]]["channels"]
+
+    def _check_axis(self, row, device, channel):
+        expected = physical_row(self.product["devices"][device]["axis"], self.calibration, channel)
+        if any(row[key] != expected[key] for key in ("quantity", "unit")):
+            raise ValueError("CSV axis disagrees with its saved metadata")
+        coordinate = row["coordinate"]
+        if coordinate != expected["coordinate"] and (
+                expected["coordinate"] == "" or not coordinate or float(coordinate) != expected["coordinate"]):
+            raise ValueError("CSV coordinate disagrees with its saved calibration")
 
     def read(self, row):
         product = self.product
@@ -844,6 +958,7 @@ class _MeasurementCSVReader:
                     or not isclose(float(row["exposure_s"]),
                         window["end_exposure_s"]-window["start_exposure_s"], abs_tol=1e-10)):
                 raise ValueError("CSV window disagrees with its metadata")
+            self._check_axis(row, device, channel)
             self.seen.add((number, channel))
             window["counts"][channel] = int(row["counts"])
             if channel == 0:
@@ -868,6 +983,7 @@ class _MeasurementCSVReader:
             raise ValueError("CSV has duplicate or invalid instrument channels")
         if not isclose(float(row["exposure_s"]), key[2]-key[1], rel_tol=1e-10):
             raise ValueError("CSV exposure disagrees with its time bounds")
+        self._check_axis(row, device, channel)
         self.seen.add((key, channel))
         counts[channel] = int(row["counts"])
 
@@ -885,18 +1001,31 @@ def _load_item(source):
     if text.startswith("# "):
         metadata, body = text.split("\n", 1)
         bundle = json.loads(metadata[2:])
+        _check_bundle_format(bundle)
         # Read each CSV row once, dispatching by existing item UUID when grouped.
         with _csv_field_limit_lock:
             if len(body) > csv.field_size_limit():
                 csv.field_size_limit(len(body))
         reader = csv.DictReader(StringIO(body))
-        grouped = "item" in (reader.fieldnames or ())
+        columns = reader.fieldnames or []
+        if not set(PHYSICAL_COLUMNS) <= set(columns) or len(columns) != len(set(columns)):
+            raise ValueError("Unsupported saved measurement CSV columns")
+        grouped = "item" in columns
         measurements = [i for i in bundle["items"] if i["kind"] == "measurement"]
         if not grouped and len(measurements) != 1:
             raise ValueError("CSV must identify each saved measurement")
-        readers = {i["id"]: _MeasurementCSVReader(i["document"],
-                   bool(i["document"].get("windows")) if grouped else "window" in (reader.fieldnames or ()))
-                   for i in measurements}
+        readers = {}
+        for item in measurements:
+            product = item["document"]
+            if product.get("format") != MEASUREMENT_FORMAT:
+                raise ValueError("Unsupported Nuclemu measurement format")
+            calibration = Calibration.from_document(_item(bundle, item["calibration_id"])["document"]) if item.get("calibration_id") else None
+            readers[item["id"]] = _MeasurementCSVReader(product, calibration)
+        expected = {"item"} if grouped else set()
+        for state in readers.values():
+            expected.update(_WINDOW_COLUMNS if state.windowed else _SEGMENT_COLUMNS)
+        if not expected <= set(columns) or set(columns) - expected - {"origin", "signal"}:
+            raise ValueError("CSV columns disagree with their saved metadata")
         for row in reader:
             identity = row.get("item") if grouped else measurements[0]["id"]
             if identity not in readers:
@@ -906,41 +1035,46 @@ def _load_item(source):
             state.finish()
     else:
         bundle = json.loads(text)
-    if bundle.get("format") != ITEM_FORMAT or not bundle.get("items"):
-        raise ValueError("Expected a portable Nuclemu saved item")
+    return _validate_bundle(bundle)
+
+
+def _check_bundle_format(bundle):
+    if (not isinstance(bundle, dict) or bundle.get("format") != ITEM_FORMAT
+            or not isinstance(bundle.get("items"), list) or not bundle["items"] or "legacy" in bundle):
+        raise ValueError("Unsupported Nuclemu saved item format")
+
+
+def _validate_bundle(bundle):
     # Validate through the same exchange boundary as a complete package.
-    info = bundle["definition"]
-    probe = dict(format=FORMAT, id=bundle["package"], definition=info, seed=0,
-                 device=info["devices"][0]["id"], configuration=dict(time_s=0, settings={}),
-                 instruments={}, analysis={}, rounds=bundle.get("rounds", []), items=bundle["items"])
-    validate_document(probe)
+    _check_bundle_format(bundle)
+    try:
+        info = bundle["definition"]
+        probe = dict(format=FORMAT, id=bundle["package"], definition=info, seed=0,
+                     device=info["devices"][0]["id"], configuration=dict(time_s=0, settings={}),
+                     instruments={}, analysis={}, rounds=bundle.get("rounds", []), items=bundle["items"])
+        validate_document(probe)
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError("Incomplete or invalid Nuclemu saved item") from error
     return bundle
 
 
 def import_item(target, source, identity):
     """Append an independent copy with new UUIDs. Equal titles never replace data."""
     validate_document(target)
+    source = target if source is target else _measurement_source(source)
     if any(identity in item.get('group', {}).get('items', ())[1:] for item in source['items']):
         raise ValueError('Select the whole-instrument primary record, not a companion item')
     bundle = _bundle(source, identity)
-    if bundle.get("format") != ITEM_FORMAT:
-        raise ValueError("Expected a package or saved item bundle")
     if bundle["definition"]["id"] != target["definition"]["id"]:
         raise ValueError("Reference belongs to a different experiment")
-    chosen = next((i for i in bundle["items"] if i["id"] == identity), None)
-    if chosen is None:
-        raise ValueError("Selected item is not in the source file")
-    copied = deepcopy(bundle["items"])
+    copied = bundle["items"]
     remap = {item["id"]: str(uuid4()) for item in copied}
-    devices = {d["id"]: d for d in target["definition"]["devices"]}
     for item in copied:
         if item["kind"] == "measurement":
-            for key, device in item["document"]["devices"].items():
-                if key not in devices or any(devices[key][field] != device[field] for field in ("kind", "channels")):
-                    raise ValueError("Imported measurement belongs to a different instrument configuration")
+            product = item["document"]
+            _check_measurement_target(product, target["definition"], product["snapshot"]["device"])
         old = item["id"]
         item["id"] = remap[old]
-        item.setdefault("source", dict(package=bundle["package"], item=old))
         if item.get("calibration_id"):
             item["calibration_id"] = remap[item["calibration_id"]]
         if "group" in item:
@@ -984,116 +1118,3 @@ def package_download(doc):
 
 def save_item(path, doc, identity, format=None):
     _save_bytes(path, export_item(doc, identity, format or Path(path).suffix.lower().lstrip(".")))
-
-
-def convert_archive(database, identifier):
-    """Convert one independent legacy SQLite record without using live setters."""
-    try:
-        return _convert_archive(database, identifier)
-    except (sqlite3.Error, KeyError, TypeError, json.JSONDecodeError) as error:
-        raise ValueError("Invalid legacy SQLite archive") from error
-
-
-def list_legacy_archives(database):
-    """List available archive ids without creating or modifying a local store."""
-    try:
-        with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            if db.execute("PRAGMA user_version").fetchone()[0] != 0:
-                raise ValueError("Expected an existing legacy archive database")
-            return [dict(id=i, kind=k, title=t, time_s=s, updated=u) for i, k, t, s, u in db.execute(
-                "SELECT id,kind,title,time_s,updated FROM archives ORDER BY updated DESC,rowid DESC")]
-    except sqlite3.Error as error:
-        raise ValueError("Invalid legacy SQLite archive") from error
-
-
-def _convert_archive(database, identifier):
-    path = Path(database).resolve()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        db.execute("BEGIN")
-        row = db.execute("SELECT metadata FROM archives WHERE id=?", (identifier,)).fetchone()
-        if row is None:
-            raise ValueError("Legacy archive was not found")
-        old = json.loads(row[0])
-        rows = list(db.execute("SELECT idx,data FROM segments WHERE archive=? ORDER BY idx", (identifier,)))
-        if [r[0] for r in rows] != list(range(len(rows))):
-            raise ValueError("Legacy archive is missing measurement segments")
-        old["product"]["segments"] = [json.loads(r[1]) for r in rows]
-    return archive_package(old, identifier)
-
-
-def archive_package(old, identifier, *, original=None):
-    """Convert a consistent archive document without touching its source store."""
-    if original is not None:
-        return _resave_archive(old, original)
-    info, product = old["definition"], old["product"]
-    identity = str(uuid4())
-    doc = dict(format=FORMAT, id=identity, definition=info, seed=product["seed"],
-               device=old["device"], configuration=dict(initial_settings=deepcopy(old["settings"]),
-               initial_outputs={}, history=[], settings=deepcopy(old["settings"]), output_enabled={},
-               time_s=old["time_s"]), rounds=[], instruments={}, analysis={}, items=[],
-               legacy=dict(archive=identifier, document=deepcopy(old)))
-    calibrations = {}
-    for key, fields in old.get("calibrations", {}).items():
-        calibrations[key] = cache_calibration(doc, Calibration(**fields))
-    references = {}
-    for index, segment in enumerate(product["segments"]):
-        for device, counts in segment["readings"].items():
-            item_id = str(uuid4())
-            acquisition = segment.get("acquisition", index + 1)
-            selected = dict(product, devices={device: product["devices"][device]},
-                segments=[dict(segment, readings={device: counts})],
-                snapshot=dict(id=index + 1, device=device, acquisition=acquisition,
-                              time_s=segment["end_s"], exposure_s=segment["end_s"] - segment["start_s"]))
-            item = dict(id=item_id, kind="measurement", title=f"{device} · measurement {index + 1}",
-                        source=dict(package=identity, item=item_id, archive=identifier), document=selected)
-            if device in calibrations:
-                cal = _item(doc, calibrations[device])
-                if Calibration.from_document(cal["document"]).applies_to(segment["settings"]):
-                    item["calibration_id"] = calibrations[device]
-            doc["items"].append(_measurement_item(item, info, identity))
-            references[index, device] = item_id
-    for device, selection in old.get("analysis", {}).items():
-        doc["analysis"][device] = deepcopy(selection)
-        for key in ("selected", "reference", "background"):
-            index = selection.get(key)
-            doc["analysis"][device][key] = references.get((index, device)) if index is not None else None
-    validate_document(doc)
-    return doc
-
-
-def _resave_archive(old, original):
-    """Keep identities and extra items of a converted read-only package."""
-    doc = deepcopy(original)
-    previous = original['legacy']['document']
-    archive_id = original['legacy']['archive']
-    doc['legacy']['document'] = deepcopy(old)
-    doc['device'] = old['device']
-    native = [item for item in doc['items'] if item['kind'] == 'measurement'
-              and item.get('source', {}).get('archive') == archive_id
-              and item['source']['package'] == doc['id']
-              and item['source']['item'] == item['id']]
-    for device, selection in old.get('analysis', {}).items():
-        before = previous.get('analysis', {}).get(device, {})
-        target = doc['analysis'].setdefault(device, {})
-        for key, value in selection.items():
-            if key in before and value == before[key]:
-                continue
-            if key in ('selected', 'reference', 'background') and value is not None:
-                matches = [item['id'] for item in native if device in item['document']['devices']
-                           and item['document'].get('snapshot', {}).get('id') == value + 1]
-                if len(matches) != 1:
-                    raise ValueError('历史分析引用与原文件不一致，请重新查看记录。')
-                value = matches[0]
-            target[key] = deepcopy(value)
-    for device, fields in old.get('calibrations', {}).items():
-        calibration = Calibration(**fields)
-        before = previous.get('calibrations', {}).get(device)
-        if before is not None and calibration == Calibration(**before):
-            continue
-        identity = cache_calibration(doc, calibration)
-        for item in native:
-            product = item['document']
-            if device in product['devices'] and all(calibration.applies_to(s['settings']) for s in product['segments']):
-                item['calibration_id'] = identity
-    validate_document(doc)
-    return doc

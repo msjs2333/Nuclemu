@@ -1,102 +1,107 @@
-"""Saving before replacement must finish the old archive transaction first."""
+"""Explicit file save and replacement preserve the previous session until confirmed."""
+
 from base64 import b64encode
 from copy import deepcopy
+from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from nuclemu.catalog import discover
 from nuclemu.core import Session
-from nuclemu.exchange import capture_session, package_bytes
+from nuclemu.exchange import capture_session, load_package, package_bytes
 from nuclemu.web_session import Application
-from tests.legacy_web_fixture import legacy_course
+from tests.test_web_portable import version_one_package
 
 
 class ReplaceSaveTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.folder = folder.name
+        self.folder = Path(folder.name)
         self.now = 0
         self.definitions = discover()
-        old = legacy_course('alpha')
-        self.definitions[old.id] = old
         self.app = Application(self.definitions, self.folder, lambda: self.now)
-        self.app.open(dict(experiment=old.id))
-        self.call('start', duration=2)
-        self.now = 1
-        self.call('save', exit=False)
-        self.original_id = self.app.lab.archive_id
-        self.original = deepcopy(self.app.store.read(self.original_id))
-        self.app.lab = None
-        self.app.open(dict(archive=self.original_id))
-        self.call('analysis', roi=[12, 34])
-        self.token = self.call('freeze')['confirmation_id']
-        self.replacement = package_bytes(capture_session(Session(self.definitions['beta'])))
+        self.app.open(dict(experiment="alpha", seed=187))
+        self.call("configure", values={"source_present": 1})
+        self.call("output", output="alpha_detector", enabled=True)
+        self.call("start", device="mca", duration=10, window_s=1.5)
+        self.now = 1.5
+        self.call("snapshot", device="mca")
+        self.call("analysis", roi=[12, 34])
+        self.token = self.call("freeze")["confirmation_id"]
+        self.replacement = package_bytes(capture_session(Session(self.definitions["beta"])))
 
     def call(self, action, **fields):
-        return self.app.request('/api/action', dict(session=self.app.lab.id, action=action, **fields))
+        return self.app.request("/api/action", dict(session=self.app.lab.id, action=action, **fields))
 
-    def replace(self, *, save, raw=None):
-        return self.app.request('/api/replace_package', dict(session=self.app.lab.id,
+    def download(self):
+        return self.app.request("/api/download", dict(session=self.app.lab.id, scope="experiment"))[2]
+
+    def replace(self, *, save=False, raw=None):
+        return self.app.request("/api/replace_package", dict(session=self.app.lab.id,
             confirmation_id=self.token, save=save,
             file=b64encode(self.replacement if raw is None else raw).decode()))
 
-    def test_save_replacement_creates_reopenable_copy_with_current_roi(self):
-        old_lab = self.app.lab
-        state = self.replace(save=True)
-        self.assertEqual(state['experiment'], 'beta')
-        copied = self.app.store.read(old_lab.archive_id)
-        self.assertNotEqual(old_lab.archive_id, self.original_id)
-        self.assertEqual(copied['analysis']['mca']['roi'], [12, 34])
-        self.assertEqual(self.app.store.read(self.original_id), self.original)
+    def current(self):
+        lab = self.app.lab
+        return (lab.work.session.instrument("mca"), lab.work.session.records,
+                lab.work.session.snapshots, lab.work.session._rng.getstate(),
+                deepcopy(lab.analysis), deepcopy(lab.exchange.document),
+                lab.confirmation_id, lab.frozen)
+
+    def test_explicit_save_creates_reopenable_copy_with_current_roi_and_partial_exposure(self):
+        lab = self.app.lab
+        before = self.current()
+        saved = self.folder / "alpha.nuclemu"
+        saved.write_bytes(self.download())
+        self.assertEqual(self.current(), before)
+        self.assertIs(self.app.lab, lab)
+        self.assertEqual(self.replace()["experiment"], "beta")
+
+        document = load_package(saved)
+        measurement = document["items"][0]["document"]
+        self.assertEqual(measurement["snapshot"]["exposure_s"], 1.5)
+        self.assertEqual(measurement["segments"][-1]["end_s"], 1.5)
+        self.assertEqual(document["analysis"]["mca"]["roi"], [12, 34])
         reopened = Application(self.definitions, self.folder, lambda: self.now)
-        result = reopened.open(dict(archive=old_lab.archive_id))
-        self.assertEqual(result['analysis']['roi'], [12, 34])
-        self.assertEqual(result['product'], self.original['product'])
+        state = reopened.request("/api/open_package", {"file": b64encode(saved.read_bytes()).decode()})
+        self.assertEqual(state["analysis"]["roi"], [12, 34])
+        self.assertEqual(tuple(state["selected_observation"]["counts"]), lab.work.session.snapshots[0].counts)
+        self.assertEqual(state["selected_observation"]["exposure_s"], 1.5)
+        self.assertFalse(state["running"])
 
-    def test_write_failure_keeps_old_session_and_confirmation_for_return(self):
+    def test_failed_download_keeps_old_session_and_confirmation_for_return(self):
         lab = self.app.lab
-        before = deepcopy(lab.document())
-        with patch.object(self.app.store, 'write', side_effect=OSError('archive disk failed')):
-            with self.assertRaisesRegex(OSError, 'archive disk failed'):
-                self.replace(save=True)
+        before = self.current()
+        with patch("nuclemu.web_exchange.WebExchange.download_package",
+                   side_effect=OSError("package write failed")):
+            with self.assertRaisesRegex(OSError, "package write failed"):
+                self.download()
         self.assertIs(self.app.lab, lab)
-        self.assertEqual(lab.document(), before)
-        self.assertEqual(lab.confirmation_id, self.token)
-        self.assertTrue(lab.frozen)
-        self.assertEqual(self.app.store.read(self.original_id), self.original)
-        self.call('continue', confirmation_id=self.token)
-        self.assertFalse(lab.frozen)
-        self.assertEqual(self.app.state()['analysis']['roi'], [12, 34])
+        self.assertEqual(self.current(), before)
+        self.call("continue", confirmation_id=self.token)
+        self.now += 1
+        state = self.app.state()
+        self.assertFalse(state["frozen"])
+        self.assertEqual(state["instruments"]["mca"]["exposure_s"], 2.5)
+        self.assertEqual(state["analysis"]["roi"], [12, 34])
 
-    def test_live_old_protocol_saves_the_last_partial_exposure_before_replacement(self):
-        self.app.lab = None
-        self.app.open(dict(experiment='legacy_alpha'))
-        self.call('start', duration=10)
-        self.now += 1.5
-        self.call('analysis', roi=[12, 34])
-        self.token = self.call('freeze')['confirmation_id']
+    def test_old_replacement_is_rejected_before_discard_and_save_requires_download(self):
         lab = self.app.lab
-        self.replace(save=True)
-        copied = self.app.store.read(lab.archive_id)
-        self.assertEqual(copied['analysis']['mca']['roi'], [12, 34])
-        self.assertEqual(copied['product']['segments'][-1]['end_s'], 1.5)
-        self.assertEqual(self.app.store.read(self.original_id), self.original)
-
-    def test_bad_replacement_is_rejected_before_writing_and_discard_skips_copy(self):
-        lab = self.app.lab
-        with patch.object(self.app.store, 'write') as writing:
-            with self.assertRaises(ValueError):
-                self.replace(save=True, raw=b'bad experiment file')
-            writing.assert_not_called()
+        before = self.current()
+        old, database = version_one_package(load_package(self.replacement))
+        for raw in (old, database, b"bad experiment file"):
+            with self.subTest(signature=raw[:4]), self.assertRaises(ValueError):
+                self.replace(raw=raw)
+            self.assertEqual(self.current(), before)
+        with self.assertRaisesRegex(ValueError, r"下载.*实验文件"):
+            self.replace(save=True)
         self.assertIs(self.app.lab, lab)
-        self.assertEqual(lab.confirmation_id, self.token)
-        self.assertEqual(self.replace(save=False)['experiment'], 'beta')
-        archives = [r for r in self.app.store.list() if r['kind'] == 'archive']
-        self.assertEqual([r['id'] for r in archives], [self.original_id])
-        self.assertEqual(self.app.store.read(self.original_id), self.original)
+        self.assertEqual(self.current(), before)
+        self.assertEqual(self.replace()["experiment"], "beta")
+        self.assertEqual(list(self.folder.iterdir()), [])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

@@ -108,30 +108,33 @@ class CounterGroupBrowserTests(unittest.TestCase):
             expect(panel.locator('.window-reading strong')).to_have_text('0')
         self.screenshot('whole-counter-restored')
 
-    def test_historical_single_window_package_keeps_instrument_and_file_controls(self):
+    def test_declared_single_window_package_keeps_instrument_and_file_controls(self):
         from dataclasses import replace
         from pathlib import Path
         from nuclemu.core import Session
         from nuclemu.exchange import capture_session, package_bytes
         from nuclemu.experiments import beta
-        current=beta.EXPERIMENT
-        old=replace(current, devices=(replace(current.devices[0],input=beta.DETECTOR_OUTPUT),),
-                    outputs=(replace(current.outputs[0],response=beta.LEGACY_SHARED_RESPONSE),),
-                    components=(), connections=(), model=beta.sample_shared_counts, restore_definition=None)
-        session=Session(old,seed=187)
-        session.set_output(beta.DETECTOR_OUTPUT,True)
+
+        current = beta.EXPERIMENT
+        output = current.outputs[0]
+        single = replace(current, id='single-window', devices=(current.devices[0],),
+                         outputs=(output,), components=(), connections=(), particle_flow=None,
+                         model=lambda settings, start, end, rng: {output.id: [1]})
+        self.server.app.definitions[single.id] = single
+        session = Session(single, seed=187)
+        session.set_output(output.id, True)
         session.start(1)
         session.advance(1)
         session.snapshot('counter')
-        path=Path(self.folder.name,'single-window.nuclemu')
+        path = Path(self.folder.name, 'single-window.nuclemu')
         path.write_bytes(package_bytes(capture_session(session)))
-        self.page.locator('#open-package').set_input_files(path)
+        fixtures.open_package(self, path)
         self.page.locator('[data-page=instrument]').click()
         expect(self.page.locator('.counter-window')).to_have_count(1)
         expect(self.page.locator('#device')).to_have_count(0)
         expect(self.page.locator('#window-size')).to_be_visible()
         expect(self.page.locator('#clear')).to_be_enabled()
-        expect(self.page.get_by_role('button',name='从文件选择')).to_be_enabled()
-        self.action('start',lambda:self.page.locator('#start').click())
-        self.now=1
+        expect(self.page.get_by_role('button', name='从文件选择')).to_be_enabled()
+        self.action('start', lambda: self.page.locator('#start').click())
+        self.now = 1
         expect(self.page.locator('.counter-window tbody tr')).to_have_count(1)

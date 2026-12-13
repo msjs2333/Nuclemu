@@ -35,7 +35,7 @@ class SpectrumAnalysisTests(unittest.TestCase):
         self.call('start')
 
     def calibration(self, energy):
-        self.lab.work.apply_calibration(Calibration('alpha', 'mca', 1024, 0, 0, 1000, energy))
+        self.lab.work.apply_calibration(Calibration('alpha', 'mca', 1024, 0, 0, 1000, energy, quantity='energy', unit='MeV'))
 
     def test_only_explicit_calculation_changes_the_frozen_result(self):
         self.start()
@@ -51,7 +51,7 @@ class SpectrumAnalysisTests(unittest.TestCase):
         self.assertEqual(result['exposure_s'], 3)
         self.assertEqual(result['readout']['roi_counts'], sum(counts[900:930]))
         self.assertEqual(result['readout']['centroid'], roi_centroid(counts, 900, 929))
-        self.assertAlmostEqual(result['readout']['energy_MeV'], result['readout']['centroid'] * .006)
+        self.assertAlmostEqual(result['readout']['coordinate'], result['readout']['centroid'] * .006)
         self.now = 4
         self.call('configure', values={'foil_count': 5})
         self.call('analysis', roi=[764, 794], rate_axis=True)
@@ -66,9 +66,9 @@ class SpectrumAnalysisTests(unittest.TestCase):
         self.assertNotEqual(updated['id'], frozen['id'])
         self.assertEqual(updated['exposure_s'], 5)
         self.assertEqual(updated['roi'], (764, 794))
-        self.assertEqual(updated['calibration']['energy2'], 3)
+        self.assertEqual(updated['calibration']['value2'], 3)
         self.assertGreater(updated['readout']['roi_counts'], 0)
-        self.assertEqual(frozen['calibration']['energy2'], 6)
+        self.assertEqual(frozen['calibration']['value2'], 6)
         self.assertEqual(frozen['counts'], counts)
         self.assertEqual(self.lab.work.session.snapshots, ())
 
@@ -78,7 +78,7 @@ class SpectrumAnalysisTests(unittest.TestCase):
         self.assertEqual(empty['counts'], (0,) * 1024)
         self.assertEqual(empty['readout']['roi_counts'], 0)
         self.assertIsNone(empty['readout']['centroid'])
-        self.assertIsNone(empty['readout']['energy_MeV'])
+        self.assertIsNone(empty['readout']['coordinate'])
         self.assertIsNone(empty['readout']['rate'])
         self.assertEqual(self.lab.work.session._rng.getstate(), random_state)
         self.start()
@@ -90,7 +90,7 @@ class SpectrumAnalysisTests(unittest.TestCase):
         peak = self.calculate()
         self.assertGreater(peak['readout']['roi_counts'], 0)
         self.assertIsNotNone(peak['readout']['centroid'])
-        self.assertIsNone(peak['readout']['energy_MeV'])
+        self.assertIsNone(peak['readout']['coordinate'])
         self.assertIsNone(peak['calibration'])
 
     def test_saved_spectrum_selection_and_clear_do_not_rewrite_an_analysis(self):

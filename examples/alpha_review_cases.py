@@ -44,11 +44,11 @@ def write_cases(directory, seed=187):
         doc = capture_session(session)
         measurement = next(item for item in doc["items"] if item["kind"] == "measurement")
         measurement["title"] = name
-        calibration = Calibration("alpha", "mca", 1024, 0, 0, 1000, maximum_mev)
+        calibration = Calibration("alpha", "mca", 1024, 0, 0, 1000, maximum_mev, quantity="energy", unit="MeV")
         identity = cache_calibration(doc, calibration, title=f"1000 channels = {maximum_mev} MeV")
         bind_calibration(doc, measurement["id"], identity)
         doc["analysis"] = {"mca": dict(selected=measurement["id"], reference=None,
-                                       background=None, roi=[900, 929], energy_axis=True, rate_axis=False)}
+                                       background=None, roi=[900, 929], physical_axis=True, rate_axis=False)}
         save_package(directory / (name + ".nuclemu"), doc)
         save_item(directory / (name + ".json"), doc, measurement["id"])
         save_item(directory / (name + "-calibration.json"), doc, identity)
@@ -56,7 +56,8 @@ def write_cases(directory, seed=187):
         summaries.append(dict(name=name, seed=seed, total_counts=sum(snapshot.counts),
             exposure_s=snapshot.exposure_s, roi=[900, 929],
             roi_counts=sum(snapshot.counts[900:930]), centroid_channel=center,
-            energy_MeV=None if center is None else calibration.energy(center),
+            quantity=calibration.quantity, unit=calibration.unit,
+            coordinate=None if center is None else calibration.coordinate(center),
             calibration=calibration.document(),
             segments=[dict(settings=dict(segment.settings), exposure_s=segment.exposure_s,
                            total_counts=sum(segment.readings["mca"])) for segment in snapshot.segments]))

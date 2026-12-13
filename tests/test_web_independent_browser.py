@@ -67,23 +67,7 @@ class IndependentWebBrowserTests(unittest.TestCase):
         self.assertTrue(session.instrument('a').running)
         self.assertFalse(session.instrument('b').running)
         self.assertEqual([snapshot.exposure_s for snapshot in session.snapshots], [1, 2.5])
-        self.assertEqual(self.server.app.catalog()['archives'], [])
 
-    def test_legacy_shared_gate_course_still_reads_and_stops(self):
-        self.enter('records-test')
-        self.page.locator("[data-page='instrument']").click()
-        expect(self.page.locator('#detector-output')).to_have_count(0)
-        self.page.locator('#start').click()
-        expect(self.page.locator('#stop')).to_be_enabled()
-        self.now = 1.25
-        self.page.locator('#device').select_option('right')
-        expect(self.page.locator('#stop')).to_be_enabled()
-        expect(self.page.locator('#counts tbody tr td').nth(1)).to_have_text('7')
-        self.page.locator('#stop').click()
-        expect(self.page.locator('#start')).to_be_enabled()
-        self.assertFalse(self.server.app.lab.work.session.running)
-        product = self.server.app.lab.work.product()
-        self.assertEqual(set(product['segments'][0]['readings']), {'left', 'right'})
 
 
 if __name__ == '__main__':

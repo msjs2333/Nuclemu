@@ -128,16 +128,16 @@ class WindowExchangeTests(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     decoded.snapshot.segments[0].settings["foil"] = 1
 
-    def test_old_aggregate_keeps_unknown_prefix_without_inventing_windows(self):
+    def test_aggregate_keeps_unknown_prefix_without_inventing_windows(self):
         experiment = course()
         source = Session(experiment)
         source.set_output("detector", True)
         source.start(3, device="a")
         source.advance(3)
         source.snapshot("a")
-        old = capture_session(source)
-        del old["items"][0]["document"]["windows"]
-        decoded = decode_measurement(old, experiment, "a")
+        aggregate = capture_session(source)
+        del aggregate["items"][0]["document"]["windows"]
+        decoded = decode_measurement(aggregate, experiment, "a")
         target = Session(experiment)
         target.set_output("detector", True)
         target.load_measurement("a", decoded.snapshot)
