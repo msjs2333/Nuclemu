@@ -1,4 +1,4 @@
-import {onBeforeUnmount, onMounted, ref, shallowRef} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef} from 'vue'
 import {api, ApiError, downloadExperiment, errorMessage, filePayload} from './api'
 import type {Act, Catalog, Open, Page, State, Segment} from './types'
 
@@ -19,8 +19,11 @@ function pageName(hash: string): Page {
 export function useSession() {
   const state = shallowRef<State | null>(null)
   const catalog = shallowRef<Catalog>()
-  const page = ref<Page>('setup'), confirming = ref(false), error = ref(''), message = ref('')
-  let confirmationId: number | null = null, dismissedConfirmationId: number | null = null
+  const page = ref<Page>('setup'), error = ref(''), message = ref('')
+  const confirmation = shallowRef<{id: number; file?: File} | null>(null)
+  const confirming = computed(() => confirmation.value !== null)
+  const replacing = computed(() => !!confirmation.value?.file)
+  let dismissedConfirmationId: number | null = null
   let tail: Promise<unknown> = Promise.resolve(), pending = 0, revision = 0, polling = false
   let interval: number
   let pollError = ''
@@ -56,13 +59,16 @@ export function useSession() {
     }
     const accepted = {...next, product, counter_windows: counterWindows}
     state.value = accepted
-    if (!next.frozen) {
-      confirming.value = false
-      confirmationId = dismissedConfirmationId = null
+    if (!next.frozen || next.confirmation_id === null) {
+      confirmation.value = null
+      dismissedConfirmationId = null
+    } else if (confirmation.value?.file && confirmation.value.id !== next.confirmation_id) {
+      // The selected file belonged only to the round that another page cancelled.
+      confirmation.value = null
+      dismissedConfirmationId = next.confirmation_id
     } else if (!confirming.value && next.confirmation_id !== dismissedConfirmationId) {
       // A visible confirmation retains its own round even if another tab starts a new one.
-      confirmationId = next.confirmation_id
-      confirming.value = true
+      confirmation.value = {id: next.confirmation_id}
     }
     return accepted
   }
@@ -115,25 +121,14 @@ export function useSession() {
       history.pushState({id: next.id, page: 'instrument'}, '', labUrl())
     })
   }
-  function replacePackage(file: File, save: boolean) {
-    const session = state.value?.id, round = confirmationId
-    return serial(async () => {
-      if (!session || !confirming.value) throw Error('请先确认是否替换当前实验。')
-      const next = await api<Snapshot>('replace_package', {session, confirmation_id: round, save, file: await filePayload(file)})
-      confirming.value = false
-      confirmationId = dismissedConfirmationId = null
-      enter(next, 'instrument')
-      history.replaceState({id: next.id, page: 'instrument'}, '', labUrl())
-    })
-  }
-  function askExit() {
+  function askExit(file?: File) {
     const session = state.value?.id
     return serial(async () => {
       if (!state.value || confirming.value) return
-      await action('freeze', {}, session)
-      confirmationId = state.value.confirmation_id
+      const frozen = await action('freeze', {}, session)
+      if (frozen?.confirmation_id == null) return
       dismissedConfirmationId = null
-      confirming.value = true
+      confirmation.value = {id: frozen.confirmation_id, file}
     })
   }
   async function confirmationAction(name: string, fields: Record<string, unknown>, session: string | undefined, round: number | null) {
@@ -144,35 +139,41 @@ export function useSession() {
         if (latest && latest.confirmation_id !== round) {
           accept(latest)
           dismissedConfirmationId = latest.confirmation_id
-          confirming.value = false
-          confirmationId = null
+          confirmation.value = null
         }
       }
       throw e
     }
   }
   async function downloadForExit() {
-    const session = state.value?.id, round = confirmationId
-    if (!session || round === null) return false
-    await downloadExperiment(session, round)
-    return session === state.value?.id && round === confirmationId
+    const session = state.value?.id, round = confirmation.value
+    if (!session || !round) return false
+    await downloadExperiment(session, round.id)
+    return session === state.value?.id && round === confirmation.value
   }
   function cancelExit() {
-    const session = state.value?.id, round = confirmationId
+    const session = state.value?.id, round = confirmation.value
     return serial(async () => {
-      await confirmationAction('continue', {}, session, round)
-      confirming.value = false
-      confirmationId = null
+      if (!round || round !== confirmation.value) return
+      await confirmationAction('continue', {}, session, round.id)
     })
   }
   function finish() {
-    const session = state.value?.id, round = confirmationId
+    const session = state.value?.id, round = confirmation.value
     return serial(async () => {
-      if (!state.value || !confirming.value) return
-      await confirmationAction('discard', {}, session, round)
+      if (!session || !round || round !== confirmation.value) return
+      if (round.file) {
+        const next = await api<Snapshot>('replace_package', {
+          session, confirmation_id: round.id, save: false, file: await filePayload(round.file),
+        })
+        enter(next, 'instrument')
+        history.replaceState({id: next.id, page: 'instrument'}, '', labUrl())
+        return
+      }
+      await confirmationAction('discard', {}, session, round.id)
       state.value = null
-      confirming.value = false
-      confirmationId = dismissedConfirmationId = null
+      confirmation.value = null
+      dismissedConfirmationId = null
       document.title = 'Nuclemu · 核物理实验台'
       history.replaceState(null, '', '/')
       await loadCatalog()
@@ -229,7 +230,8 @@ export function useSession() {
           const server = await api<{id: string} | null>('state').catch(() => undefined)
           if (server !== undefined && server?.id !== current.id && revision === tag) {
             state.value = null
-            confirming.value = false
+            confirmation.value = null
+            dismissedConfirmationId = null
             document.title = 'Nuclemu · 核物理实验台'
             history.replaceState(null, '', '/')
             await report(loadCatalog)
@@ -252,5 +254,5 @@ export function useSession() {
     window.removeEventListener('pageshow', resume)
     window.removeEventListener('popstate', navigate)
   })
-  return {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, downloadForExit, cancelExit, finish, setPage}
+  return {state, catalog, page, confirming, replacing, message, error, act, report, open, openPackage, askExit, downloadForExit, cancelExit, finish, setPage}
 }

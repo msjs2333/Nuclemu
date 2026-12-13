@@ -671,6 +671,10 @@ class WebLab:
                 applied = dict(duration_s=state.duration_s, count_limit=state.count_limit)
                 if individual:
                     applied['window_s'] = state.next_window_s if state.next_window_s is not None else state.window_s
+                # Editing a window and editing the acquisition target are independent.
+                # Starting still checks the full preset returned by the preceding edit.
+                if action == 'instrument_config' and isinstance(preset, dict):
+                    applied = {key: value for key, value in applied.items() if key in preset or key in data}
                 if applied != preset or any(type(value) is bool for value in preset.values()):
                     raise ValueError('采集设置已改变，请核对后重新应用。')
         if action == 'window_config':

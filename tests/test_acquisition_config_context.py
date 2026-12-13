@@ -37,6 +37,23 @@ class AcquisitionConfigContextTests(unittest.TestCase):
         self.act('instrument_config', device='mca', duration_s=30)
         self.assertEqual(self.app.lab.work.session.instrument('mca').duration_s, 30)
 
+    def test_single_preset_patches_check_only_their_own_fields(self):
+        self.app.open({'experiment': 'alpha'})
+        self.act('instrument_config', device='mca', duration_s=10, window_s=1)
+        self.act('instrument_config', device='mca', window_s=5, expected={'window_s': 1})
+        updated = self.act('instrument_config', device='mca', duration_s=20,
+                           expected={'duration_s': 10, 'count_limit': None})
+        self.assertEqual(updated['instrument']['window_s'], 5)
+        updated = self.act('instrument_config', device='mca', window_s=7, expected={'window_s': 5})
+        self.assertEqual(updated['instrument']['duration_s'], 20)
+        before = self.unchanged()
+        for expected in ({'window_s': 5}, {'duration_s': 20}):
+            with self.assertRaisesRegex(ValueError, '采集设置已改变'):
+                self.act('instrument_config', device='mca', window_s=9, expected=expected)
+        with self.assertRaisesRegex(ValueError, '采集设置已改变'):
+            self.act('start', device='mca', expected={'window_s': 7})
+        self.assertEqual(self.unchanged(), before)
+
     def test_pending_window_compared_as_applied_next_value(self):
         self.app.open({'experiment': 'alpha'})
         self.act('instrument_config', device='mca', window_s=5)

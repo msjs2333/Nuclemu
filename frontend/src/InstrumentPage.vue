@@ -7,7 +7,7 @@ import CounterPanel from './CounterPanel.vue'
 import SpectrumPanel from './SpectrumPanel.vue'
 import type {Act, State} from './types'
 
-const props = defineProps<{state: State; act: Act}>()
+const props = defineProps<{active: boolean; state: State; act: Act}>()
 const emit = defineEmits<{task: [fn: () => Promise<void>]; acquisitionSettings: []; loadMeasurement: [device: string, source: 'cache' | 'file']}>()
 const mode = ref('manual'), duration = ref(10), countLimit = ref(100), windowSize = ref(1)
 const tool = ref<'acquisition' | 'analysis'>('acquisition')
@@ -21,7 +21,7 @@ function toolKey(event: KeyboardEvent) {
 }
 const clearBusy = ref(false)
 const clearDialog = ref<HTMLDialogElement>()
-const clearing = ref<{session: string; device: string; context: string; label: string; token: number | string; exposure: number; component?: string; exposures?: Record<string, number>} | null>(null)
+const clearing = ref<{session: string; device: string; label: string; token: number | string; exposure: number; component?: string; exposures?: Record<string, number>} | null>(null)
 const selector = ref<HTMLSelectElement>()
 const workspace = ref<HTMLElement>()
 const controlsWidth = ref(360)
@@ -63,6 +63,10 @@ function nameMeasurement() {
       const begun = await props.act('begin_snapshot_group', {component, device, acquisitions}, session)
       const pending = begun?.pending_snapshot
       if (props.state.id !== session || !pending) return
+      if (!props.active) {
+        await props.act('cancel_snapshot_group', {token: pending.token}, session)
+        return
+      }
       saveContext = {session, token: pending.token}
       saveExposures.value = pending.exposures
       measurementName.value = name
@@ -97,7 +101,12 @@ function cancelMeasurement() {
     }
   })
 }
-watch(() => props.state.id, () => { saveDialog.value?.close(); saveContext = null })
+watch(() => props.active, active => {
+  if (!active && saveDialog.value?.open) {
+    saveDialog.value.close()
+    cancelMeasurement()
+  }
+})
 onBeforeUnmount(() => {
   const context = saveContext
   if (context) void props.act('cancel_snapshot_group', {token: context.token}, context.session).catch(() => {})
@@ -114,42 +123,70 @@ const hasExposure = computed(() => group.value ? group.value.devices!.some(id =>
 const status = computed(() => group.value ? groupRunning.value ? '采集中' : hasExposure.value ? '暂停' : '等待开始' : props.state.running ? '采集中' : props.state.instrument?.clearing ? '清空确认中'
   : ['time_limit', 'count_limit'].includes(props.state.instrument?.stop_reason ?? '') ? '到限暂停'
   : props.state.instrument?.acquisition ? '手动暂停' : '等待开始')
-const formEdited = ref(false), formConflict = ref(false), acquisitionError = ref('')
+const targetEdited = ref(false), windowEdited = ref(false)
+const formConflict = ref(false), acquisitionError = ref('')
 const applyingTarget = ref(false)
-let formExpected: ReturnType<typeof appliedTargets>
 function appliedTargets() {
   const targets = binding.value.devices.map(({id}) => {
     const {duration_s, count_limit} = props.state.instruments[id]
     return {duration_s, count_limit}
   })
   const first = targets[0]
-  if (group.value) return targets.every(t => t.duration_s === first.duration_s && t.count_limit === first.count_limit)
+  return targets.every(t => t.duration_s === first.duration_s && t.count_limit === first.count_limit)
     ? first : targets
-  const target = props.state.instrument
-  return {...first, window_s: target?.next_window_s ?? target?.window_s ?? 1}
 }
-function appliedSettings() {
-  const target = props.state.instrument
-  return {mode: target?.count_limit != null ? 'count' : target?.duration_s != null ? 'timed' : 'manual',
-    duration: target?.duration_s ?? 10, countLimit: target?.count_limit ?? 100,
-    windowSize: group.value ? 1 : target?.next_window_s ?? target?.window_s ?? 1}
+const appliedWindow = computed(() => group.value ? 1 :
+  props.state.instrument?.next_window_s ?? props.state.instrument?.window_s ?? 1)
+function syncForm(reset = true) {
+  if (reset) {
+    targetEdited.value = windowEdited.value = formConflict.value = false
+    acquisitionError.value = ''
+  }
+  if (!targetEdited.value) {
+    const target = props.state.instrument
+    mode.value = target?.count_limit != null ? 'count' : target?.duration_s != null ? 'timed' : 'manual'
+    duration.value = target?.duration_s ?? 10
+    countLimit.value = target?.count_limit ?? 100
+  }
+  if (!windowEdited.value) windowSize.value = appliedWindow.value
 }
-function syncForm() {
-  const target = appliedSettings()
-  mode.value = target.mode; duration.value = target.duration; countLimit.value = target.countLimit; windowSize.value = target.windowSize
-  formEdited.value = formConflict.value = false
-  formExpected = appliedTargets()
-  acquisitionError.value = ''
-}
-const formScope = computed(() => props.state.id + '/' + props.state.device)
-watch([formScope, () => JSON.stringify(appliedTargets())], (next, previous) => {
-  if (!previous || next[0] !== previous[0] || !formEdited.value) syncForm()
-  else formConflict.value = true
+watch([() => props.state.device, () => JSON.stringify(appliedTargets()), appliedWindow], (next, previous) => {
+  if (next[0] !== previous[0]) return syncForm()
+  if ((targetEdited.value && next[1] !== previous[1]) || (windowEdited.value && next[2] !== previous[2])) {
+    formConflict.value = true
+  }
+  syncForm(false)
 }, {immediate: true})
-function editForm() {
-  if (!formEdited.value) formExpected = appliedTargets()
-  formEdited.value = true
+function draftTarget() {
+  return {duration_s: mode.value === 'timed' ? duration.value : null,
+    count_limit: mode.value === 'count' ? countLimit.value : null}
+}
+function editForm(field: 'target' | 'window') {
+  if (field === 'window') windowEdited.value = windowSize.value !== appliedWindow.value
+  else {
+    const applied = appliedTargets(), draft = draftTarget()
+    targetEdited.value = Array.isArray(applied) || applied.duration_s !== draft.duration_s || applied.count_limit !== draft.count_limit
+  }
+  if (!targetEdited.value && !windowEdited.value) formConflict.value = false
   acquisitionError.value = ''
+}
+// The mode and its limit form one choice. The statistical window is independent.
+function configuration(reconcileGroup = false) {
+  const target = appliedTargets()
+  if (group.value) {
+    return targetEdited.value || (reconcileGroup && Array.isArray(target))
+      ? {component: group.value.id, ...draftTarget(), expected: target} : null
+  }
+  const editTarget = targetEdited.value && !props.state.running
+  if (!editTarget && !windowEdited.value) return null
+  const draft = draftTarget()
+  return {
+    device: instrument.value.id,
+    ...(editTarget && draft.duration_s !== props.state.instrument?.duration_s ? {duration_s: draft.duration_s} : {}),
+    ...(editTarget && draft.count_limit !== props.state.instrument?.count_limit ? {count_limit: draft.count_limit} : {}),
+    ...(windowEdited.value ? {window_s: windowSize.value} : {}),
+    expected: {...(editTarget ? target : {}), ...(windowEdited.value ? {window_s: appliedWindow.value} : {})},
+  }
 }
 function run(name: string, fields: Record<string, unknown> = {}) {
   const session = props.state.id
@@ -168,31 +205,23 @@ async function start() {
     durationInput.value.reportValidity()
     return
   }
-  const device = instrument.value.id, session = props.state.id, fields = acquisitionTargets(), component = group.value?.id
-  const edited = formEdited.value
-  const expected = formExpected
+  const device = instrument.value.id, session = props.state.id, fields = configuration(), component = group.value?.id
   emit('task', async () => {
-    if (edited) {
-      try {
-        await props.act(component ? 'instrument_group_config' : 'instrument_config', component
-          ? {component, duration_s: fields.duration_s, count_limit: fields.count_limit, expected}
-          : {device, ...fields, expected}, session)
-      } catch (error) {
-        acquisitionError.value = errorMessage(error)
-        formConflict.value = true
-        return
-      }
-    }
     try {
-      const opening = edited ? {expected: component
-        ? {duration_s: fields.duration_s, count_limit: fields.count_limit} : fields} : {}
+      let opening = {}
+      if (fields) {
+        const updated = await props.act(component ? 'instrument_group_config' : 'instrument_config', fields, session)
+        if (!updated) return
+        const {duration_s, count_limit, window_s, next_window_s} = updated.instruments[device]
+        opening = {expected: {duration_s, count_limit, ...(!component && {window_s: next_window_s ?? window_s})}}
+      }
       if (component) {
         await props.act('start_group', {component, ...opening}, session)
       } else {
         await props.act('start', {device, ...opening}, session)
       }
     } catch (error) {
-      if (!edited) throw error
+      if (!fields) throw error
       acquisitionError.value = errorMessage(error)
       formConflict.value = true
       return
@@ -201,18 +230,15 @@ async function start() {
     if (props.state.id === session && props.state.device === device) syncForm()
   })
 }
-function acquisitionTargets() { return {duration_s: mode.value === 'timed' ? duration.value : null,
-  count_limit: mode.value === 'count' ? countLimit.value : null, window_s: windowSize.value} }
 function configureTarget() {
   if (applyingTarget.value) return
   const component = group.value?.id, device = instrument.value.id, session = props.state.id
-  const expected = formConflict.value ? appliedTargets() : formExpected
-  const fields = component ? {component, duration_s: acquisitionTargets().duration_s, count_limit: acquisitionTargets().count_limit}
-    : {device, ...(props.state.running ? {window_s: windowSize.value} : acquisitionTargets())}
+  const fields = configuration(true)
+  if (!fields) return
   applyingTarget.value = true
   emit('task', async () => {
     try {
-      await props.act(component ? 'instrument_group_config' : 'instrument_config', {...fields, expected}, session)
+      await props.act(component ? 'instrument_group_config' : 'instrument_config', fields, session)
       await nextTick()
       if (props.state.id === session && props.state.device === device) syncForm()
     } finally { applyingTarget.value = false }
@@ -221,28 +247,37 @@ function configureTarget() {
 function pause() { group.value ? run('stop_group', {component: group.value.id,
   gate_cycles: Object.fromEntries(group.value.devices!.map(id => [id, props.state.instruments[id].cycle]))})
   : run('stop', {device: instrument.value.id, acquisition: props.state.active_acquisition, cycle: props.state.instrument?.cycle}) }
-watch(() => [props.state.id, props.state.clear_confirmation] as const, async () => {
-  const request = props.state.clear_confirmation as (State['clear_confirmation'] & {device?: string})
-  if (!request) {
+const pendingClear = computed(() => {
+  const request = props.state.clear_confirmation
+  if (!props.active || !request) return null
+  return (request.component ? request.component === binding.value.component.id : request.device === props.state.device)
+    ? request : null
+})
+function showClear() {
+  const request = pendingClear.value
+  if (!request || clearing.value || !clearDialog.value) return
+  const device = request.device ?? props.state.device
+  measurementName.value = defaultName()
+  clearing.value = {session: props.state.id, device, token: request.token, exposure: request.exposure_s ?? 0,
+    component: request.component, exposures: request.exposures, label: deviceName(props.state.definition, device)}
+  clearDialog.value.showModal()
+}
+// Keep the focused buttons bound to a single request, even across skipped polls.
+watch([clearDialog, () => pendingClear.value?.token], () => {
+  if (clearing.value) {
     clearDialog.value?.close()
     clearing.value = null
     return
   }
-  const device = request.device ?? props.state.device
-  const context = clearing.value?.token === request.token ? clearing.value.context : props.state.device
-  if (clearing.value?.token !== request.token) measurementName.value = defaultName()
-  clearing.value = {session: props.state.id, device, context, token: request.token, exposure: request.exposure_s ?? 0, component: request.component, exposures: request.exposures,
-    label: props.state.definition.devices.find(d => d.id === device)?.label ?? device}
-  await nextTick()
-  if (!clearDialog.value?.open) clearDialog.value?.showModal()
-}, {immediate: true, deep: true, flush: 'post'})
+  showClear()
+}, {flush: 'post'})
 function finishClear(choice: 'save' | 'discard' | 'cancel') {
   const target = clearing.value
   if (!target || clearBusy.value) return
   clearBusy.value = true
   emit('task', async () => {
     try {
-      if (target.component) await props.act('finish_clear_group', {device: target.context, component: target.component, token: target.token, choice, ...(choice === 'save' ? {title: measurementName.value.trim()} : {})}, target.session)
+      if (target.component) await props.act('finish_clear_group', {device: target.device, component: target.component, token: target.token, choice, ...(choice === 'save' ? {title: measurementName.value.trim()} : {})}, target.session)
       else await props.act('finish_clear', {device: target.device, token: target.token, choice}, target.session)
       clearDialog.value?.close()
       clearing.value = null
@@ -302,12 +337,13 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
       <div id="acquisition-fields" v-show="tool === 'acquisition' || instrument.kind !== 'spectrum'" class="acquisition-fields" :role="instrument.kind === 'spectrum' ? 'tabpanel' : undefined" :aria-labelledby="instrument.kind === 'spectrum' ? 'acquisition-tool-tab' : undefined">
         <div class="snapshot-actions"><button id="save-current" :disabled="openingSave || !hasExposure || state.instrument?.clearing" @click="nameMeasurement">保存</button>
           <button id="clear" :disabled="state.instrument?.clearing" @click="run('begin_clear_group', {component: binding.component?.id, device: state.device})">清空</button></div>
+        <button v-if="pendingClear && !clearing" class="review-clear" @click="showClear">查看{{ binding.component.label }}的清空请求</button>
         <p v-if="Array.isArray(appliedTargets())" class="notice">各窗目标不同，应用设置会同时更新各窗目标。</p>
         <p v-if="formConflict || acquisitionError" id="acquisition-error" role="alert">{{ acquisitionError || '采集设置已在其他页面更新，请核对后重新应用输入。' }}</p>
-        <label>采集方式 <select id="mode" v-model="mode" :disabled="groupRunning" @change="editForm"><option value="manual">普通</option><option value="timed">定时</option><option value="count">定计数</option></select></label>
-        <label v-if="mode === 'timed'">目标曝光 / s <input ref="durationInput" id="duration" v-model.number="duration" type="number" min="0.000001" step="any" required :disabled="groupRunning" @input="editForm"></label>
-        <label v-if="mode === 'count'">目标计数 / 次 <input id="count-limit" v-model.number="countLimit" type="number" min="1" step="1" :disabled="groupRunning" @input="editForm"></label>
-        <label v-if="!group">统计窗 / s <input id="window-size" v-model.number="windowSize" type="number" min="0.000001" step="any" @input="editForm"></label>
+        <label>采集方式 <select id="mode" v-model="mode" :disabled="groupRunning" @change="editForm('target')"><option value="manual">普通</option><option value="timed">定时</option><option value="count">定计数</option></select></label>
+        <label v-if="mode === 'timed'">目标曝光 / s <input ref="durationInput" id="duration" v-model.number="duration" type="number" min="0.000001" step="any" required :disabled="groupRunning" @input="editForm('target')"></label>
+        <label v-if="mode === 'count'">目标计数 / 次 <input id="count-limit" v-model.number="countLimit" type="number" min="1" step="1" :disabled="groupRunning" @input="editForm('target')"></label>
+        <label v-if="!group">统计窗 / s <input id="window-size" v-model.number="windowSize" type="number" min="0.000001" step="any" @input="editForm('window')"></label>
         <button id="apply-acquisition" :disabled="applyingTarget" @click="configureTarget">应用采集设置</button>
         <p v-if="mode === 'count'" class="notice">在完整统计窗末判断目标，计数可能超过目标。</p>
         <fieldset class="load-measurement"><legend>载入测量数据</legend>
@@ -363,6 +399,7 @@ dt { color:#52616d; } dd { margin:0; font-variant-numeric:tabular-nums; white-sp
 .acquisition-fields { display:grid; gap:12px; }
 .acquisition-fields label { display:grid; grid-template-columns:1fr 135px; gap:8px; align-items:center; }
 .snapshot-actions { display:flex; gap:12px; }
+.review-clear { white-space:normal; overflow-wrap:anywhere; }
 .load-measurement { border:0; border-top:1px solid #c5ccd3; margin:8px 0 0; padding:12px 0 0; display:grid; gap:8px; }
 .load-measurement legend { font-size:14px; font-weight:600; }
 .device-select { display:grid; gap:6px; margin-bottom:12px; }
