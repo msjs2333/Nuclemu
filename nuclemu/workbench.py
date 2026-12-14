@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from uuid import UUID
 
 from .catalog import discover
-from .core import Session, _UNCHANGED
+from .core import Session, _UNCHANGED, _duration_decimal
 from .results import Calibration, MeasurementView, net_count_rate, roi_centroid, save_product, snapshot_product
+
+
+def _form_number(value):
+    if isinstance(value, bool):
+        raise ValueError("Expected a numeric value")
+    return float(value)
 
 
 def _source_namespace(source):
@@ -120,16 +127,16 @@ class Workbench:
 
     def configure(self, values):
         # Validate the entire form before changing any physical condition.
-        self.session.configure({key: float(value) for key, value in values.items()})
+        self.session.configure({key: _form_number(value) for key, value in values.items()})
 
     def set_speed(self, speed):
-        speed = float(speed)
+        speed = _form_number(speed)
         if not isfinite(speed) or speed <= 0:
             raise ValueError("Simulation speed must be finite and positive.")
         self.speed = speed
 
     def start(self, duration=None, *, device=None, count_limit=None, window_s=None):
-        self.session.start(None if duration is None else float(duration), device=device,
+        self.session.start(None if duration is None else _form_number(duration), device=device,
                            count_limit=count_limit, window_s=window_s)
 
     def stop(self, *, device=None):
@@ -157,7 +164,8 @@ class Workbench:
 
     def advance(self, wall_seconds):
         if not self.paused:
-            self.session.advance(wall_seconds * self.speed)
+            elapsed = _duration_decimal(wall_seconds)
+            self.session.advance(elapsed * Decimal(str(self.speed)))
 
     def product(self):
         return self.lab.view.product()
@@ -337,7 +345,7 @@ class Workbench:
             raise ValueError("Spectrum is missing its instrument calibration settings")
         conditions = tuple((key, settings[key]) for key in self.device.calibration_parameters)
         calibration = Calibration(self.session.experiment.id, self.device.id, self.device.channels,
-                                  *map(float, points), conditions=conditions)
+                                  *map(_form_number, points), conditions=conditions)
         if not all(calibration.applies_to(settings) for settings in settings_sequence):
             raise ValueError("Select a spectrum with matching instrument settings before calibrating")
         self.lab.calibrations[self.device.id] = calibration

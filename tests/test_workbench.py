@@ -1,6 +1,7 @@
 """Shared experiment, instrument, readout and export controller contracts."""
 
 import csv
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -96,7 +97,7 @@ class WorkbenchTests(unittest.TestCase):
         c.snapshot(device="counter")
         c.clear(device="counter")
         c.configure({"source_present": "1", "foil_count": "4"})
-        c.start(2.5, device="counter")
+        c.start("2.5", device="counter")
         for _ in range(25):
             c.advance(.1)
             c.readout()
@@ -147,6 +148,11 @@ class WorkbenchTests(unittest.TestCase):
         peak = c.readout(850, 870)["centroid"]
         self.assertTrue(850 < peak < 870)
         calibration = c.calibrate(0, 0, 1000, 6)
+        for points in ((False, 0, 1000, 5), (0, False, 1000, 5), (0, 0, True, 5), (0, 0, 1000, True)):
+            with self.subTest(points=points):
+                with self.assertRaises(ValueError):
+                    c.calibrate(*points)
+                self.assertIs(c.active_calibration(), calibration)
         self.assertAlmostEqual(c.readout(850, 870)["energy_MeV"], peak * .006)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "energy.json"
@@ -166,7 +172,7 @@ class WorkbenchTests(unittest.TestCase):
         c = Workbench(seed=187)
         c.set_output("alpha_detector", True)
         c.start(device="mca")
-        c.set_speed(2)
+        c.set_speed("2")
         c.advance(.125)
         c.paused = True
         c.advance(20)
@@ -192,12 +198,55 @@ class WorkbenchTests(unittest.TestCase):
         c.set_output("beta_detector", True)
         c.start(device="counter")
         c.advance(.25)
-        with self.assertRaises(ValueError):
-            c.configure({"source_present": 0, "foil_count": 1.5})
-        self.assertEqual(c.session.settings["source_present"], 1)
-        self.assertEqual(c.session.records, [])
+        for value in (1.5, True, False):
+            with self.subTest(foil_count=value):
+                settings = dict(c.session.settings)
+                instrument = c.session.instrument("counter")
+                history = c.session.configuration_history
+                records = c.session.records.copy()
+                rng = c.session._rng.getstate()
+                with self.assertRaises(ValueError):
+                    c.configure({"source_present": 0, "foil_count": value})
+                self.assertEqual(c.session.settings, settings)
+                self.assertEqual(c.session.instrument("counter"), instrument)
+                self.assertEqual(c.session.configuration_history, history)
+                self.assertEqual(c.session.records, records)
+                self.assertEqual(c.session._rng.getstate(), rng)
         c.stop()
         self.assertEqual(c.session.records[0].exposure_s, .25)
+
+    def test_boolean_duration_and_speed_leave_workbench_unchanged(self):
+        c = Workbench()
+        c.set_speed(1.5)
+        instrument = c.session.instrument("mca")
+        rounds = c.session.rounds
+        for value in (False, True):
+            with self.subTest(duration=value):
+                with self.assertRaises(ValueError):
+                    c.start(value, device="mca")
+                self.assertEqual(c.session.instrument("mca"), instrument)
+                self.assertEqual(c.session.rounds, rounds)
+            with self.subTest(speed=value):
+                with self.assertRaises(ValueError):
+                    c.set_speed(value)
+                self.assertEqual(c.speed, 1.5)
+
+    def test_invalid_advance_leaves_active_measurement_unchanged(self):
+        c = Workbench()
+        c.set_speed(2)
+        c.start(device="mca")
+        c.advance(.25)
+        instrument = c.session.instrument("mca")
+        self.assertTrue(c.session.running)
+        for elapsed in (False, True, Decimal("sNaN"), Decimal("1e1000000"),
+                        Decimal("1e-10000000"), Decimal("-1e-10000000")):
+            with self.subTest(elapsed=elapsed):
+                with self.assertRaises(ValueError):
+                    c.advance(elapsed)
+                self.assertEqual(c.session.time_s, .5)
+                self.assertTrue(c.session.running)
+                self.assertEqual(c.session.instrument("mca"), instrument)
+                self.assertEqual(c.session.records, [])
 
     def test_same_kind_devices_keep_instance_readings_and_calibration(self):
         definition = Experiment("two", "Two spectra", "", (),

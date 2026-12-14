@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal
 import json
 from math import isfinite
 from pathlib import Path
@@ -228,12 +229,13 @@ def _run(args, experiment):
             session.start(duration, device=selected.id if selected else None)
         else:
             session.start(duration)
-        elapsed = 0
+        elapsed = Decimal(0)
         for time, values in changes:
-            session.advance(time-elapsed)
+            change_at = Decimal(str(time))
+            session.advance(change_at - elapsed)
             session.configure(dict(values))
-            elapsed = time
-        session.advance(duration-elapsed)
+            elapsed = change_at
+        session.advance(Decimal(str(duration)) - elapsed)
         if args.package:
             saved_steps.append({instrument.id: session.snapshot(instrument.id).id for instrument in devices})
     product = view.product()

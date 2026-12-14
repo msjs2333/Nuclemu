@@ -167,6 +167,12 @@ class _Gate:
     window_changes: list = field(default_factory=list)
 
 
+def _require_window_resolution(start: Decimal, end: Decimal) -> None:
+    resolved = float(end)
+    if not isfinite(resolved) or resolved <= float(start):
+        raise ValueError("Statistical window is below the physical clock resolution or outside its range")
+
+
 class InstrumentAcquisition:
     """One physical interval is sampled once, then routed to all open gates.
 
@@ -228,9 +234,7 @@ class InstrumentAcquisition:
 
     def state(self, device):
         g = self._gate(device)
-        elapsed = g.exposure
-        if g.opened is not None:
-            elapsed += self.session._time - g.opened
+        elapsed = self._elapsed(g)
         remaining = None if g.duration is None else float(max(Decimal(0), g.duration - elapsed))
         return InstrumentState(device, g.opened is not None,
                                g.acquisition if g.current else None, float(elapsed), remaining,
@@ -240,6 +244,11 @@ class InstrumentAcquisition:
                                g.reason, g.pending is not None,
                                None if g.pending_window is None else float(g.pending_window),
                                g.window_prefix_exposure, g.window_prefix_counts)
+
+    def _elapsed(self, g):
+        if g.opened is not None and self.session.time_s != float(self.begin):
+            return g.exposure + (self.session._time - g.opened)
+        return g.readable_exposure
 
     @property
     def rounds(self):
@@ -280,21 +289,31 @@ class InstrumentAcquisition:
         if window is not _UNCHANGED:
             requested = Decimal(str(window))
             previous = g.pending_window or g.window
-            elapsed = self.state(device).exposure_s
-            effective = g.next_check if Decimal(str(elapsed)) > g.window_start else g.readable_exposure
-            if requested == g.window:
-                g.pending_window = None
-            elif Decimal(str(self.state(device).exposure_s)) > g.window_start:
-                g.pending_window = requested
-            else:
-                g.window, g.pending_window = requested, None
-                g.next_check = g.readable_exposure + g.window
-            if requested != previous and g.current:
-                g.window_changes.append(WindowChange(self.session.time_s, elapsed, float(requested), float(effective)))
+            if requested != previous:
+                elapsed = self._elapsed(g)
+                in_progress = elapsed > g.window_start
+                effective = g.next_check if in_progress else g.readable_exposure
+                next_check = self._checked_window_end(g, effective, requested)
+                if requested == g.window:
+                    g.pending_window = None
+                elif in_progress:
+                    g.pending_window = requested
+                else:
+                    g.window, g.pending_window = requested, None
+                    g.next_check = next_check
+                if g.current:
+                    g.window_changes.append(WindowChange(self.session.time_s, float(elapsed), float(requested), float(effective)))
         if target != g.duration or limit != g.count_limit:
             g.duration, g.count_limit = target, limit
             if g.current:
                 self._note_targets(g)
+
+    def _checked_window_end(self, g, effective, window):
+        opened = g.opened if g.opened is not None else self.session._time
+        end = effective + window
+        _require_window_resolution(opened + (effective - g.exposure),
+                                   opened + (end - g.exposure))
+        return end
 
     def _note_targets(self, g):
         g.target_changes.append(TargetChange(self.session.time_s, float(g.exposure),
@@ -407,9 +426,11 @@ class InstrumentAcquisition:
                 raise ValueError("Clear the instrument before changing its statistical window")
             check_after = (g.next_check - g.exposure if g.current else
                            Decimal(str(window)) if window is not None else g.window)
-            self.session._future_time(float(check_after))
+            self.session._future_time(check_after)
+            if g.pending_window is not None:
+                self._checked_window_end(g, g.next_check, g.pending_window)
             if target is not None:
-                self.session._future_time(float(target - g.exposure))
+                self.session._future_time(target - g.exposure)
         self.session._future_time(1)
         return gates
 
@@ -442,7 +463,7 @@ class InstrumentAcquisition:
             elif duration is not None or count_limit is not None:
                 self._note_targets(g)
             g.opened = self.session._time
-            g.stop_at = None if g.duration is None else self.session._time + g.duration - g.exposure
+            g.stop_at = None if g.duration is None else g.opened + (g.duration - g.exposure)
             g.reason = None
             g.ended = None
 
@@ -459,7 +480,7 @@ class InstrumentAcquisition:
 
     def _close(self, g, reason):
         if g.opened is not None:
-            g.exposure += self.session._time - g.opened
+            g.exposure = g.readable_exposure
             g.opened = g.stop_at = None
             g.reason = reason
             g.ended = self.session.time_s
@@ -469,19 +490,37 @@ class InstrumentAcquisition:
             self._sample(self.session._time)
 
     def advance(self, target):
+        target_time = float(target)
         while self.clock_running:
-            deadlines = [g.stop_at for g in self.gates.values() if g.stop_at is not None]
-            deadlines.extend(self.session._time + g.next_check -
-                             (g.exposure + self.session._time - g.opened)
-                             for g in self.gates.values() if g.opened is not None)
-            boundary = min([self.next_window, *deadlines])
-            if boundary > target:
+            open_gates = [(device, g, g.opened + (g.next_check - g.exposure))
+                          for device, g in self.gates.items() if g.opened is not None]
+            deadlines = [self.next_window]
+            deadlines.extend(window_at for _, _, window_at in open_gates)
+            deadlines.extend(g.stop_at for _, g, _ in open_gates if g.stop_at is not None)
+            instant = float(min(deadlines))
+            if instant > target_time:
                 self.session._time = target
                 return
+            due_windows = {device for device, _, window_at in open_gates if float(window_at) == instant}
+            for device, g, window_at in open_gates:
+                if device in due_windows:
+                    # A resumed partial window starts its remaining exposure
+                    # at the latest opening of this gate.
+                    start = g.opened + (max(g.window_start, g.exposure) - g.exposure)
+                    _require_window_resolution(start, window_at)
+            # All deadlines in this binary64 instant share one model sample.
+            # The clock finishes at the requested Decimal target if it is
+            # still in use, so subsequent elapsed durations do not drift.
+            boundary = max(deadline for deadline in deadlines if float(deadline) == instant)
             self._sample(boundary)
             self.session._time = boundary
-            for device, g in self.gates.items():
-                full_window = g.opened is not None and g.readable_exposure >= g.next_check
+            for device, g, _ in open_gates:
+                timed_out = g.stop_at is not None and float(g.stop_at) == instant
+                full_window = device in due_windows
+                if timed_out:
+                    g.readable_exposure = g.duration
+                elif full_window:
+                    g.readable_exposure = g.next_check
                 if full_window:
                     g.windows.append(self._window(device, g, True))
                     g.window_parts = []
@@ -490,20 +529,20 @@ class InstrumentAcquisition:
                     if g.pending_window is not None:
                         g.window, g.pending_window = g.pending_window, None
                     g.next_check += g.window
-                if g.stop_at == boundary:
+                if timed_out:
                     self._close(g, "time_limit")
                 elif full_window and g.count_limit is not None and sum(g.counts) >= g.count_limit:
                     self._close(g, "count_limit")
-            if boundary == self.next_window:
+            if float(self.next_window) == instant:
                 self.next_window += 1
             self._idle()
 
     def _sample(self, boundary):
-        if boundary == self.begin:
-            return
         s = self.session
         start, end = float(self.begin), float(boundary)
-        if not isfinite(end) or end <= start:
+        if end == start:
+            return
+        if not isfinite(end) or end < start:
             raise ValueError("Exposure is below the physical clock resolution or outside its range")
         settings = MappingProxyType(s._settings.copy())
         rng_state = s._rng.getstate()
@@ -541,7 +580,7 @@ class InstrumentAcquisition:
             g.counts = tuple(a + b for a, b in zip(g.counts, values))
             g.window_counts = tuple(a + b for a, b in zip(g.window_counts, values))
             g.window_parts.append(row)
-            g.readable_exposure += boundary - self.begin
+            g.readable_exposure = g.exposure + (boundary - g.opened)
             if (g.segments and g.segments[-1].end_s == start
                     and g.segments[-1].origin == row.origin
                     and g.segments[-1].signal == row.signal
@@ -809,7 +848,7 @@ class InstrumentAcquisition:
             self._activate_clock()
             # Resume the held round, preserving its unexpired exposure target.
             g.opened = self.session._time
-            g.stop_at = None if g.duration is None else self.session._time + g.duration - g.exposure
+            g.stop_at = None if g.duration is None else g.opened + (g.duration - g.exposure)
             g.reason = None
             g.ended = None
 

@@ -18,6 +18,23 @@ Model = Callable[[Settings, float, float, Random], Readings]
 _UNCHANGED = object()
 
 
+def _duration_decimal(seconds: Number | Decimal) -> Decimal:
+    """Validate a duration before it is added to the clock or scaled."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float, Decimal)):
+        raise ValueError("Expected a duration in seconds")
+    if isinstance(seconds, Decimal) and not seconds.is_finite():
+        raise ValueError("Duration must be finite and nonnegative")
+    try:
+        physical = float(seconds)
+    except OverflowError as error:
+        raise ValueError("Duration is outside the physical clock range") from error
+    if not isfinite(physical) or seconds < 0:
+        raise ValueError("Duration must be finite and nonnegative")
+    if seconds and physical == 0:
+        raise ValueError("Duration is below the physical clock resolution")
+    return seconds if isinstance(seconds, Decimal) else Decimal(str(seconds))
+
+
 def resolve_short_code(experiment_id: str, short_code: str | None = None) -> str:
     """Return declared naming metadata, or a safe code derived from an old id."""
     if short_code is not None:
@@ -591,7 +608,7 @@ class Session:
         """
         if self._instruments is not None:
             raise ValueError("Independent instruments require explicit stop before exporting a partial window")
-        if not self.running or self._time == self._segment_start:
+        if not self.running or self.time_s == float(self._segment_start):
             return None
         preview_rng = Random(0)
         preview_rng.setstate(self._rng.getstate())
@@ -670,40 +687,44 @@ class Session:
             if self._instruments is not None:
                 self._instruments.note_settings(changed)
 
-    def advance(self, seconds: Number) -> None:
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
-            raise ValueError("Expected a duration in seconds")
-        if not isfinite(seconds) or seconds < 0:
-            raise ValueError("Duration must be finite and nonnegative")
-        # Decimal arithmetic keeps ten advances of 0.1 s on the 1 s boundary.
+    def advance(self, seconds: Number | Decimal) -> None:
+        """Advance the physical clock by a duration in seconds."""
         target = self._future_time(seconds)
         if self._instruments is not None:
             self._instruments.advance(target)
             return
+        target_time = float(target)
         while self._next_window is not None:
             boundary = self._next_window
             if self._stop_at is not None:
                 boundary = min(boundary, self._stop_at)
-            if boundary > target:
+            instant = float(boundary)
+            if instant > target_time:
                 break
+            timed_out = self._stop_at is not None and float(self._stop_at) == instant
+            if timed_out:
+                boundary = self._stop_at
             self._sample_until(boundary)
             self._time = boundary
-            if boundary == self._stop_at:
+            if timed_out:
                 self._next_window = None
                 self._stop_at = None
             else:
                 self._next_window += 1
         self._time = target
 
-    def _future_time(self, seconds: Number) -> Decimal:
-        target = self._time + Decimal(str(seconds))
+    def _future_time(self, seconds: Number | Decimal) -> Decimal:
+        delta = _duration_decimal(seconds)
+        if not delta:
+            return self._time
+        target = self._time + delta
         resolved = float(target)
-        if not isfinite(resolved) or (seconds > 0 and resolved <= float(self._time)):
+        if not isfinite(resolved) or resolved <= self.time_s:
             raise ValueError("Duration is below the physical clock resolution or outside its range")
         return target
 
     def _sample_until(self, boundary: Decimal) -> None:
-        if boundary == self._segment_start:
+        if float(boundary) == float(self._segment_start):
             return
         rng_state = self._rng.getstate()
         try:

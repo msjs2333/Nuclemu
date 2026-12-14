@@ -67,6 +67,37 @@ class WebSessionTests(unittest.TestCase):
         self.clock.now += duration
         return self.app.state(session=self.app.lab.id)
 
+    def test_boolean_duration_and_speed_leave_web_state_unchanged(self):
+        self.open()
+        state = self.action("speed", speed="1.5")
+        self.assertEqual(state["speed"], 1.5)
+        for value in (False, True):
+            for action, inputs in (("start", {"duration": value}), ("speed", {"speed": value})):
+                with self.subTest(action=action, value=value):
+                    before = deepcopy(self.app.state())
+                    with self.assertRaises(ValueError):
+                        self.action(action, **inputs)
+                    self.assertEqual(self.app.state(), before)
+
+    def test_numeric_strings_and_boolean_parameter_batch(self):
+        self.open()
+        state = self.action("configure", values={"source_present": "1", "foil_count": "4"})
+        self.assertEqual(state["settings"]["source_present"], 1)
+        self.assertEqual(state["settings"]["foil_count"], 4)
+        state = self.action("start", duration="1.5")
+        self.assertTrue(state["running"])
+        self.assertEqual(state["remaining_s"], 1.5)
+        self.clock.now = .5
+        session = self.app.lab.work.session
+        for value in (True, False):
+            with self.subTest(foil_count=value):
+                before = deepcopy(self.app.state())
+                rng = session._rng.getstate()
+                with self.assertRaises(ValueError):
+                    self.action("configure", values={"source_present": 0, "foil_count": value})
+                self.assertEqual(self.app.state(), before)
+                self.assertEqual(session._rng.getstate(), rng)
+
     def test_failed_save_at_14_5_of_60_can_resume_original_rng_and_endpoint(self):
         self.open(self.use_legacy("alpha"))
         self.action("start", duration=60)

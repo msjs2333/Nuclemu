@@ -1,6 +1,8 @@
 """Contracts for modular discovery and the single-clock acquisition model."""
 
 from dataclasses import replace
+from decimal import Decimal
+from math import nextafter
 from pathlib import Path
 from random import Random
 from statistics import mean, variance
@@ -147,6 +149,40 @@ class SessionTests(unittest.TestCase):
             session.advance(-1)
         self.assertEqual(session.time_s, 0.5)
         self.assertEqual(session.records, [])
+
+    def test_decimal_advance_uses_the_same_gate_and_validates_its_duration(self):
+        session = Session(experiment())
+        session.start(0.3)
+        session.advance(Decimal("0.1"))
+        invalid = (
+            True, "0.2", Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity"),
+            Decimal("-0.2"), Decimal("1e-100"), Decimal("1e1000000"),
+        )
+        for duration in invalid:
+            with self.subTest(duration=duration), self.assertRaises(ValueError):
+                session.advance(duration)
+            self.assertEqual(session.time_s, 0.1)
+            self.assertTrue(session.running)
+            self.assertEqual(session.records, [])
+        session.advance(Decimal("0.3") - Decimal("0.1"))
+        self.assertFalse(session.running)
+        self.assertEqual([(row.start_s, row.end_s) for row in session.records], [(0, 0.3)])
+
+    def test_setting_change_just_after_a_window_at_the_same_physical_time(self):
+        session = Session(experiment(), seed=42)
+        session.start(2)
+        previous = Decimal(str(nextafter(1, 0)))
+        session.advance(previous)
+        self.assertEqual(session.time_s, float(previous))
+        self.assertEqual(session.records, [])
+
+        session.advance(Decimal("1.00000000000000001") - previous)
+        self.assertEqual(session.time_s, 1)
+        session.set("rate", 0)
+        session.advance(1)
+        self.assertFalse(session.running)
+        self.assertEqual([(r.start_s, r.end_s, r.settings["rate"]) for r in session.records],
+                         [(0, 1, 120), (1, 2, 0)])
 
     def test_bad_output_is_rejected_without_committing_measurement(self):
         session = Session(experiment(lambda *args: {"a": [1]}))
