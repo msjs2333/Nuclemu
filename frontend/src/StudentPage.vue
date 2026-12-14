@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import MarkdownBody from './MarkdownBody.vue'
-import {studentDocument, studentMarkdown} from './studentMaterials'
+import {studentDocument, studentMarkdown, studentSections} from './studentMaterials'
 import type {Course} from './types'
 
 const props = defineProps<{course: Course; status?: string; active: boolean}>()
@@ -34,20 +34,18 @@ async function observeSections() {
 }
 onMounted(() => { observeSections(); window.addEventListener('scroll', updateCurrent, {passive: true}); window.addEventListener('resize', updateCurrent) })
 onBeforeUnmount(() => { window.removeEventListener('scroll', updateCurrent); window.removeEventListener('resize', updateCurrent) })
-const source = computed(() => studentDocument(documentPath.value) || studentMarkdown(props.course) ||
-  [...new Set([props.course.description, ...props.course.guide].filter(Boolean))].join('\n\n'))
+const source = computed(() => studentDocument(documentPath.value) || studentMarkdown(props.course))
 const documentTitle = computed(() => documentPath.value === 'gui.md' ? '图形操作说明'
   : documentPath.value && documentPath.value !== props.course.id + '.md'
     ? /^#\s+(.+)$/m.exec(source.value)?.[1] ?? '实验资料' : '实验资料')
 watch(source, observeSections, {flush:'post'})
 watch(() => props.active, active => { if (active) observeSections() }, {flush:'post'})
-const sections = computed(() => {
-  let index = 0
-  return [...source.value.matchAll(/^(#{2,6})\s+(.+)$/gm)].flatMap(match => {
-    const id = 'student-section-' + index++
-    return match[1].length === 2 ? [{id, title: match[2]}] : []
-  })
+watch(() => props.course.id, () => {
+  documentPath.value = ''
+  current.value = 'student-section-0'
+  lessonScroll = 0
 })
+const sections = computed(() => studentSections(source.value))
 function jump(id: string) {
   current.value = id
   const heading = body.value?.querySelector<HTMLElement>('#' + id)
@@ -64,7 +62,7 @@ function jump(id: string) {
       <button v-if="documentPath" id="reader-back-to-lesson" @click="returnToLesson">返回实验资料</button>
       <button id="student-page-back" @click="emit('back')">返回实验</button>
     </header>
-    <div class="student-page-layout">
+    <div class="student-page-layout" :class="{'text-materials': !sections.length}">
       <nav v-if="sections.length" aria-label="实验资料目录" class="student-page-contents">
         <button v-for="section in sections" :key="section.id" :aria-current="current === section.id ? 'location' : undefined" type="button" @click="jump(section.id)">{{ section.title }}</button>
       </nav>
@@ -75,3 +73,7 @@ function jump(id: string) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.student-page-layout.text-materials { grid-template-columns: minmax(0, 1fr); }
+</style>

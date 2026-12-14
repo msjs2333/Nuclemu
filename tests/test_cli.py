@@ -2,6 +2,7 @@
 
 import csv
 from contextlib import closing, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from io import StringIO
 import json
 import os
@@ -16,7 +17,7 @@ from unittest.mock import patch
 from examples.courses.split_signal import EXPERIMENT as SPLIT_SIGNAL
 from nuclemu.catalog import describe, discover
 from nuclemu.cli import main
-from nuclemu.core import Axis, Device, Experiment, Parameter, Session, SignalOutput
+from nuclemu.core import Axis, Component, Device, Experiment, Parameter, Session, SignalOutput
 from nuclemu.responses import response_id
 from nuclemu.results import Calibration, MeasurementView
 
@@ -76,6 +77,29 @@ class CliTests(unittest.TestCase):
                     self.assertIn(block, output)
                 for link in entry["connections"]:
                     self.assertIn(f"connection {link['kind']}: {link['source']} -> {link['target']}; {link['label']}", output)
+                for instrument in entry["bindings"]["instruments"]:
+                    members = ", ".join(instrument["devices"])
+                    self.assertIn(f"instrument {instrument['id']}: {instrument['label']}; devices: {members}", output)
+                for switch in entry["bindings"]["switches"]:
+                    outputs = ", ".join(switch["outputs"])
+                    self.assertIn(f"switch {switch['id']}: {switch['label']}; outputs: {outputs}", output)
+
+    def test_external_package_links_only_the_derived_counter_chassis(self):
+        from nuclemu.exchange import list_records, load_package
+
+        display = Device("display", "monitor", "Monitor", input="detector")
+        definition = replace(SPLIT_SIGNAL, devices=(*SPLIT_SIGNAL.devices, display), components=(
+            Component("mixed", "rack", "Mixed rack", devices=("a", "display")),
+            Component("counter-chassis", "rack", "Counter chassis", devices=("b", "a")),
+        ))
+        with TemporaryDirectory() as temporary:
+            package = Path(temporary) / "split.nuclemu"
+            self.run_registered(definition, "run", definition.id, "--duration", "1", "--enable-output", "detector",
+                                "--package", str(package))
+            records = list_records(load_package(package))
+        grouped = [row["group"]["members"] for row in records if "group" in row]
+        self.assertEqual(grouped, [["b", "a"]])
+        self.assertEqual([row["device"] for row in records if "group" not in row], ["display"])
 
     def test_beta_background_then_sample_matches_session_and_csv(self):
         with TemporaryDirectory() as temporary:

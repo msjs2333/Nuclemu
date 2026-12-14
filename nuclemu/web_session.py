@@ -9,6 +9,7 @@ import json
 from time import monotonic
 from uuid import uuid4
 
+from .acquisition import SamplingLimitError, WindowResolutionError
 from .catalog import describe
 from .workbench import Workbench
 from .results import Calibration, write_product
@@ -19,6 +20,8 @@ from .web_spectrum_analysis import calculate_roi, roi_context, spectrum_readout
 from .web_snapshot import pending_state as pending_snapshot_state
 from .exchange import (ITEM_FORMAT, bind_calibration, cache_calibration, decode_measurement,
                        list_records, load_item, validate_document, validate_record_name)
+
+_SAMPLES_PER_SYNC = 10_000
 
 
 def analysis_error(error):
@@ -43,11 +46,13 @@ def window_state(row):
 class WebLab:
     def __init__(self, definition, info, seed, store, clock):
         self.info = info
+        self._instrument_groups = {item['id']: tuple(item['devices']) for item in info['bindings']['instruments']}
         self.work = Workbench(definitions={definition.id: definition}, seed=seed)
         self.id = uuid4().hex
         self.store = store
         self.clock = clock
         self.last_tick = clock()
+        self.clock_error = None
         self.frozen = False
         self.confirmation_id = None
         self._confirmation_serial = 0
@@ -144,7 +149,14 @@ class WebLab:
         elapsed = self.wall_elapsed(now)
         self.last_tick = now
         if not self.frozen:
-            self.work.advance(elapsed)
+            try:
+                self.work.advance(elapsed, max_samples=_SAMPLES_PER_SYNC)
+            except WindowResolutionError:
+                self.work.paused = True
+                self.clock_error = '统计窗太短，当前物理时钟无法分辨。请延长统计窗或关闭采集门，再恢复时钟。'
+            except SamplingLimitError:
+                self.work.paused = True
+                self.clock_error = '本次推进包含过多采样区间。请延长统计窗、降低仿真倍率或关闭采集门，再恢复时钟。'
 
     def mark_saved(self):
         self._saved_settings = self.settings()
@@ -313,9 +325,8 @@ class WebLab:
                         except ValueError as error:
                             rows.append(dict(index=i, error=analysis_error(error)))
                 self._counter_analysis, self._counter_analysis_key = rows, key
-        flow = w.session.particle_flow
-        flow_fields = ('scattering_angle_deg', 'target', 'scattering') if w.current == 'rutherford' else (
-            'thickness_um', 'areal_density_g_cm2')
+        flow_fields = w.session.experiment.public_flow_fields
+        flow = w.session.particle_flow if flow_fields else None
         result = dict(id=self.id, experiment=w.current, definition=self.info,
                     seed=w.seed, settings=self.settings(), time_s=self.time_s(),
                     running=instrument.running,
@@ -323,10 +334,9 @@ class WebLab:
                     output_enabled=dict(w.session.output_enabled),
                     instrument=instruments[w.device.id],
                     instruments=instruments,
-                    instrument_groups={part['id']: (w.session.group_state(part.get('devices') or (part['device'],))
+                    instrument_groups={identity: (w.session.group_state(devices)
                         if not self.frozen else dict(can_start=False, can_stop=False))
-                        for part in self.info['components']
-                        if part['kind'] == 'instrument' and (part.get('devices') or part.get('device'))},
+                        for identity, devices in self._instrument_groups.items()},
                     particle_flow=({key: flow[key] for key in flow_fields if key in flow}
                                    if flow is not None else None),
                     **self.counter_window_payload(window_cursor, instruments),
@@ -342,7 +352,7 @@ class WebLab:
                         exposure_s=pending_clear[1].snapshot.exposure_s if pending_clear[1].snapshot else 0)
                         if pending_clear else None),
                     exposure_s=instrument.exposure_s,
-                    paused=w.paused, frozen=self.frozen,
+                    paused=w.paused, frozen=self.frozen, clock_error=self.clock_error,
                     active_acquisition=instrument.acquisition if instrument.running else None,
                     confirmation_id=self.confirmation_id,
                     speed=w.speed, remaining_s=instrument.remaining_s, device=w.device.id,
@@ -490,18 +500,31 @@ class WebLab:
         return index
 
     def _check_device_target(self, data):
-        """Bind instrument-local commands to the device shown by their caller."""
-        w = self.work
-        if "device" in data and data["device"] != w.device.id:
+        """Check commands that use the currently selected device's context."""
+        if self._device_target(data) != self.work.device.id:
             raise ValueError("所用设备已改变，请重新查看仪器后操作。")
-        if "device" not in data and len(w.session.experiment.devices) > 1:
+
+    def _device_target(self, data):
+        if 'device' not in data and len(self.analysis) > 1:
             raise ValueError("请明确所用设备后重新操作。")
+        device = data.get('device', self.work.device.id)
+        if not isinstance(device, str) or device not in self.analysis:
+            raise ValueError("请选择有效的设备。")
+        return device
 
     def instrument_group(self, component):
-        part = next((part for part in self.work.session.experiment.components if part.id == component), None)
-        if part is None or part.kind != 'instrument' or not part.devices:
-            raise ValueError('请选择包含多个窗的仪器。')
-        return part.devices
+        if not isinstance(component, str) or component not in self._instrument_groups:
+            raise ValueError('请选择有效的仪器。')
+        return self._instrument_groups[component]
+
+    def _reset_live_selection(self, devices):
+        for device in devices:
+            self.clear_portable_reference(device, 'selected')
+            self.analysis[device]['selected'] = None
+            getattr(self, 'portable_default_selection', {}).pop(device, None)
+        if self.work.device.id in devices:
+            self.work.select(None)
+            self.select_saved_calibration()
 
     def change_analysis(self, data):
         w = self.work
@@ -618,47 +641,75 @@ class WebLab:
         action = data['action']
         if self.frozen and action not in ('freeze', 'continue', 'suspend', 'discard'):
             raise ValueError('先返回实验，再执行此操作。')
-        if data['action'] == 'save':
+        if action == 'save':
             raise ValueError('请下载 .nuclemu 实验文件。')
-        if data['action'] in ('instrument_config', 'instrument_group_config', 'start', 'start_group') and 'expected' in data:
-            keys = {'duration_s', 'count_limit'}
-            if data['action'] in ('instrument_config', 'start'):
-                self._check_device_target(data)
-                devices = (self.work.device.id,)
-                keys.add('window_s')
-            else:
-                devices = self.instrument_group(data['component'])
+        w = self.work
+        if action == 'configure' and 'expected' in data:
+            values, expected = data.get('values'), data['expected']
+            settings = w.session.settings
+            if (not isinstance(values, dict) or not isinstance(expected, dict) or expected.keys() != values.keys()
+                    or any(type(value) not in (int, float) or key not in settings or settings[key] != value
+                           for key, value in expected.items())):
+                raise ValueError('实验设置已改变，请核对后重新应用。')
+        if action == 'pause' and type(data.get('paused')) is not bool:
+            raise ValueError("暂停操作无效。")
+        if action in ('start', 'stop', 'instrument_config', 'window_config', 'snapshot', 'begin_clear', 'finish_clear'):
+            device = self._device_target(data)
+        if action in ('start_group', 'stop_group', 'instrument_group_config', 'window_config'):
+            devices = self.instrument_group(data.get('component'))
+        if action in ('instrument_config', 'instrument_group_config', 'start', 'start_group') and 'expected' in data:
+            individual = action in ('instrument_config', 'start')
+            if individual:
+                devices = (device,)
             expected = data['expected']
-            if (not isinstance(expected, dict) or set(expected) != keys
-                    or any(value is not None and (type(value) not in (int, float))
-                           for value in expected.values())):
+            # A chassis can have distinct presets after independent device edits.
+            presets = expected if isinstance(expected, list) else [expected] * len(devices)
+            if len(presets) != len(devices):
                 raise ValueError('采集设置已改变，请核对后重新应用。')
-            for device in devices:
-                state = self.work.session.instrument(device)
+            for member, preset in zip(devices, presets):
+                state = w.session.instrument(member)
                 applied = dict(duration_s=state.duration_s, count_limit=state.count_limit)
-                if 'window_s' in keys:
+                if individual:
                     applied['window_s'] = state.next_window_s if state.next_window_s is not None else state.window_s
-                if applied != expected:
+                # Editing a window and editing the acquisition target are independent.
+                # Starting still checks the full preset returned by the preceding edit.
+                if action == 'instrument_config' and isinstance(preset, dict):
+                    applied = {key: value for key, value in applied.items() if key in preset or key in data}
+                if applied != preset or any(type(value) is bool for value in preset.values()):
                     raise ValueError('采集设置已改变，请核对后重新应用。')
+        if action == 'window_config':
+            if device not in devices:
+                raise ValueError('所选窗不属于该仪器。')
+            if 'expected' in data:
+                state = w.session.instrument(device)
+                expected = data['expected']
+                applied = state.next_window_s if state.next_window_s is not None else state.window_s
+                if type(expected) not in (int, float) or applied != expected:
+                    raise ValueError('统计窗设置已改变，请核对后重新应用。')
         if 'operation_device' in data:
             raise ValueError('请选择所用仪器，保存与清空作用于整台仪器。')
-        if data['action'] in ('begin_snapshot_group', 'commit_snapshot_group', 'cancel_snapshot_group'):
+        if action in ('begin_snapshot_group', 'commit_snapshot_group', 'cancel_snapshot_group'):
             from .web_snapshot import validate_action
-            validate_action(self, data)
-        if data['action'] in ('snapshot_group', 'begin_clear_group', 'finish_clear_group'):
+            snapshot_target = validate_action(self, data)
+        if action in ('snapshot_group', 'begin_clear_group', 'finish_clear_group'):
             from .web_instrument_records import validate_action
-            validate_action(self, data)
-        operation_device = None
-        if data['action'] in ('snapshot', 'begin_clear'):
-            self._check_device_target(data)
-            operation_device = self.work.device.id
-        if data['action'] == 'stop_group':
-            devices = self.instrument_group(data['component'])
+            devices = validate_action(self, data)
+        if action == 'stop_group':
             cycles = data.get('gate_cycles')
             if (not isinstance(cycles, dict) or set(cycles) != set(devices)
-                    or any((cycles[device] is not None and type(cycles[device]) is not int)
-                           or cycles[device] != self.work.session.instrument(device).cycle for device in devices)):
+                    or any((cycles[member] is not None and type(cycles[member]) is not int)
+                           or cycles[member] != w.session.instrument(member).cycle for member in devices)):
                 raise ValueError('采集门已改变或已关闭，请重新查看计数器后操作。')
+        if action in ('begin_clear', 'finish_clear'):
+            group_clear = getattr(self, '_group_clear', None)
+            if group_clear and device in group_clear['devices']:
+                raise ValueError('请先完成当前整台仪器的清空确认。')
+            if action == 'finish_clear':
+                request = w.session.pending_clear(device)
+                if request is None or type(data.get('token')) is not int or data['token'] != request.token:
+                    raise ValueError('清空确认已过期，请重新操作。')
+                if data.get('choice') not in ('save', 'discard', 'cancel'):
+                    raise ValueError('请选择有效的清空操作。')
         if action in ('select', 'analysis'):
             self._check_device_target(data)
             if any(data.get(key) is not None for key in ('index', 'reference', 'background')):
@@ -681,9 +732,8 @@ class WebLab:
             from .web_measurement import load_measurement
             load_measurement(self, data.get('token'), data.get('item_id'), data.get('overwrite', False))
             return False
-        if data["action"] == "stop":
-            self._check_device_target(data)
-            target = self.work.session.instrument(self.work.device.id)
+        if action == 'stop':
+            target = w.session.instrument(device)
             active_acquisition = target.acquisition if target.running else None
             if type(data.get("cycle")) is not int or data["cycle"] != target.cycle:
                 raise ValueError("采集门已改变或已关闭，请重新查看仪器后操作。")
@@ -691,7 +741,6 @@ class WebLab:
             if type(acquisition) is not int or acquisition != active_acquisition:
                 raise ValueError("采集轮次已改变或已结束，请重新查看采集门后操作。")
         self.sync()
-        w = self.work
         if action == "freeze":
             if not self.frozen:
                 self._confirmation_serial += 1
@@ -709,68 +758,52 @@ class WebLab:
             if old != w.session.settings:
                 self.edits += 1
         elif action == "start":
-            self._check_device_target(data)
-            w.start(data.get("duration"), device=w.device.id,
+            w.start(data.get("duration"), device=device,
                     count_limit=data.get("count_limit"), window_s=data.get("window_s"))
-            w.select(None)
-            self.analysis[w.device.id]["selected"] = None
-            self.clear_portable_reference(w.device.id, 'selected')
-            getattr(self, 'portable_default_selection', {}).pop(w.device.id, None)
-            self.select_saved_calibration()
+            self._reset_live_selection((device,))
         elif action in ('start_group', 'stop_group', 'instrument_group_config'):
-            devices = self.instrument_group(data['component'])
             if action == 'start_group':
                 w.session.start_group(devices)
-                for device in devices:
-                    self.clear_portable_reference(device, 'selected')
-                    self.analysis[device]['selected'] = None
-                w.select(None)
-                self.select_saved_calibration()
+                self._reset_live_selection(devices)
             elif action == 'stop_group':
                 w.session.stop_group(devices)
             else:
                 w.session.configure_group(devices, **{key: data[key] for key in ('duration_s', 'count_limit') if key in data})
         elif action == 'window_config':
-            devices = self.instrument_group(data['component'])
-            if data['device'] not in devices:
-                raise ValueError('所选窗不属于该计数器。')
-            w.session.configure_acquisition(data['device'], window_s=data['window_s'])
+            w.session.configure_acquisition(device, window_s=data['window_s'])
         elif action == "stop":
-            w.stop(device=w.device.id)
+            w.stop(device=device)
         elif action == "output":
             w.set_output(data["output"], data["enabled"])
             self.edits += 1
         elif action in ('begin_snapshot_group', 'commit_snapshot_group', 'cancel_snapshot_group'):
             from .web_snapshot import act
-            act(self, data)
+            act(self, data, snapshot_target)
         elif action in ('snapshot_group', 'begin_clear_group', 'finish_clear_group'):
             from .web_instrument_records import act
-            act(self, data)
+            act(self, data, devices)
         elif action == 'rename_record':
             from .web_instrument_records import rename
             rename(self, data['item_id'], data['title'])
         elif action == "snapshot":
             from .web_instrument_records import stage_writer
             staged = []
-            write = stage_writer(self, (operation_device,), None, staged)
-            w.snapshot(device=operation_device, writer=lambda snapshot: write((snapshot,)))
+            write = stage_writer(self, (device,), None, staged)
+            w.snapshot(device=device, writer=lambda snapshot: write((snapshot,)))
             self.publish_exchange(staged[0])
             self.edits += 1
         elif action == "instrument_config":
-            self._check_device_target(data)
-            w.configure_acquisition(**{key: data[key] for key in ('duration_s', 'count_limit', 'window_s') if key in data})
+            w.configure_acquisition(device=device,
+                                    **{key: data[key] for key in ('duration_s', 'count_limit', 'window_s') if key in data})
             self.edits += 1
         elif action == "begin_clear":
-            request = w.begin_clear(device=operation_device)
+            request = w.begin_clear(device=device)
             if request.snapshot is None:
-                w.finish_clear(request.token, "discard", device=operation_device)
+                w.finish_clear(request.token, "discard", device=device)
             else:
-                self._clear_requests[operation_device] = request
+                self._clear_requests[device] = request
             self.edits += 1
         elif action == "finish_clear":
-            device = data["device"]
-            if device not in self.analysis:
-                raise ValueError("请选择有效的设备。")
             from .web_instrument_records import stage_writer
             staged = []
             write = stage_writer(self, (device,), None, staged)
@@ -787,9 +820,9 @@ class WebLab:
         elif action == "speed":
             w.set_speed(data["speed"])
         elif action == "pause":
-            if type(data["paused"]) is not bool:
-                raise ValueError("暂停操作无效。")
             w.paused = data["paused"]
+            if not w.paused:
+                self.clock_error = None
         elif action == "device":
             if data["device"] != w.device.id:
                 self.bind(data["device"])
@@ -915,10 +948,13 @@ class Application:
             from .web_measurement import inspect_measurement
             return inspect_measurement(self.lab, data.get('device'), b64decode(data['file'], validate=True) if 'file' in data else None,
                                        component=data.get('component'))
-        self.lab.sync()
         if path == "/api/export":
+            self.lab.sync()
             return self.lab.export(data)
         if path == "/api/download":
+            if "confirmation_id" in data:
+                self.lab.check_confirmation(dict(action='discard', confirmation_id=data["confirmation_id"]))
+            self.lab.sync()
             if data.get("scope") == "experiment":
                 return self.lab.portable_download()
             if "snapshots" in data:

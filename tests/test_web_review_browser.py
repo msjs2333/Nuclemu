@@ -227,10 +227,18 @@ class WebReviewBrowserTests(unittest.TestCase):
         with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
                 r.request.post_data_json.get('action') == 'begin_snapshot_group') as pending:
             self.page.locator('#save-current').click()
-        self.assertEqual(pending.value.status, 400)
+        self.assertEqual(pending.value.status, 200, pending.value.text())
         self.assertEqual(pending.value.request.post_data_json['device'], before['device'])
         self.assertEqual(pending.value.request.post_data_json['component'], 'counter')
-        expect(self.page.locator('#error')).to_contain_text('仪器已改变')
+        # The peer switched views, but the displayed chassis and its rounds
+        # are still valid. Never substitute the peer's instrument here.
+        response = pending.value.json()
+        self.assertEqual(response['device'], 'solo')
+        self.assertEqual(set(response['pending_snapshot']['devices']), {'counter', 'counter_b'})
+        dialog = self.page.locator('#measurement-save')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='取消').click()
+        expect(dialog).to_be_hidden()
         after = self.state()
         self.assertEqual(after['instruments'], before['instruments'])
         self.assertEqual(after['snapshots'], before['snapshots'])

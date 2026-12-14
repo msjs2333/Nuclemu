@@ -13,14 +13,13 @@ import {downloadExperiment} from './api'
 import type {Open, Page} from './types'
 import {deviceName} from './instrumentBindings'
 
-const {state, catalog, page, confirming, message, error, act, report, open, openPackage, replacePackage, askExit, cancelExit, finish, setPage} = useSession()
-const tabs = computed<{id: Page; label: string}[]>(() => [{id: 'setup', label: '实验装置'}, {id: 'instrument', label: kind.value === 'spectrum' ? '多道谱仪' : '计数器'}, {id: 'records', label: '实验记录'}, {id: 'materials', label: '实验资料'}])
+const {state, catalog, page, confirming, replacing, message, error, act, report, open, openPackage, askExit, downloadForExit, cancelExit, finish, setPage} = useSession()
+const tabs = computed<{id: Page; label: string}[]>(() => [{id: 'setup', label: '实验装置'}, {id: 'instrument', label: kind.value === 'spectrum' ? '多道谱仪' : kind.value === 'counter' ? '计数器' : '仪器'}, {id: 'records', label: '实验记录'}, {id: 'materials', label: '实验资料'}])
 const dialog = ref<HTMLDialogElement>()
 const menu = ref<InstanceType<typeof CatalogPage>>()
 const instruments = ref<InstanceType<typeof InstrumentPage>>()
 const commands = ref<InstanceType<typeof CommandBar>>()
 const experimentFile = ref<HTMLInputElement>()
-const replacementFile = ref<File | null>(null)
 const previousPage = ref<Page>('setup')
 const measurementLoader = ref<InstanceType<typeof MeasurementLoader>>()
 function requestMeasurementLoad(device: string, source: 'cache' | 'file') { measurementLoader.value?.open(device, source) }
@@ -73,19 +72,11 @@ function toDevice(id: string) {
 function leave(save: boolean) {
   const experiment = state.value!.experiment
   if (save) {
-    const session = state.value!.id
-    void report(async () => { await downloadExperiment(session); exitDownloadStarted.value = true })
+    void report(async () => { exitDownloadStarted.value = await downloadForExit() })
     return
   }
   void report(async () => {
-    const replacement = replacementFile.value
-    if (replacement) {
-      await replacePackage(replacement, false)
-      replacementFile.value = null
-      return
-    }
     await finish()
-    replacementFile.value = null
     await nextTick()
     menu.value?.focusExperiment(experiment)
   })
@@ -100,12 +91,10 @@ function loadExperiment(event: Event) {
   input.value = ''
   if (!file) return
   if (state.value) {
-    replacementFile.value = file
-    requestExit()
+    void report(() => askExit(file))
   } else void report(async () => { await openPackage(file); await nextTick(); instruments.value?.focusDevice() })
 }
 function chooseExperiment() { commands.value?.close(); experimentFile.value?.click() }
-async function returnToExperiment() { replacementFile.value = null; await cancelExit() }
 </script>
 
 <template>
@@ -138,11 +127,14 @@ async function returnToExperiment() { replacementFile.value = null; await cancel
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path :d="navIcons[tab.id]"/></svg>
         <span>{{ tab.label }}</span></button></nav>
       <div class="lab-main">
+      <p v-if="state.clock_error" class="notice" role="alert">{{ state.clock_error }}
+        <button v-if="!state.frozen" @click="report(() => act('pause', {paused: false}))">恢复仿真</button>
+      </p>
       <p v-if="state.portable_loaded && (state.selected_item_id || state.selected !== null)" id="portable-view" class="notice">正在查看文件中已保存的读数。仪器当前门关闭，开始后建立新的测量轮次。</p>
       <p v-if="state.portable_unresolved && Object.keys(state.portable_unresolved).length" class="notice">部分分析引用未对应完整保存的读数。请选择已保存的记录核对工况。</p>
       <SetupPage v-show="page === 'setup'" :course="state.definition" :settings="state.settings" :act="act"
         :particle-flow="state.particle_flow" :output-enabled="state.output_enabled" :gates="state.gates" @device="toDevice" @notice="message = $event"/>
-      <InstrumentPage ref="instruments" v-show="page === 'instrument'" :state="state" :act="act" @task="fn => { message = ''; report(fn) }"
+      <InstrumentPage ref="instruments" v-show="page === 'instrument'" :active="page === 'instrument'" :state="state" :act="act" @task="fn => { message = ''; report(fn) }"
         @load-measurement="requestMeasurementLoad"/>
       <RecordsPage v-show="page === 'records'" :session="state.id" :course="state.definition"
         :records="state.records"
@@ -156,16 +148,16 @@ async function returnToExperiment() { replacementFile.value = null; await cancel
       </div>
     </section>
   </main>
-  <dialog id="confirm" ref="dialog" aria-labelledby="exit-title" @cancel.prevent="report(returnToExperiment)">
-    <h2 id="exit-title">{{ replacementFile ? '载入前是否保存实验？' : '退出前是否保存实验？' }}</h2>
+  <dialog id="confirm" ref="dialog" aria-labelledby="exit-title" @cancel.prevent="report(cancelExit)">
+    <h2 id="exit-title">{{ replacing ? '载入前是否保存实验？' : '退出前是否保存实验？' }}</h2>
     <p v-if="!exitDownloadStarted && hasUncachedReadings" id="exit-message">尚有未保存的测量读数。</p>
-    <p v-if="exitDownloadStarted" id="exit-download-status">请确认文件已保存，再{{ replacementFile ? '载入' : '退出' }}。</p>
+    <p v-if="exitDownloadStarted" id="exit-download-status">请确认文件已保存，再{{ replacing ? '载入' : '退出' }}。</p>
     <p id="exit-error" role="alert" :hidden="!error">{{ error }}</p>
     <div class="dialog-actions">
-      <button id="cancel" autofocus @click="report(returnToExperiment)">取消</button>
+      <button id="cancel" autofocus @click="report(cancelExit)">取消</button>
       <button id="discard" :hidden="exitDownloadStarted" @click="leave(false)">放弃</button>
       <button id="save-exit" class="primary" :hidden="exitDownloadStarted" @click="leave(true)">保存</button>
-      <button v-if="exitDownloadStarted" id="exit-after-download" class="primary" @click="leave(false)">{{ replacementFile ? '确认载入' : '确认退出' }}</button>
+      <button v-if="exitDownloadStarted" id="exit-after-download" class="primary" @click="leave(false)">{{ replacing ? '确认载入' : '确认退出' }}</button>
     </div>
   </dialog>
 </template>

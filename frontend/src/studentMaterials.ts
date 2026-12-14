@@ -6,20 +6,27 @@ import rutherford from '../../docs/student/rutherford.md?raw'
 import gui from '../../docs/student/gui.md?raw'
 import type {Course} from './types'
 
-type StudentCourse = Pick<Course, 'id'> | string
-const materials: ReadonlyMap<string, string> = new Map([
-  ['alpha.md', alpha], ['beta.md', beta], ['counting.md', counting],
-  ['compton.md', compton], ['rutherford.md', rutherford], ['gui.md', gui],
+type StudentCourse = Pick<Course, 'id' | 'description' | 'guide'>
+const lessons: ReadonlyMap<string, string> = new Map([
+  ['alpha', alpha], ['beta', beta], ['counting', counting], ['compton', compton], ['rutherford', rutherford],
+])
+const documents: ReadonlyMap<string, string> = new Map([
+  ...[...lessons].map(([id, markdown]): [string, string] => [`${id}.md`, markdown]),
+  ['gui.md', gui],
 ])
 export function studentDocument(path: string): string {
-  return materials.get(path) ?? ''
+  return documents.get(path) ?? ''
 }
 export function studentMarkdown(course: StudentCourse): string {
-  const id = typeof course === 'string' ? course : course.id
-  return id === 'gui' ? '' : studentDocument(`${id}.md`)
+  return lessons.get(course.id) ??
+    [...new Set([course.description, ...course.guide].filter(text => text.trim()))].join('\n\n')
+}
+export function studentSections(source: string) {
+  return [...source.matchAll(/^(#{2,6})\s+(.+)$/gm)].flatMap((match, index) =>
+    match[1].length === 2 ? [{id: 'student-section-' + index, title: match[2]}] : [])
 }
 export function studentIntro(course: StudentCourse): string {
-  const lines = studentMarkdown(course).split(/\r?\n/)
+  const lines = (lessons.get(course.id) ?? '').split(/\r?\n/)
   const start = lines.findIndex(line => /^##\s+(?:实验)?简介与目的\s*$/.test(line))
   if (start < 0) return ''
   const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line))

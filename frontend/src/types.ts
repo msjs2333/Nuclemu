@@ -15,7 +15,14 @@ export interface Part {
   devices?: string[]
 }
 export interface Edge { source: string; target: string; kind: string; label: string }
+export interface InstrumentBinding {
+  id: string; label: string; devices: string[]; component: string | null
+}
+export interface SwitchBinding {
+  id: string; label: string; outputs: string[]; component: string | null
+}
 export interface Course {
+  bindings: {instruments: InstrumentBinding[]; switches: SwitchBinding[]}
   short_code?: string | null
   id: string; title: string; question: string; description: string; guide: string[]
   course?: string
@@ -41,6 +48,7 @@ export interface SavedObservation {
   id: string; device: string; title: string; counts: number[]; exposure_s: number; segments: Segment[]; calibration_id: string | null
 }
 export interface State {
+  clock_error: string | null
   records: {id: string; kind: string; title: string; device: string; exposure_s: number | null; group?: {items: string[]; members: string[]}; measurements?: {id: string; device: string; exposure_s: number}[]}[]
   roi_context: {device: string; record_id: string | null; segment_index: number | null; acquisition: number | null} | null
   roi_result: {id: string; device: string; roi: [number, number]; counts: number[]; exposure_s: number; time_s: number; calibration: Calibration | null; readout: NonNullable<State['readout']>} | null

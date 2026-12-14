@@ -2,7 +2,7 @@
 import {computed, reactive, ref} from 'vue'
 import {downloadProducts, downloadExperiment, errorMessage} from './api'
 import {describe, fmt, inputValue} from './display'
-import {counterWindowName, deviceName} from './instrumentBindings'
+import {counterWindowName, deviceName, instrumentBinding} from './instrumentBindings'
 import ImportSaved from './ImportSaved.vue'
 import type {Act, Course, State} from './types'
 
@@ -28,7 +28,7 @@ const rows = computed(() => {
     const measured = item.measurements ?? [{id: item.id, device: item.device, exposure_s: item.exposure_s}]
     const members = item.group?.members ?? [item.device]
     return {key: 'r/' + item.id, device: item.device,
-      name: item.group ? course.components.find(p => p.devices?.includes(item.device))?.label ?? device?.name ?? item.device : device?.name ?? item.device,
+      name: item.group && device ? instrumentBinding(course, item.device).component.label : device?.name ?? item.device,
       snapshot: item.id,
       kind: item.kind === 'calibration' ? '刻度' : device?.kind === 'spectrum' ? '道谱' : '计数记录',
       measurement: item.title, calibration: item.kind === 'calibration' ? item.title : calibrationName(details, device?.kind === 'spectrum'),

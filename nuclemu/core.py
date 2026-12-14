@@ -139,7 +139,11 @@ class Device:
 
 @dataclass(frozen=True)
 class Component:
-    """A selectable piece of apparatus with its model controls or instrument."""
+    """A piece of apparatus that may link to controls, instruments or outputs.
+
+    ``devices`` gives the order of devices in a chassis. ``outputs`` declares
+    a common switch whose primary ID is ``output`` or the first member.
+    """
 
     id: str
     kind: str
@@ -201,6 +205,7 @@ class Experiment:
     normalize_settings: Callable[[Settings], Settings] | None = None
     particle_flow: Callable[[Settings], Mapping] | None = None
     short_code: str | None = None
+    public_flow_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id or not self.title or not callable(self.model):
@@ -210,6 +215,7 @@ class Experiment:
             raise ValueError(f"{self.id}: normalize_settings must be callable")
         if self.particle_flow is not None and not callable(self.particle_flow):
             raise ValueError(f"{self.id}: particle_flow must be callable")
+        object.__setattr__(self, "public_flow_fields", tuple(self.public_flow_fields))
         if not isinstance(self.course, str) or not self.course.strip():
             raise ValueError(f"{self.id}: course must be nonempty text")
         object.__setattr__(self, "parameters", tuple(self.parameters))
@@ -239,12 +245,13 @@ class Experiment:
                     raise ValueError(f"{p.key}: duplicate option value")
                 option_values.add(value)
             p.value(p.default)
-        if not self.devices or len({d.id for d in self.devices}) != len(self.devices):
+        if (not self.devices or any(not isinstance(d.id, str) or not d.id for d in self.devices)
+                or len({d.id for d in self.devices}) != len(self.devices)):
             raise ValueError(f"{self.id}: at least one device with a distinct id is required")
         parameter_keys = {p.key for p in self.parameters}
         parameters = {p.key: p for p in self.parameters}
         for device in self.devices:
-            if not device.id or not device.kind or not device.label:
+            if any(not isinstance(text, str) or not text for text in (device.kind, device.label)):
                 raise ValueError(f"{self.id}: each device needs an id, kind and label")
             if type(device.channels) is not int or device.channels < 1:
                 raise ValueError(f"{device.id}: channels must be a positive integer")
@@ -254,6 +261,8 @@ class Experiment:
                 raise ValueError(f"{device.id}: a spectrum requires an explicit axis")
             if device.kind == "counter" and device.axis is not None:
                 raise ValueError(f"{device.id}: a counter cannot have a physical axis")
+            if device.axis is not None and not isinstance(device.axis, Axis):
+                raise ValueError(f"{device.id}: axis must be an Axis")
             keys = set(device.calibration_parameters)
             if not keys <= parameter_keys or len(keys) != len(device.calibration_parameters):
                 raise ValueError(f"{device.id}: calibration_parameters must name distinct declared parameters")
@@ -266,15 +275,17 @@ class Experiment:
                 key, value = pair
                 parameters[key].value(value)
                 seen.add(key)
-        outputs = {output.id: output for output in self.outputs}
-        if not outputs:
+        if not self.outputs:
             raise ValueError(f"{self.id}: at least one detector output is required")
-        if len(outputs) != len(self.outputs):
-            raise ValueError(f"{self.id}: duplicate output id")
         for output in self.outputs:
-            if (not output.id or not output.label or type(output.channels) is not int
+            if any(not isinstance(text, str) or not text for text in (output.id, output.label)):
+                raise ValueError(f"{self.id}: each output needs an id and label")
+            if (type(output.channels) is not int
                     or output.channels < 1 or output.unit != "count" or output.time_unit != "s"):
                 raise ValueError(f"{self.id}: outputs require channels of counts on a seconds time base")
+        outputs = {output.id: output for output in self.outputs}
+        if len(outputs) != len(self.outputs):
+            raise ValueError(f"{self.id}: duplicate output id")
         for device in self.devices:
             if not isinstance(device.input, str) or device.input not in outputs:
                 raise ValueError(f"{device.id}: input must name a declared output")
@@ -287,42 +298,37 @@ class Experiment:
             raise ValueError(f"{self.id}: question and guide paragraphs must be text")
         device_ids = {d.id for d in self.devices}
         component_ids = set()
-        assigned_parameters = set()
-        assigned_devices = set()
         output_ids = {output.id for output in self.outputs}
         grouped_outputs = set()
         for part in self.components:
-            if not part.id or part.id in component_ids or not part.label or not part.kind:
+            if (any(not isinstance(text, str) or not text for text in (part.id, part.kind, part.label))
+                    or part.id in component_ids):
                 raise ValueError(f"{self.id}: invalid or duplicate component {part.id!r}")
             component_ids.add(part.id)
             for key in part.parameters:
                 if key not in parameter_keys:
                     raise ValueError(f"{self.id}/{part.id}: unknown parameter {key!r}")
-                assigned_parameters.add(key)
-            if part.device is not None:
-                if part.device not in device_ids:
-                    raise ValueError(f"{self.id}/{part.id}: unknown device {part.device!r}")
-                assigned_devices.add(part.device)
+            if part.device is not None and part.device not in device_ids:
+                raise ValueError(f"{self.id}/{part.id}: unknown device {part.device!r}")
             if (len(set(part.devices)) != len(part.devices) or not set(part.devices) <= device_ids
                     or (part.devices and part.device is not None and part.device not in part.devices)):
                 raise ValueError(f"{self.id}/{part.id}: devices must bind distinct declared instruments including device")
-            assigned_devices.update(part.devices)
             if part.output is not None and part.output not in output_ids:
                 raise ValueError(f"{self.id}/{part.id}: unknown output {part.output!r}")
             if part.outputs:
                 group = set(part.outputs)
                 if (len(group) != len(part.outputs) or not group <= output_ids
-                        or part.output not in group or group & grouped_outputs):
-                    raise ValueError(f"{self.id}/{part.id}: outputs must bind distinct declared outputs including output, without overlapping groups")
-                grouped_outputs.update(group)
-        if self.components and (parameter_keys != assigned_parameters or device_ids != assigned_devices):
-            missing = sorted((parameter_keys - assigned_parameters) | (device_ids - assigned_devices))
-            raise ValueError(f"{self.id}: missing apparatus binding for {', '.join(missing)}")
+                        or (part.output is not None and part.output not in group)):
+                    raise ValueError(f"{self.id}/{part.id}: outputs must bind distinct declared outputs including output when given")
+                if len(group) > 1:
+                    if group & grouped_outputs:
+                        raise ValueError(f"{self.id}/{part.id}: output switch groups must not overlap")
+                    grouped_outputs.update(group)
         for link in self.connections:
             if link.source not in component_ids or link.target not in component_ids:
                 raise ValueError(f"{self.id}: unknown component in connection {link.source!r} to {link.target!r}")
-            if link.kind not in {"particle", "signal"} or not link.label:
-                raise ValueError(f"{self.id}: connection needs a particle or signal kind and a label")
+            if any(not isinstance(text, str) or not text for text in (link.kind, link.label)):
+                raise ValueError(f"{self.id}: connection needs a kind and a label")
 
 
 @dataclass(frozen=True)
@@ -622,9 +628,11 @@ class Session:
             self._particle_flow = None
             self._instruments.note_settings(changed)
 
-    def advance(self, seconds: Number | Decimal) -> None:
-        """Advance the physical clock by a duration in seconds."""
-        self._instruments.advance(self._future_time(seconds))
+    def advance(self, seconds: Number | Decimal, *, max_samples: int | None = None) -> None:
+        """Advance by seconds, optionally stopping at the last settled boundary when the sampling budget is exhausted."""
+        if max_samples is not None and (type(max_samples) is not int or max_samples < 0):
+            raise ValueError("Sampling limit must be a nonnegative integer")
+        self._instruments.advance(self._future_time(seconds), max_samples=max_samples)
 
     def will_sample(self, seconds: Number | Decimal) -> bool:
         """Report whether advancing by these physical seconds reaches a sampling boundary."""

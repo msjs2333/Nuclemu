@@ -5,8 +5,10 @@ import ApparatusFigure from './ApparatusFigure.vue'
 import ParticleFlow from './ParticleFlow.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import {apparatusOverview} from './apparatusOverview'
+import {courseAdapter} from './adapters/coursePresentation'
+import {hasIllustration} from './adapters/rigAssets'
 import {errorMessage} from './api'
-import type {Act, Course, Part, State} from './types'
+import type {Act, Course, InstrumentBinding, Parameter, Part, State, SwitchBinding} from './types'
 
 const props = defineProps<{course: Course; settings: Record<string, number>; act: Act;
   outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; particleFlow?: State['particle_flow']}>()
@@ -16,6 +18,32 @@ const selection = ref<string | null>(null)
 const overview = computed(() => apparatusOverview(props.course))
 const part = computed(() => props.course.components.find(p => p.id === selection.value))
 const panel = ref<'operation' | 'introduction'>('operation')
+const adapter = computed(() => courseAdapter(props.course.id))
+const presentation = computed(() => adapter.value?.setup(props))
+const labels = computed(() => {
+  const counts = new Map<string, number>()
+  for (const p of props.course.components) counts.set(p.label, (counts.get(p.label) ?? 0) + 1)
+  return new Map(props.course.components.map(p => [p.id,
+    counts.get(p.label)! > 1 ? `${p.label}（${p.id}）` : p.label]))
+})
+const instruments = computed(() => {
+  const groups = new Map<string | null, InstrumentBinding[]>()
+  for (const binding of props.course.bindings.instruments) {
+    const entries = groups.get(binding.component) ?? []
+    entries.push(binding)
+    groups.set(binding.component, entries)
+  }
+  return groups
+})
+const switches = computed(() => props.course.bindings.switches)
+const outputsByPart = computed(() => {
+  const groups = new Map<string, string[]>()
+  for (const toggle of switches.value) {
+    if (toggle.component === null) continue
+    groups.set(toggle.component, [...(groups.get(toggle.component) ?? []), ...toggle.outputs])
+  }
+  return groups
+})
 const controls = computed(() => {
   // A shared physical parameter has one editor, owned by its first declared part.
   const owners = new Map<string, Part>()
@@ -29,65 +57,33 @@ const controls = computed(() => {
   if (unbound.length) groups.push({part: null, parameters: unbound})
   return groups
 })
-const outputs = computed(() => props.course.components.filter(p => p.output))
-const foilThickness = computed(() => props.particleFlow?.thickness_um)
-const comptonDiagram = computed(() => {
-  if (props.course.id !== 'compton') return undefined
-  const {source_mode, target_present, scattering_angle_deg} = props.settings
-  return {sourceMode: source_mode, targetPresent: target_present === 1, angleDeg: scattering_angle_deg}
-})
-const rutherford = computed(() => props.course.id === 'rutherford')
-const scatteringAngle = computed(() => props.particleFlow?.scattering_angle_deg)
-const foilMaterial = computed(() => rutherford.value ? props.particleFlow?.target ?? null : undefined)
-function label(p: Part) {
-  return !comptonDiagram.value && !rutherford.value && p.illustration === 'foil' ? '箔架' : p.label
+const connections = computed(() => props.course.connections
+  .filter(edge => !adapter.value || edge.kind !== 'particle')
+  .map(edge => {
+    const outputs = outputsByPart.value.get(edge.source)
+    return {...edge, active: edge.kind === 'particle' || !outputs?.length || outputs.some(id => props.outputEnabled[id])}
+  }))
+function label(p: Part) { return labels.value.get(p.id) ?? p.label }
+function instrumentLabel(binding: InstrumentBinding, p?: Part) {
+  if (p && instruments.value.get(p.id)?.length === 1 && binding.label === p.label) return label(p)
+  const duplicates = props.course.bindings.instruments.filter(other => other.label === binding.label)
+  return duplicates.length > 1 ? `${binding.label}（${binding.devices[0]}）` : binding.label
 }
-function dualCounter(p: Part) {
-  return p.illustration === 'counter' && (p.devices ?? [p.device]).length === 2 &&
-    (p.devices ?? []).every(id => props.course.devices.find(d => d.id === id)?.kind === 'counter')
-}
-const connections = computed(() => props.course.connections.filter(edge => edge.kind !== 'particle').map(edge => {
-  const output = props.course.components.find(p => p.id === edge.source)?.output
-  return {...edge, active: !output || props.outputEnabled[output]}
-}))
-const variants = computed(() => Object.fromEntries(props.course.components.flatMap(p => {
-  const compton = comptonDiagram.value
-  if (compton?.sourceMode === 0 && p.id === 'source') return [[p.id, 'source-empty']]
-  if (compton && !compton.targetPresent && p.id === 'target') return [[p.id, 'foil-empty']]
-  if (p.illustration === 'source' && p.parameters.includes('source_present') && props.settings.source_present === 0) return [[p.id, 'source-empty']]
-  if (rutherford.value && p.parameters.includes('target') && !foilMaterial.value) return [[p.id, 'foil-empty']]
-  if (p.illustration === 'foil' && p.parameters.includes('foil_count') && props.settings.foil_count === 0) return [[p.id, 'foil-empty']]
-  if (dualCounter(p)) return [[p.id, 'counter-dual']]
-  return []
-})))
 function status(p: Part) {
-  const compton = comptonDiagram.value
-  if (p.output) {
-    const state = props.outputEnabled[p.output] ? '探测开启' : '探测关闭'
-    if (compton && p.id === 'detector') {
-      const direction = compton.sourceMode === 2 ? '刻度直达' : `${compton.angleDeg}°`
-      return `${direction} · ${state}`
-    }
-    return p.parameters.includes('scattering_angle_deg') && scatteringAngle.value != null
-      ? `${scatteringAngle.value}° · ${state}` : state
-  }
-  if (p.kind === 'instrument' && p.device) return (p.devices ?? [p.device]).some(id => props.gates[id]) ? '采集中' : '待机'
-  if (compton && p.id === 'source') {
-    return props.course.parameters.find(parameter => parameter.key === 'source_mode')
-      ?.options?.find(option => option.value === compton.sourceMode)?.label ?? ''
-  }
-  if (compton && p.id === 'target') return compton.targetPresent ? '铝散射柱' : '无散射体'
-  if (p.illustration === 'source' && p.parameters.includes('source_present')) return props.settings.source_present === 0 ? '空源座' : '已装源'
-  if (rutherford.value && p.parameters.includes('target')) {
-    return props.course.parameters.find(parameter => parameter.key === 'target')?.options
-      ?.find(option => option.value === props.settings.target)?.label ?? ''
-  }
-  if (p.illustration === 'foil' && p.parameters.includes('foil_count')) return props.settings.foil_count === 0 ? '空箔架' : `铝箔（Al）· ${props.settings.foil_count} 片`
+  const special = presentation.value?.statuses[p.id]
+  if (special !== undefined) return special
+  const outputs = outputsByPart.value.get(p.id)
+  if (outputs?.length) return outputs.some(id => props.outputEnabled[id]) ? '探测开启' : '探测关闭'
+  const bindings = instruments.value.get(p.id)
+  if (bindings?.length) return bindings.some(binding => binding.devices.some(id => props.gates[id])) ? '采集中' : '待机'
   return ''
 }
 type Edit = {base: number; value: number | string}
-const edits = ref<Record<string, Edit>>({})
-const pending = ref<Record<string, Edit> | null>(null)
+const edits = ref(new Map<string, Edit>())
+const pending = ref<ReadonlyMap<string, Edit> | null>(null)
+const conflicts = computed(() => new Map([...edits.value]
+  .filter(([key, edit]) => props.settings[key] !== edit.base)
+  .map(([key]) => [key, props.settings[key]])))
 const error = ref('')
 const diagram = ref<HTMLElement>()
 const wiring = ref<HTMLCanvasElement>()
@@ -102,7 +98,7 @@ watch(connections, paint, {flush: 'post'})
 watch(() => props.course.id, () => {
   selection.value = null
   panel.value = 'operation'
-  edits.value = {}
+  edits.value = new Map()
   pending.value = null
   error.value = ''
   help.value?.close()
@@ -110,9 +106,9 @@ watch(() => props.course.id, () => {
 function edit(key: string, event: Event) {
   const raw = (event.target as HTMLInputElement).value
   const value = raw === '' ? '' : Number(raw)
-  const base = edits.value[key]?.base ?? props.settings[key]
-  if (!pending.value?.[key] && (value === base || value === props.settings[key])) delete edits.value[key]
-  else edits.value[key] = {base, value}
+  const base = edits.value.get(key)?.base ?? props.settings[key]
+  if (!pending.value?.has(key) && value === props.settings[key]) edits.value.delete(key)
+  else edits.value.set(key, {base, value})
 }
 function choose(p: Part) {
   selection.value = p.id
@@ -130,27 +126,38 @@ async function switchOutput(output: string, event: Event) {
   try { await props.act('output', {output, enabled: (event.target as HTMLInputElement).checked}) }
   catch (e) { error.value = errorMessage(e) }
 }
-function partLabel(id: string) { const p = props.course.components.find(p => p.id === id); return p ? label(p) : id }
+function partLabel(id: string) { return labels.value.get(id) ?? id }
+function outputLabel(toggle: SwitchBinding) {
+  const name = toggle.component === null ? toggle.label : partLabel(toggle.component)
+  return toggle.label.trimEnd().endsWith('输出') ? name : name + '输出'
+}
+function appliedValue(parameter: Parameter) {
+  const value = conflicts.value.get(parameter.key)
+  return parameter.options?.find(option => option.value === value)?.label
+    ?? [value, parameter.unit].filter(item => item !== '').join(' ')
+}
 async function apply() {
-  if (pending.value || !Object.keys(edits.value).length) return
+  if (pending.value || !edits.value.size) return
   const editor = edits.value
-  const submitted = {...editor}
-  const values = Object.fromEntries(Object.entries(submitted).map(([key, edit]) => [key, edit.value]))
+  const submitted = new Map(editor)
+  const values = Object.fromEntries([...submitted].map(([key, edit]) => [key, edit.value]))
+  const expected = Object.fromEntries([...submitted].map(([key, edit]) => [key, conflicts.value.get(key) ?? edit.base]))
   pending.value = submitted
   error.value = ''
   try {
-    await props.act('configure', {values})
+    await props.act('configure', {values, expected})
     await nextTick()
     if (editor !== edits.value) return
-    for (const [key, sent] of Object.entries(submitted)) {
-      if (editor[key] === sent || editor[key]?.value === props.settings[key]) delete editor[key]
-      else if (editor[key]) editor[key] = {base: props.settings[key], value: editor[key].value}
+    for (const [key, sent] of submitted) {
+      const edit = editor.get(key)
+      if (edit === sent || edit?.value === props.settings[key]) editor.delete(key)
+      else if (edit) editor.set(key, {base: props.settings[key], value: edit.value})
     }
     emit('notice', '已更新装置工况。')
   } catch (e) {
     if (editor === edits.value) {
       error.value = errorMessage(e)
-      for (const key of Object.keys(editor)) if (editor[key].value === props.settings[key]) delete editor[key]
+      for (const [key, edit] of editor) if (edit.value === props.settings[key]) editor.delete(key)
     }
   } finally {
     if (editor === edits.value) pending.value = null
@@ -160,26 +167,41 @@ async function apply() {
 
 <template>
   <section id="setup" class="page">
-    <div class="rig"><div class="apparatus-scene"><div class="section-title"><h2>装置示意</h2>
-        <button v-if="overview || course.connections.length" id="show-connections" type="button" @click="help?.showModal()">装置与接线</button>
-      </div>
-      <div id="apparatus" ref="diagram" class="apparatus" :class="{'compton-apparatus': comptonDiagram}" @load.capture="paint">
-        <canvas class="wiring" ref="wiring" aria-hidden="true"></canvas>
-        <ParticleFlow v-if="course.components.some(p => p.illustration === 'source')"
-          :source-present="settings.source_present !== 0" :spectrum="course.devices.some(d => d.kind === 'spectrum')"
-          :foil-present="(settings.foil_count ?? 0) > 0" :scattering-angle="scatteringAngle"
-          :scattering="particleFlow?.scattering" :enabled="animate" :compton="comptonDiagram"/>
-        <div v-for="p in course.components" :key="p.id" class="apparatus-part">
-          <button type="button" class="part-select" :data-part="p.id" :data-kind="p.kind" :aria-pressed="p.id === selection" @click="choose(p)">
-            <ApparatusFigure :parts="[p]" :variants="variants" :foil-material="foilMaterial"
-              :scattering-angle="scatteringAngle"/><span class="part-caption">{{ label(p) }}<small>{{ status(p) }}</small></span>
-          </button>
-          <div class="part-entry">
-            <button v-if="p.id === selection && p.kind === 'instrument' && p.device" id="open-instrument" type="button" @click="emit('device', p.device)">打开{{ label(p) }}</button>
+    <div class="rig">
+      <div class="apparatus-scene">
+        <div class="section-title">
+          <h2>装置示意</h2>
+          <button v-if="overview || course.components.length" id="show-connections" type="button" @click="help?.showModal()">装置与接线</button>
+        </div>
+        <div :class="adapter ? 'illustrated-scene' : 'schematic-scene'">
+          <div id="apparatus" ref="diagram" class="apparatus"
+            :class="{'inset-apparatus': presentation?.flow.placement === 'below', 'schematic-apparatus': !adapter}"
+            :style="!adapter ? {'--part-count': course.components.length} : undefined" @load.capture="paint">
+            <canvas class="wiring" ref="wiring" aria-hidden="true"></canvas>
+            <ParticleFlow v-if="presentation" :diagram="presentation.flow" :enabled="animate"/>
+            <div v-for="p in course.components" :key="p.id" class="apparatus-part">
+              <button type="button" class="part-select" :data-part="p.id" :data-kind="p.kind" :aria-pressed="p.id === selection"
+                :aria-label="adapter ? undefined : [label(p), status(p)].filter(Boolean).join(' · ')" @click="choose(p)">
+                <ApparatusFigure :parts="[p]" :figures="presentation?.figures" :labels="labels"/>
+                <span class="part-caption">{{ adapter || hasIllustration(p.illustration) ? label(p) : '' }}<small>{{ status(p) }}</small></span>
+              </button>
+              <div class="part-entry" v-if="adapter || (p.id === selection && instruments.has(p.id))">
+                <template v-if="p.id === selection">
+                  <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"
+                    type="button" @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding, p) }}</button>
+                </template>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="flow-note"><label><input v-model="animate" type="checkbox">动画</label><span v-if="rutherford">散射路径示意，非按比例</span></div>
+        <div v-if="instruments.has(null)" class="unplaced-instruments" role="group" aria-label="仪器">
+          <button v-for="binding in instruments.get(null)" :key="binding.id" type="button"
+            @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding) }}</button>
+        </div>
+        <div v-if="presentation" class="flow-note">
+          <label><input v-model="animate" type="checkbox">动画</label>
+          <span v-if="presentation.note">{{ presentation.note }}</span>
+        </div>
       </div>
       <aside id="component" class="setup-panel">
         <div class="setup-tabs" role="tablist" aria-label="装置工具">
@@ -188,27 +210,31 @@ async function apply() {
         </div>
         <div v-show="panel === 'operation'" id="operation-panel" role="tabpanel" aria-labelledby="operation-tab">
         <form v-if="controls.length" @submit.prevent="apply">
-          <fieldset v-for="group in controls" :key="group.part?.id ?? 'unbound'">
+          <fieldset v-for="group in controls" :key="group.part?.id">
           <legend>{{ group.part ? label(group.part) : '实验参数' }}</legend>
           <label v-for="p in group.parameters" :key="p.key">{{ p.label }}{{ p.unit ? ' / ' + p.unit : '' }}
-            <select v-if="p.options?.length" :name="p.key" :value="edits[p.key]?.value ?? settings[p.key]" @change="edit(p.key, $event)">
+            <select v-if="p.options?.length" :name="p.key" :value="edits.get(p.key)?.value ?? settings[p.key]" @change="edit(p.key, $event)">
               <option v-for="option in p.options" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
-            <input v-else :name="p.key" :value="edits[p.key]?.value ?? settings[p.key]" @input="edit(p.key, $event)" type="number" :min="p.minimum" :max="p.maximum"
+            <input v-else :name="p.key" :value="edits.get(p.key)?.value ?? settings[p.key]" @input="edit(p.key, $event)" type="number" :min="p.minimum" :max="p.maximum"
               :step="p.integer ? 1 : 'any'" required>
+            <small v-if="conflicts.has(p.key)" class="setting-conflict" role="status">当前值已改为 {{ appliedValue(p) }}，应用参数将使用你的输入。</small>
           </label>
-          <dl v-if="group.part?.illustration === 'foil' && foilThickness != null" class="foil-summary">
-            <div><dt>样品</dt><dd>{{ settings.foil_count === 0 ? '空箔架' : `铝箔（Al）· ${settings.foil_count} 片` }}</dd></div>
-            <div><dt>总厚度</dt><dd>{{ foilThickness }} µm</dd></div>
-            <div v-if="particleFlow?.areal_density_g_cm2 != null"><dt>面密度</dt><dd>{{ Number((particleFlow.areal_density_g_cm2 * 1000).toPrecision(5)) }} mg/cm²</dd></div>
+          <dl v-if="group.part && presentation?.summaries?.[group.part.id]?.length" class="foil-summary">
+            <div v-for="entry in presentation.summaries[group.part.id]" :key="entry.label"><dt>{{ entry.label }}</dt><dd>{{ entry.value }}</dd></div>
           </dl>
           </fieldset>
-          <button :disabled="!!pending || !Object.keys(edits).length">应用参数</button>
+          <button :disabled="!!pending || !edits.size">应用参数</button>
         </form>
-        <div class="output-controls"><label v-for="p in outputs" :key="p.id" class="output-switch"><input :id="'output-' + p.output" type="checkbox" role="switch" :checked="outputEnabled[p.output!]" @change="switchOutput(p.output!, $event)"><span>{{ label(p) }}输出</span></label></div>
+        <div v-if="switches.length" class="output-controls">
+          <label v-for="toggle in switches" :key="toggle.id" class="output-switch">
+            <input :id="'output-' + toggle.id" type="checkbox" role="switch" :checked="outputEnabled[toggle.id]"
+              @change="switchOutput(toggle.id, $event)"><span>{{ outputLabel(toggle) }}</span>
+          </label>
+        </div>
         </div>
         <div v-show="panel === 'introduction'" id="introduction-panel" role="tabpanel" aria-labelledby="introduction-tab">
-          <template v-if="part"><h2>{{ label(part) }}</h2><p>{{ part.description }}</p><p class="part-status">{{ status(part) }}</p>
+          <template v-if="part"><h2>{{ label(part) }}</h2><p v-if="part.description" class="part-description">{{ part.description }}</p><p v-if="status(part)" class="part-status">{{ status(part) }}</p>
           </template>
           <p v-else>点击装置展示详情</p>
         </div>
@@ -218,24 +244,38 @@ async function apply() {
     <dialog ref="help" id="connections" aria-labelledby="connections-title">
       <header class="connections-heading"><h2 id="connections-title">装置与接线</h2><button id="close-connections" type="button" @click="help?.close()">关闭</button></header>
       <MarkdownBody v-if="overview" :source="overview"/>
-      <ul v-else><li v-for="edge in course.connections" :key="edge.source + '/' + edge.target + '/' + edge.label">
-        {{ partLabel(edge.source) }} → {{ partLabel(edge.target) }} · {{ edge.label }}</li></ul>
+      <table v-else-if="course.connections.length" class="connection-table">
+        <thead><tr><th scope="col">起点</th><th scope="col">终点</th><th scope="col">类型</th><th scope="col">连接</th></tr></thead>
+        <tbody><tr v-for="(edge, index) in course.connections" :key="index">
+          <td>{{ partLabel(edge.source) }}</td><td>{{ partLabel(edge.target) }}</td>
+          <td>{{ edge.kind === 'particle' ? '粒子路径' : '信号线' }}</td><td>{{ edge.label }}</td>
+        </tr></tbody>
+      </table>
+      <p v-else>这套装置没有接线。</p>
     </dialog>
   </section>
 </template>
 
 <style scoped>
 #setup .rig { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: stretch; min-height: calc(100dvh - 74px); }
-.apparatus-scene { display: flex; flex-direction: column; min-height: 0; }
+.apparatus-scene { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 #setup .apparatus { flex: 1; height: auto; min-height: 320px; background-image: none; --rig-image-height: clamp(175px, 28vh, 270px); gap: 4px; padding: 12px 8px; }
-#setup .compton-apparatus { align-items: flex-start; padding-bottom: 180px; }
+#setup .inset-apparatus { align-items: flex-start; padding-bottom: 180px; }
+.illustrated-scene { display: contents; }
+.schematic-scene { overflow-x: auto; }
+#setup .schematic-apparatus { min-width: calc(var(--part-count) * 8.75rem); min-height: 225px; align-items: start; --rig-image-height: 100px; }
+#setup .schematic-apparatus .part-select { grid-template-rows: var(--rig-image-height) minmax(44px, auto); }
+.schematic-apparatus :deep(.rig-symbol) { max-height: calc(100% - 8px); overflow: auto; }
+#setup .schematic-apparatus .part-entry { display: grid; height: auto; gap: 4px; margin-top: 4px; justify-content: stretch; }
+#setup .schematic-apparatus .part-entry button { white-space: normal; overflow-wrap: anywhere; }
+.unplaced-instruments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .apparatus-part { flex: 1 1 0; min-width: 0; }
 #setup .apparatus .part-select { width: 100%; display: grid; grid-template-rows: var(--rig-image-height) 52px; align-items: start; padding: 0; border: 1px solid transparent; border-bottom-width: 4px; border-radius: 3px; }
 #setup .apparatus .part-select:hover { border-color: var(--line); background: var(--accent-soft); }
 #setup .apparatus .part-select[aria-pressed=true] { border-color: #7396ca; border-bottom-color: var(--accent); background: #edf3fc; }
 #setup .apparatus .part-select[aria-pressed=true] .part-caption { box-shadow: none; }
 #setup .apparatus .part-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#setup .apparatus .part-caption { padding: 6px 4px; font-size: 14px; line-height: 1.4; }
+#setup .apparatus .part-caption { padding: 6px 4px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 #setup .apparatus .part-caption small { font-size: 12px; }
 .part-entry { height: 44px; display: flex; justify-content: center; align-items: end; }
 #setup .apparatus .part-entry button { flex: none; width: auto; display: block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 3px; background: #fff; font-size: 13px; }
@@ -249,6 +289,9 @@ async function apply() {
 #setup #component fieldset + fieldset { padding-top: 16px; border-top: 1px solid #c6cdd5; }
 #setup #component legend { padding: 0; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
 #setup #component label { width: 100%; font-size: 14px; color: #283442; }
+.setting-conflict { display: block; color: #765018; margin-top: 4px; }
+#setup #component, .connection-table { overflow-wrap: anywhere; }
+.part-description { white-space: pre-wrap; }
 #component input, #component select { width: 100%; }
 #component .output-controls { margin-top: 20px; padding-top: 16px; border-top: 1px solid #c6cdd5; display: grid; gap: 12px; }
 #component .output-switch input { appearance: none; flex: 0 0 34px; width: 34px; height: 20px; margin: 0; padding: 0; border: 1px solid #7b8792; border-radius: 12px; background: #a6afb7; position: relative; cursor: pointer; }
@@ -261,7 +304,8 @@ async function apply() {
 .foil-summary > div { display: flex; justify-content: space-between; gap: 12px; }
 .foil-summary dd { margin: 0; text-align: right; }
 #show-connections { font-size: 13px; }
-#connections { width: min(720px, calc(100vw - 64px)); max-width: none; margin: auto; padding: 20px 24px; font-size: 15px; }
+#connections { width: min(720px, calc(100vw - 64px)); max-width: none; max-height: calc(100dvh - 64px); margin: auto; padding: 20px 24px; font-size: 15px; }
+.connection-table { width: 100%; table-layout: fixed; }
 .connections-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
 .connections-heading h2 { margin: 0; }
 #connections :deep(.markdown-body) { max-width: none; font-size: 15px; line-height: 1.75; }

@@ -20,9 +20,7 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
 
     def test_builtin_overviews_open_independently_and_return_to_selection(self):
         source = Path('docs/student/apparatus-overview.md').read_text(encoding='utf-8')
-        for course, title in [('alpha', 'α 能量损失'), ('beta', 'β 吸收'),
-                              ('counting', '放射性计数统计'), ('compton', '康普顿散射'),
-                              ('rutherford', '卢瑟福散射')]:
+        for course in ('alpha', 'beta', 'counting', 'compton', 'rutherford'):
             with self.subTest(course=course):
                 self.enter(course)
                 self.page.locator('[data-part=detector]').click()
@@ -31,7 +29,7 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
                 expect(box.locator('.markdown-body')).not_to_be_visible()
                 self.page.locator('#show-connections').click()
                 expect(box).to_be_visible()
-                section = source.split('## ' + title, 1)[1].split('\n## ', 1)[0].strip()
+                section = source.split(f'<!-- course: {course} -->', 1)[1].split('\n## ', 1)[0].strip()
                 expect(box.locator('.markdown-body p')).to_have_text(section.split('\n\n'))
                 expect(box.locator('ul')).to_have_count(0)
                 self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 1366)
@@ -48,7 +46,7 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
                 self.page.locator('#discard').click()
                 expect(self.page.locator('[data-experiment=' + course + ']')).to_be_visible()
 
-    def test_external_course_keeps_connection_list(self):
+    def test_external_course_keeps_accessible_connection_table(self):
         course = replace(BETA, id='external-apparatus', connections=BETA.connections[:2])
         self.server.app.definitions[course.id] = course
         self.page.reload()
@@ -56,4 +54,4 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
         box = self.page.locator('#connections')
         self.page.locator('#show-connections').click()
         expect(box.locator('.markdown-body')).to_have_count(0)
-        expect(box.locator('li')).to_have_count(2)
+        expect(box.locator('table tbody tr')).to_have_count(2)

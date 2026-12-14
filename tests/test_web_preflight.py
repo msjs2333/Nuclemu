@@ -15,13 +15,16 @@ from nuclemu.web_session import Application
 
 
 @pytest.fixture
-def bench(tmp_path):
+def bench(tmp_path, request):
+    kind = getattr(request, 'param', 'spectrum')
+    axis = Axis('energy', 'keV') if kind == 'spectrum' else None
+    channels = 4 if axis else 1
     course = Experiment(
         'preflight', 'Preflight', '', (Parameter('gain', 'Gain', '', 1, 1, 3, integer=True),),
-        tuple(Device(d, 'spectrum', d, 4, input='signal', axis=Axis('energy', 'keV'),
+        tuple(Device(d, kind, d, channels, input='signal', axis=axis,
                      calibration_parameters=('gain',)) for d in ('a', 'b')),
-        lambda settings, start, end, rng: {'signal': (1 + rng.randrange(10), 0, 0, 0)},
-        outputs=(SignalOutput('signal', 'Signal', channels=4, response='signal v1'),),
+        lambda settings, start, end, rng: {'signal': (1 + rng.randrange(10),) + (0,) * (channels - 1)},
+        outputs=(SignalOutput('signal', 'Signal', channels=channels, response='signal v1'),),
         components=(Component('pair', 'instrument', 'Pair', parameters=('gain',), device='a', devices=('a', 'b')),),
     )
     now = [0]
@@ -151,13 +154,13 @@ def test_pending_mixed_conditions_make_existing_context_stale_at_sample_boundary
     assert app.state()['calibration_context']['settings'] is None
 
 
-@pytest.mark.parametrize(('route', 'target', 'field'), [
-    ('inspect_import', {}, 'axis'),
-    ('inspect_measurement', {'device': 'a'}, 'axis'),
-    ('inspect_measurement', {'component': 'pair'}, 'axis'),
-    ('inspect_measurement', {'device': 'a'}, 'response'),
-    ('inspect_measurement', {'component': 'pair'}, 'response'),
-])
+@pytest.mark.parametrize(('bench', 'route', 'target', 'field'), [
+    ('spectrum', 'inspect_import', {}, 'axis'),
+    ('spectrum', 'inspect_measurement', {'device': 'a'}, 'axis'),
+    ('counter', 'inspect_measurement', {'component': 'pair'}, 'axis'),
+    ('spectrum', 'inspect_measurement', {'device': 'a'}, 'response'),
+    ('counter', 'inspect_measurement', {'component': 'pair'}, 'response'),
+], indirect=['bench'])
 def test_incompatible_upload_leaves_due_gate_and_existing_choice_pending(bench, route, target, field):
     app, now, request, act = bench
     lab = app.lab
@@ -167,7 +170,7 @@ def test_incompatible_upload_leaves_due_gate_and_existing_choice_pending(bench, 
     request(route, file=upload(package_bytes(original)), **target)
     if field == 'axis':
         selected = len(devices) - 1
-        devices_copy = tuple(replace(d, axis=Axis('energy', 'MeV')) if index == selected else d
+        devices_copy = tuple(replace(d, kind='spectrum', axis=Axis('energy', 'MeV')) if index == selected else d
                              for index, d in enumerate(course.devices))
         wrong = replace(course, devices=devices_copy)
     else:
@@ -182,6 +185,7 @@ def test_incompatible_upload_leaves_due_gate_and_existing_choice_pending(bench, 
     verify_refresh(app)
 
 
+@pytest.mark.parametrize('bench', ['counter'], indirect=True)
 def test_partial_choices_keep_compatible_rows_and_validate_confirmation_before_sync(bench):
     app, now, request, act = bench
     lab = app.lab
@@ -241,6 +245,7 @@ def test_import_offers_compatible_record_in_package_with_other_axis(bench):
     verify_refresh(app)
 
 
+@pytest.mark.parametrize('bench', ['counter'], indirect=True)
 @pytest.mark.parametrize('scope', [{'device': 'a'}, {'component': 'pair'}])
 def test_real_round_change_rejects_stale_confirmation_without_closing_new_gate(bench, scope):
     app, now, request, act = bench

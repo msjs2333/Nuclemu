@@ -35,6 +35,17 @@ macOS 应用菜单、Dock 和常规退出快捷键也进入上述关闭确认；
 
 额外实验目录通过重复 `--path DIRECTORY` 指定，可放在子命令前或后。目录内非下划线开头的 `.py` 文件须导出公共 `Experiment` 类型的 `EXPERIMENT`。模块会执行 Python 代码，只加载自己信任的目录。重复实验 ID、无效定义及目录不存在均报错。
 
+仓库中的[混合仪器示例](../../examples/mixed/beam_profile.py)用同一列校准脉冲驱动位置谱仪和监视计数器。两个输出共用开关，两台仪器可分别开门。可在仓库根目录运行以下命令。
+
+```sh
+python -m nuclemu --path examples/mixed list profile-lab
+python -m nuclemu --path examples/mixed calibrate profile-lab --device profile --points 0 -100 100 100 --output position.json
+python -m nuclemu --path examples/mixed run profile-lab --set offset=-10 --enable-output monitor --duration 2 --calibration position.json --package both.nuclemu
+python -m nuclemu --path examples/mixed gui
+```
+
+从工作台载入 `both.nuclemu`，可分别查看位置谱、计数和位移刻度。整场文件保留测量数据，重新打开时仍需本地课程目录。用 `--device profile --roi 0:100` 限定单台谱仪，可在 `run` 输出中读取重心对应的位移（µm）。示例使用确定性脉冲，适合检查门和接线，不能用它验证随机计数分布。
+
 ```powershell
 python -m nuclemu list --path D:\MyLabs
 python -m nuclemu gui --path D:\MyLabs

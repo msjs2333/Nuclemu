@@ -3,25 +3,21 @@
 from uuid import uuid4
 
 from .exchange import validate_record_name
-from .web_instrument_records import members, stage_writer
+from .web_instrument_records import action_members, stage_writer, validate_acquisitions
 
 
 def validate_action(lab, data):
     """Reject stale pages and names before settling the shared clock."""
     if data['action'] == 'begin_snapshot_group':
-        devices = members(lab, data['component'])
-        lab._check_device_target(data)
-        acquisitions = data.get('acquisitions')
-        if (not isinstance(acquisitions, dict) or set(acquisitions) != set(devices)
-                or any((acquisitions[d] is not None and type(acquisitions[d]) is not int)
-                       or acquisitions[d] != lab.work.session.instrument(d).acquisition for d in devices)):
-            raise ValueError('测量轮次已改变，请重新查看仪器后保存。')
-    else:
-        pending = lab._pending_snapshot
-        if not pending or pending['token'] != data.get('token'):
-            raise ValueError('保存命名已过期，请重新按保存。')
-        if data['action'] == 'commit_snapshot_group':
-            validate_record_name(data.get('title'))
+        devices = action_members(lab, data)
+        validate_acquisitions(lab, data.get('acquisitions'), devices)
+        return devices
+    pending = lab._pending_snapshot
+    if not pending or pending['token'] != data.get('token'):
+        raise ValueError('保存命名已过期，请重新按保存。')
+    if data['action'] == 'commit_snapshot_group':
+        validate_record_name(data.get('title'))
+    return pending
 
 
 def pending_state(lab):
@@ -31,10 +27,10 @@ def pending_state(lab):
             if pending else None)
 
 
-def act(lab, data):
+def act(lab, data, target):
     action = data['action']
     if action == 'begin_snapshot_group':
-        devices = members(lab, data['component'])
+        devices = target
         snapshots = lab.work.session.snapshot_group(devices, cache=False)
         # Capture the applicable calibration as well as counts and exposure.
         # Unsaved calibrations still do not create records implicitly.
@@ -46,7 +42,7 @@ def act(lab, data):
             snapshots=snapshots, calibrations=calibrations,
             calibration_items=dict(lab._loaded_calibration_items))
         return
-    pending = lab._pending_snapshot
+    pending = target
     if action == 'cancel_snapshot_group':
         lab._pending_snapshot = None
         return

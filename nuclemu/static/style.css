@@ -125,7 +125,7 @@ body:has(#catalog) { background: white; }
 .lab-topbar { position: relative; z-index: 4; grid-column: 1/-1; display: flex; align-items: center;
   gap: 20px; min-height: 49px; padding: 6px clamp(14px,1.7vw,25px);
   background: #fff; border-bottom: 1px solid var(--edge); }
-.lab-topbar h1 { font-size: clamp(15px,1.2vw,18px); font-weight: 600; line-height: 1.4; }
+.lab-topbar h1 { min-width: 0; overflow-wrap: anywhere; font-size: clamp(15px,1.2vw,18px); font-weight: 600; line-height: 1.4; }
 .command-bar { display: flex; align-items: center; gap: 2px; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
 .command-group { position: relative; }
 .command-trigger { min-height: 28px; border-color: transparent; padding: 2px 9px; color: var(--ink); font-size: 13px; background: transparent; }

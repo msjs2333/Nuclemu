@@ -222,6 +222,20 @@ class InstrumentReviewBrowserTests(unittest.TestCase):
     def test_beta_shared_presets_sync_and_reject_stale_start(self):
         self.shared_forms('beta')
 
+    def test_separately_configured_windows_can_apply_one_shared_target(self):
+        self.instrument('beta')
+        response = self.page.request.post(self.url + '/api/action', data={
+            'action': 'instrument_config', 'session': self.state()['id'],
+            'device': 'counter_b', 'duration_s': 15,
+        })
+        self.assertTrue(response.ok, response.text())
+        expect(self.page.get_by_text('各窗目标不同', exact=False)).to_be_visible()
+        self.page.locator('#mode').select_option('timed')
+        self.page.locator('#duration').fill('30')
+        saved = self.action('instrument_group_config', self.page.locator('#apply-acquisition').click)
+        self.assertEqual([s['duration_s'] for s in saved.json()['instruments'].values()], [30, 30])
+        expect(self.page.get_by_text('各窗目标不同', exact=False)).to_be_hidden()
+
     def test_spectrum_tabs_move_focus_selection_and_panel_relationships(self):
         self.instrument('alpha')
         acquisition = self.page.get_by_role('tab', name='采集', exact=True)
@@ -331,7 +345,9 @@ class InstrumentReviewBrowserTests(unittest.TestCase):
             response = route.fetch()
             self.assertTrue(response.ok, response.text())
             interleaved['a_configuration'] = response.json()['instrument']['duration_s']
-            peer.locator('#mode').select_option('timed')
+            # B must have observed A's preset before replacing it. A still
+            # holds the original response when B applies the new target.
+            expect(peer.locator('#duration')).to_have_value('20')
             peer.locator('#duration').fill('2')
             applied = self.action(config, lambda: peer.locator('#apply-acquisition').click(), page=peer)
             interleaved['b_configuration'] = applied.json()['instrument']['duration_s']

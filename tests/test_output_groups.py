@@ -3,6 +3,7 @@
 from dataclasses import replace
 import unittest
 
+from nuclemu.catalog import describe
 from nuclemu.core import Component, Device, Experiment, Session, SignalOutput
 
 
@@ -53,16 +54,28 @@ class OutputGroupTests(unittest.TestCase):
                 session.set_output(output, value)
         self.assertEqual((session.time_s, session.records, session._rng.getstate(), session.configuration_history), before)
 
-    def test_groups_require_unique_known_members_and_an_explicit_primary_switch(self):
+    def test_groups_require_unique_known_members_and_a_valid_primary_switch(self):
         course = definition()
         for members, primary in ((('left', 'left'), 'left'), (('left', 'missing'), 'left'),
-                                 (('right',), 'left'), (('left', 'right'), None)):
+                                 (('right',), 'left')):
             with self.subTest(members=members, primary=primary), self.assertRaises(ValueError):
                 replace(course, components=(replace(course.components[0], output=primary, outputs=members),
                                             *course.components[1:]))
         with self.assertRaises(ValueError):
             replace(course, components=(*course.components,
                 Component('duplicate', 'detector', 'Duplicate', output='right', outputs=('right', 'other'))))
+
+    def test_groups_default_to_the_first_declared_output(self):
+        course = definition()
+        switch = replace(course.components[0], output=None, outputs=('right', 'left'))
+        course = replace(course, components=(switch, *course.components[1:]))
+        self.assertEqual(describe(course)['bindings']['switches'][0],
+                         dict(id='right', label='Detector', outputs=['right', 'left'], component='detector'))
+        session = Session(course)
+        session.set_output('right', True)
+        self.assertEqual(dict(session.output_enabled), dict(left=True, right=True, other=False))
+        session.set_output('left', False)
+        self.assertFalse(any(session.output_enabled.values()))
 
 
 if __name__ == '__main__':
