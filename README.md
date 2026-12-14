@@ -20,18 +20,18 @@ These are the five built-in courses in the current source tree. For the full sco
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
-## Download the 0.0.1 prerelease
+## Download 0.1.0
 
-See the [v0.0.1-pre.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1) for the prerelease packages and release notes. The v0.0.1-pre.1 packages include the alpha and beta experiments. Counting statistics, Compton scattering and Rutherford scattering are available when running from the current source tree and will be included in a later package. Choose the package for your system below.
+See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. The v0.1.0 packages include all five built-in experiments above (alpha energy loss, beta absorption, radioactive counting statistics, Compton scattering and Rutherford scattering), support teacher-defined external courses, and use the current v2/v3 file format (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
-| Windows x64 | [Nuclemu-0.0.1-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.0.1-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.0.1-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.0.1-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/nuclemu_0.0.1-1_amd64.deb) or [nuclemu-0.0.1-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/nuclemu-0.0.1-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.1.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.1.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.1.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.1.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu_0.1.0-1_amd64.deb) or [nuclemu-0.1.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu-0.1.0-1-linux-amd64.tar.gz) |
 
-Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/SHA256SUMS.txt) to verify the downloaded files.
+Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/SHA256SUMS.txt) to verify the downloaded files.
 
 The packages include Python and the workbench resources. Target machines need a suitable browser, and Linux also needs the listed system libraries. Windows packages have no publisher signature. macOS packages use ad-hoc signing without notarization. Read [installation and startup](docs/guides/installation.md) for installation steps, tested systems, remaining platform checks, upgrades and removal.
 

@@ -1,6 +1,6 @@
 # Windows x64 离线安装与目录包
 
-安装程序为 `Nuclemu-0.0.1-windows-x64-setup.exe`，安装时无需联网。默认仅为当前用户安装，也可选择为所有用户安装（需要管理员权限）。开始菜单的 **Nuclemu** 打开桌面启动器；命令行程序为安装目录中的 `nuclemu.exe`，不修改系统 PATH。
+安装程序为 `Nuclemu-0.1.0-windows-x64-setup.exe`，安装时无需联网。默认仅为当前用户安装，也可选择为所有用户安装（需要管理员权限）。开始菜单的 **Nuclemu** 打开桌面启动器；命令行程序为安装目录中的 `nuclemu.exe`，不修改系统 PATH。
 
 更新前先保存实验并关闭 Nuclemu 的桌面和终端服务。再次运行安装程序会沿用已有安装范围与目录。卸载可从 Windows“已安装的应用”进入；卸载程序不会主动删除用户目录中的 `.nuclemu` 设置、工作台数据或用户另存的实验文件。只有上次安装登记的旧程序文件会在升级时清理；建议将实验文件另存到文档或移动存储设备。
 
@@ -22,7 +22,7 @@
 .\packaging\windows\build-installer.ps1 -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-默认读取 `dist/Nuclemu`，生成 `dist/release/Nuclemu-0.0.1-windows-x64-setup.exe` 及记录编译器、载荷和安装器 SHA256 的 manifest。脚本将载荷复制到临时本地目录，用本页更新包内 README，并生成只登记程序文件的升级台账；不会修改原目录载荷。安装程序不下载运行时。中文翻译和许可来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
+默认读取 `dist/Nuclemu`，生成 `dist/release/Nuclemu-0.1.0-windows-x64-setup.exe` 及记录编译器、载荷和安装器 SHA256 的 manifest。脚本将载荷复制到临时本地目录，用本页更新包内 README，并生成只登记程序文件的升级台账；不会修改原目录载荷。安装程序不下载运行时。中文翻译和许可来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 `verify-installer.ps1` 只供一次性测试机使用，要求明确的 `ExpectedComputerName`，覆盖普通用户和全机安装范围、安装候选升级、程序文件替换、用户文件及偏好保留、清单中的实验重开、入口、运行保护、卸载与重装。两个安装候选应使用同一阶段的运行时与新版存档契约。`sandbox-acceptance.ps1` 的映射路径和测试账户用于独占沙箱，普通账户仅可写入自己的结果目录。
 

@@ -34,8 +34,8 @@ def main():
     root = Path(__file__).resolve().parents[2]
     os.chdir(root)
     version = tomllib.loads((root / 'pyproject.toml').read_text())['project']['version']
-    if version != '0.0.1':
-        raise ValueError('This release recipe targets 0.0.1')
+    if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError(f'Expected X.Y.Z release version, got {version!r}')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     work = root / 'build/linux' / ('candidate-' + args.revision)

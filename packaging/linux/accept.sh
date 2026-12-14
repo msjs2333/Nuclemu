@@ -6,9 +6,9 @@ samples=${2:?sample directory required}
 evidence=${3:?fresh evidence directory required}
 recipes=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 test "$(id -u)" = 0
-test -f "$artifacts/nuclemu_0.0.1-0_amd64.deb"
-test -f "$artifacts/nuclemu_0.0.1-1_amd64.deb"
-test -f "$artifacts/nuclemu-0.0.1-1-linux-amd64.tar.gz"
+test -f "$artifacts/nuclemu_0.1.0-0_amd64.deb"
+test -f "$artifacts/nuclemu_0.1.0-1_amd64.deb"
+test -f "$artifacts/nuclemu-0.1.0-1-linux-amd64.tar.gz"
 mkdir -p "$evidence"
 test ! -e "$evidence/started"
 date -u +%FT%TZ > "$evidence/started"
@@ -28,8 +28,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-dpkg -i "$artifacts/nuclemu_0.0.1-0_amd64.deb"
-test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.0.1-0
+dpkg -i "$artifacts/nuclemu_0.1.0-0_amd64.deb"
+test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.1.0-0
 headless /usr/bin/nuclemu "$evidence/installed-candidate0"
 student sh -c 'mkdir -p "$HOME/.nuclemu" "$HOME/Documents/Lab files"; printf "%s\n" "{\"port\":18861,\"open_browser\":false}" > "$HOME/.nuclemu/launcher.json"'
 fixture_names=$(PYTHONPATH="$recipes" python3 -B - "$samples" <<'PY'
@@ -45,8 +45,8 @@ while IFS= read -r name; do
 done <<< "$fixture_names"
 sha256sum /home/student/.nuclemu/launcher.json /home/student/Documents/'Lab files'/*.nuclemu > "$evidence/user-before.sha256"
 
-dpkg -i "$artifacts/nuclemu_0.0.1-1_amd64.deb"
-test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.0.1-1
+dpkg -i "$artifacts/nuclemu_0.1.0-1_amd64.deb"
+test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.1.0-1
 sha256sum -c "$evidence/user-before.sha256"
 headless /usr/bin/nuclemu "$evidence/installed-upgraded"
 desktop-file-validate /usr/share/applications/nuclemu.desktop
@@ -64,7 +64,7 @@ from verify import check_catalog, read_manifest
 manifest = read_manifest(Path(sys.argv[1]))
 for attempt in range(100):
     try:
-        with urllib.request.urlopen('http://127.0.0.1:18861/api/catalog',timeout=.5) as response:
+        with urllib.request.urlopen('http://127.0.1.0:18861/api/catalog',timeout=.5) as response:
             check_catalog(json.load(response), manifest)
         break
     except OSError:
@@ -93,7 +93,7 @@ python3 - <<'PY'
 import socket,time
 for attempt in range(100):
     try:
-        with socket.create_connection(('127.0.0.1',18861),timeout=.1): pass
+        with socket.create_connection(('127.0.1.0',18861),timeout=.1): pass
     except OSError: break
     time.sleep(.1)
 else: raise AssertionError('Desktop listener survived idle close')
@@ -107,9 +107,9 @@ test ! -e /opt/nuclemu
 sha256sum -c "$evidence/user-before.sha256"
 
 student mkdir -p '/home/student/便携 实验'
-student tar -xzf "$artifacts/nuclemu-0.0.1-1-linux-amd64.tar.gz" -C '/home/student/便携 实验'
-headless '/home/student/便携 实验/nuclemu-0.0.1/nuclemu' "$evidence/portable"
-student mv '/home/student/便携 实验/nuclemu-0.0.1' '/home/student/便携 实验/relocated lab'
+student tar -xzf "$artifacts/nuclemu-0.1.0-1-linux-amd64.tar.gz" -C '/home/student/便携 实验'
+headless '/home/student/便携 实验/nuclemu-0.1.0/nuclemu' "$evidence/portable"
+student mv '/home/student/便携 实验/nuclemu-0.1.0' '/home/student/便携 实验/relocated lab'
 headless '/home/student/便携 实验/relocated lab/nuclemu' "$evidence/portable-relocated"
 sha256sum -c "$evidence/user-before.sha256"
 printf 'PASS: installed, upgraded, menu launched, removed, portable relocated, preferences and files preserved.\n'

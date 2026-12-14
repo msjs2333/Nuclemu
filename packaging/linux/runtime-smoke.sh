@@ -12,11 +12,11 @@ fi
 test -z "${DISPLAY:-}"
 mkdir -p "$output" /tmp/app
 chown student:student "$output" /tmp/app
-runuser -u student -- tar -xzf "$artifacts/nuclemu-0.0.1-1-linux-amd64.tar.gz" -C /tmp/app
-cli=/tmp/app/nuclemu-0.0.1/nuclemu
+runuser -u student -- tar -xzf "$artifacts/nuclemu-0.1.0-1-linux-amd64.tar.gz" -C /tmp/app
+cli=/tmp/app/nuclemu-0.1.0/nuclemu
 while IFS= read -r -d '' library; do
-    LD_LIBRARY_PATH=/tmp/app/nuclemu-0.0.1/_internal ldd "$library" >> "$output/ldd.txt"
-done < <(find /tmp/app/nuclemu-0.0.1/_internal -type f -name '*.so*' -print0)
+    LD_LIBRARY_PATH=/tmp/app/nuclemu-0.1.0/_internal ldd "$library" >> "$output/ldd.txt"
+done < <(find /tmp/app/nuclemu-0.1.0/_internal -type f -name '*.so*' -print0)
 if grep -q 'not found' "$output/ldd.txt"; then
     cat "$output/ldd.txt" >&2
     exit 1
@@ -39,6 +39,6 @@ runuser -u student -- timeout --signal=INT --kill-after=5 3 "$cli" serve --no-gu
 code=$?
 set -e
 test "$code" = 124
-grep -q 'http://127.0.0.1:' "$output/service.out"
+grep -q 'http://127.0.1.0:' "$output/service.out"
 test ! -s "$output/service.err"
 printf 'PASS: declared libraries only, no Python/Node/display/network, bundled CLI and headless service.\n' | tee "$output/passed"
