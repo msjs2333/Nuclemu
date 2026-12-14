@@ -16,6 +16,7 @@ from nuclemu.exchange import (
     load_package, package_download, reopen_session,
 )
 from nuclemu.experiments.compton import EXPERIMENT
+from nuclemu.responses import response_id
 from nuclemu.results import Calibration, roi_centroid
 from nuclemu.web_session import Application
 
@@ -71,14 +72,16 @@ def test_catalogue_and_signal_contract():
         "mca", "spectrum", 1024, "compton_detector",
     )
     assert device["calibration_parameters"] == ()
+    assert device["axis"] == {"quantity": "energy", "unit": "MeV"}
     assert entry["outputs"] == [{
         "id": "compton_detector", "label": "NaI(Tl) 探测器幅度输出",
-        "channels": 1024, "unit": "count", "time_unit": "s", "response": RESPONSE,
+        "channels": 1024, "unit": "count", "time_unit": "s", "response": response_id(RESPONSE),
     }]
+    assert EXPERIMENT.outputs[0].response == RESPONSE
     listing = cli("list")
     for name in ("alpha", "beta", "compton", "counting"):
         assert f"{name}:" in listing
-    assert RESPONSE in cli("list", "compton")
+    assert f"response: {response_id(RESPONSE)}" in cli("list", "compton")
 
 
 def test_reference_source_calibration_and_cli_reproduction(tmp_path):
@@ -102,7 +105,7 @@ def test_reference_source_calibration_and_cli_reproduction(tmp_path):
         centroids[0], REFERENCE_LINES[0], centroids[2], REFERENCE_LINES[2], "--output", calibration_path)
     calibration = Calibration.load(calibration_path)
     assert calibration.conditions == ()
-    assert calibration.energy(centroids[1]) == pytest.approx(REFERENCE_LINES[1], abs=0.001)
+    assert calibration.coordinate(centroids[1]) == pytest.approx(REFERENCE_LINES[1], abs=0.001)
 
     path = tmp_path / "reference.json"
     output = cli("run", "compton", "--seed", 42, "--enable-output", "compton_detector",
@@ -110,9 +113,11 @@ def test_reference_source_calibration_and_cli_reproduction(tmp_path):
                  "--duration", exposure, "--device", "spectrum:mca", "--roi", "455:565",
                  "--calibration", calibration_path, "--output", path)
     saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["calibration"]["format"] == "nuclemu.calibration/3"
     assert saved["calibration"]["unit"] == "MeV"
+    assert saved["devices"]["mca"]["axis"] == {"quantity": "energy", "unit": "MeV"}
     assert saved["segments"][0]["readings"]["mca"] == list(reference)
-    measured_mev = float(output.split("energy=")[1].split()[0])
+    measured_mev = float(output.split("coordinate=")[1].split()[0])
     assert measured_mev == pytest.approx(REFERENCE_LINES[1], abs=0.001)
 
 
@@ -285,4 +290,4 @@ def test_cli_and_web_same_seed_and_timed_angle_change(tmp_path):
     state = app.state(session=app.lab.id)
     assert state["instrument"]["counts"] == cli_snapshot.counts
     assert state["instrument"]["readable_exposure_s"] == cli_snapshot.exposure_s
-    assert state["definition"]["outputs"][0]["response"] == RESPONSE
+    assert state["definition"]["outputs"][0]["response"] == response_id(RESPONSE)

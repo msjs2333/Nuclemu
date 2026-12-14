@@ -4,25 +4,17 @@ from dataclasses import replace
 from tempfile import TemporaryDirectory
 import unittest
 
+from nuclemu.core import Device, Experiment
 from nuclemu.experiments.alpha import EXPERIMENT
 from nuclemu.web_session import Application
 
 
 class SingleInstrumentActionTests(unittest.TestCase):
-    def test_legacy_course_without_named_outputs_keeps_its_shared_gate(self):
-        from tests.legacy_web_fixture import legacy_course
-        definition = legacy_course('alpha')
-        with TemporaryDirectory() as folder:
-            now = [0]
-            app = Application({definition.id: definition}, folder, clock=lambda: now[0])
-            state = app.open({'experiment': definition.id})
-            self.assertEqual(state['instrument_groups'], {})
-            state = app.request('/api/action', dict(session=app.lab.id, action='start', duration=1))
-            self.assertTrue(state['running'])
-            now[0] = 1
-            state = app.state()
-            self.assertFalse(state['running'])
-            self.assertEqual(state['instrument_groups'], {})
+    def test_course_without_named_outputs_is_rejected(self):
+        with self.assertRaises(ValueError):
+            Experiment('no-output', 'No output', '', (),
+                (Device('counter', 'counter', 'Counter'),),
+                lambda settings, start, end, rng: {'counter': (1,)})
 
     def test_timed_limit_and_target_extension_keep_single_instrument_actions_truthful(self):
         for definition in (EXPERIMENT, replace(EXPERIMENT, components=(), connections=())):

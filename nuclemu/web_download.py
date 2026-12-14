@@ -14,14 +14,12 @@ def make_download(lab, products):
     def file_for(item):
         content = lab.export(item)
         indices = item.get("indices", ())
+        device = item["device"]
         if item.get("kind") == "calibration":
-            label = "calibration"
-        elif len(indices) == 1:
-            label = f"segment-{indices[0] + 1}"
+            label = calibration_label(lab.info, device)
         else:
-            label = "segments"
-        label = (calibration_label(lab.info, item['device']) if item.get("kind") == "calibration"
-                 else f"{measurement_label(lab.info, item['device'])}-{label}")
+            scope = f"segment-{indices[0] + 1}" if len(indices) == 1 else "segments"
+            label = f"{measurement_label(lab.info, device)}-{scope}"
         return f"{prefix}_{label}.{item['format']}", content
 
     if len(products) == 1:

@@ -1,13 +1,15 @@
 """Native close rounds preserve files, measurements and newer browser sessions."""
 
+from base64 import b64encode
 from copy import deepcopy
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
-from nuclemu.exchange import load_package
+from nuclemu.exchange import load_package, package_bytes
 from nuclemu.web_service import StaleCloseError, WorkbenchService
 from tests.test_web_instrument_records import course
 
@@ -107,7 +109,6 @@ class ServiceCloseTests(unittest.TestCase):
         self.assertEqual(context.confirmation_id, token)
         self.assertEqual(context.session, self.app.lab.id)
         self.assertTrue(context.has_uncached)
-        self.assertFalse(context.readonly)
         self.assertTrue(context.filename.endswith('.nuclemu'))
         self.now = 30
         self.service.cancel_close(context)
@@ -182,7 +183,7 @@ class ServiceCloseTests(unittest.TestCase):
         self.open_cached()
         context = self.service.begin_close()
         self.target.write_bytes(b'original')
-        with patch.object(self.app.lab.exchange, 'download_package', side_effect=OSError('encode failed')):
+        with patch('nuclemu.web_exchange.package_download', side_effect=OSError('encode failed')):
             with self.assertRaisesRegex(OSError, 'encode failed'):
                 self.service.save_close(context, self.target)
         self.assertEqual(self.target.read_bytes(), b'original')
@@ -247,21 +248,20 @@ class ServiceCloseTests(unittest.TestCase):
         self.assertFalse(self.server.accepting_requests)
         self.assertTrue(self.service.join(3))
 
-    def test_readonly_archive_is_converted_without_mutating_source(self):
-        from nuclemu.web_session import WebLab
+    def test_reopened_package_can_save_a_copy_without_mutating_source(self):
         self.open_cached()
-        with self.server.app_lock:
-            document = deepcopy(self.app.lab.document())
-            self.app.store.write('original', 'archive', document)
-            self.app.lab = WebLab.read('original', self.app.store, lambda: self.now)
-        original = self.app.store.read('original')
+        source = self.target.with_name('source.nuclemu')
+        source.write_bytes(self.request('/api/download', session=self.app.lab.id, scope='experiment')[2])
+        original = source.read_bytes()
+        token = self.action('freeze')['confirmation_id']
+        self.action('discard', confirmation_id=token)
+        state = self.request('/api/open_package', file=b64encode(original).decode())
+        self.assertFalse(state['any_running'])
         context = self.service.begin_close()
-        self.assertTrue(context.readonly)
         self.assertFalse(context.has_uncached)
         self.service.save_close(context, self.target)
-        doc = load_package(self.target)
-        self.assertEqual(doc['legacy']['document']['product'], original['product'])
-        self.assertEqual(self.app.store.read('original'), original)
+        self.assertEqual(load_package(self.target)['items'], load_package(original)['items'])
+        self.assertEqual(source.read_bytes(), original)
 
     def test_ordinary_export_value_error_is_not_stale_and_can_cancel(self):
         self.open_cached()
@@ -273,66 +273,36 @@ class ServiceCloseTests(unittest.TestCase):
         self.service.cancel_close(context)
         self.assertFalse(self.app.lab.frozen)
 
-    def test_converted_archive_keeps_ids_extra_items_and_updated_analysis(self):
-        from base64 import b64encode
+    def test_reopened_package_keeps_ids_extra_items_and_updated_analysis(self):
         from uuid import uuid4
-        from nuclemu.exchange import archive_package, package_bytes
         self.open_cached()
-        with self.server.app_lock:
-            original = archive_package(deepcopy(self.app.lab.document()), 'old-id')
-            extra = deepcopy(original['items'][0])
-            extra['id'] = str(uuid4())
-            extra['source'] = dict(package=str(uuid4()), item=str(uuid4()))
-            original['items'].append(extra)
-            self.app.lab = None
+        original = load_package(self.request('/api/download', session=self.app.lab.id, scope='experiment')[2])
+        extra = deepcopy(next(item for item in original['items'] if 'group' not in item))
+        extra['id'] = str(uuid4())
+        extra['source'] = dict(package=str(uuid4()), item=str(uuid4()))
+        original['items'].append(extra)
+        token = self.action('freeze')['confirmation_id']
+        self.action('discard', confirmation_id=token)
         self.request('/api/open_package', file=b64encode(package_bytes(original)).decode())
-        with self.server.app_lock:
-            self.app.lab.analysis['a']['rate_axis'] = True
-            self.app.lab.analysis['a']['selected'] = 0
+        target = next(item for item in original['items'] if item['document']['snapshot']['device'] == 'a')
+        self.action('select', device='a', item_id=target['id'])
+        self.action('analysis', device='a', rate_axis=True)
         context = self.service.begin_close()
         self.service.save_close(context, self.target)
         actual = load_package(self.target)
         self.assertEqual(actual['id'], original['id'])
         self.assertEqual(actual['items'], original['items'])
-        self.assertTrue(actual['legacy']['document']['analysis']['a']['rate_axis'])
         self.assertTrue(actual['analysis']['a']['rate_axis'])
-        target = next(item for item in original['items'] if item.get('source', {}).get('archive') == 'old-id'
-            and 'a' in item['document']['devices'] and item['document']['snapshot']['id'] == 1)
         self.assertEqual(actual['analysis']['a']['selected'], target['id'])
 
-    def test_legacy_live_draft_cleanup_failure_reports_saved_success(self):
-        from nuclemu.catalog import describe
-        from nuclemu.core import Device, Experiment
-        from nuclemu.web_session import WebLab
-        definition = Experiment('old', 'Old', '', (), (Device('c', 'counter', 'C'),),
-            lambda settings, start, end, rng: {'c': (1,)})
-        with self.server.app_lock:
-            self.app.lab = WebLab(definition, describe(definition), 0, self.app.store, lambda: self.now)
-            self.app.lab.work.session.start(10)
-            self.now = 3
-            self.app.state()
-        context = self.service.begin_close()
-        self.target.write_bytes(b'original')
-        with patch.object(self.app.store, 'remove', side_effect=OSError('cannot clean draft')):
-            result = self.service.save_close(context, self.target)
-        self.assertEqual(result.path, str(self.target.absolute()))
-        self.assertIn('文件已保存', result.warning)
-        self.assertIn('cannot clean draft', result.warning)
-        self.assertEqual(load_package(self.target)['legacy']['document']['time_s'], 3)
-        self.assertIsNone(self.app.lab)
-        self.assertTrue(self.service.join(3))
-
-    def test_exit_save_rejects_working_database_and_hardlink_without_losing_archives(self):
+    def test_exit_save_rejects_working_database_and_hardlink_without_losing_data(self):
+        from contextlib import closing
         import os
-        from nuclemu.web_session import WebLab
         self.open_cached()
-        with self.server.app_lock:
-            document = deepcopy(self.app.lab.document())
-            self.app.store.write('first', 'archive', document)
-            self.app.store.write('second', 'archive', document)
-            self.app.lab = WebLab.read('first', self.app.store, lambda: self.now)
-        database = self.app.store.directory / 'workbench.sqlite3'
-        archived = self.app.store.read('first')
+        database = self.app.store.database_path
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute('CREATE TABLE existing_data (name TEXT)')
+            db.execute('INSERT INTO existing_data VALUES (?)', ('keep',))
         alias = database.with_name('database-alias.nuclemu')
         os.link(database, alias)
         context = self.service.begin_close()
@@ -342,17 +312,15 @@ class ServiceCloseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '工作库'):
                     self.service.save_close(context, target)
                 self.assertEqual(database.read_bytes(), original)
-                self.assertEqual(self.app.store.read('first'), archived)
-                self.assertEqual(self.app.store.read('second'), archived)
                 self.assertEqual(self.app.lab.confirmation_id, context.confirmation_id)
                 self.assertEqual(self.service.status().phase, 'ready')
         self.service.save_close(context, self.target)
         self.assertTrue(self.service.join(3))
-        self.assertEqual(load_package(self.target)['legacy']['document']['product'], archived['product'])
+        self.assertEqual(len(load_package(self.target)['items']), 2)
 
     def test_exit_save_protects_database_file_symlink_target(self):
         self.open_cached()
-        self.app.store.list()
+        self.app.store.database_path.write_bytes(b"reserved working database")
         backing = Path(self.folder.name) / 'actual-database.sqlite3'
         database = self.app.store.database_path
         database.rename(backing)
@@ -369,37 +337,32 @@ class ServiceCloseTests(unittest.TestCase):
         self.service.cancel_close(context)
         self.assertFalse(self.app.lab.frozen)
 
-    def test_modern_exit_save_does_not_open_or_create_unavailable_working_database(self):
+    def test_exit_save_does_not_create_the_working_database(self):
         self.open_cached()
         database = self.app.store.database_path
-        database.unlink(missing_ok=True)
-        with patch.object(self.app.store, '_connect', side_effect=OSError('working directory is read-only')) as connect:
-            context = self.service.begin_close()
-            self.service.save_close(context, self.target)
-            connect.assert_not_called()
+        self.assertFalse(database.exists())
+        context = self.service.begin_close()
+        self.service.save_close(context, self.target)
         self.assertFalse(database.exists())
         self.assertEqual(len(load_package(self.target)['items']), 2)
 
-    def test_database_path_matches_sqlite_and_keeps_relative_folder_binding(self):
-        from contextlib import closing
+    def test_database_path_keeps_relative_folder_binding_without_creating_a_database(self):
         import os
-        from nuclemu.web_store import ArchiveStore
+        from nuclemu.web_store import WorkbenchStore
         original = Path.cwd()
         try:
             os.chdir(self.folder.name)
-            store = ArchiveStore('relative-workbench')
+            store = WorkbenchStore('relative-workbench')
         finally:
             os.chdir(original)
         expected = Path(self.folder.name) / 'relative-workbench' / 'workbench.sqlite3'
         self.assertEqual(store.database_path, expected)
-        with closing(store._connect()) as db:
-            actual = next(Path(file) for _, name, file in db.execute('PRAGMA database_list') if name == 'main')
-            self.assertTrue(store.database_path.samefile(actual))
+        self.assertFalse(expected.parent.exists())
 
     def test_exit_save_rechecks_database_alias_after_slow_file_write(self):
         import os
         self.open_cached()
-        self.app.store.list()
+        self.app.store.database_path.write_bytes(b"reserved working database")
         context = self.service.begin_close()
         database = self.app.store.database_path
         original = database.read_bytes()
@@ -415,61 +378,6 @@ class ServiceCloseTests(unittest.TestCase):
         self.assertFalse(list(self.target.parent.glob('.*.tmp')))
         self.service.cancel_close(context)
         self.assertFalse(self.app.lab.frozen)
-
-    def test_legacy_live_exit_prompt_matches_whole_session_save(self):
-        from nuclemu.catalog import describe
-        from nuclemu.core import Device, Experiment
-        from nuclemu.web_session import WebLab
-        definition = Experiment('old', 'Old', '', (), (Device('c', 'counter', 'C'),),
-            lambda settings, start, end, rng: {'c': (round(end - start),)})
-        with self.server.app_lock:
-            self.app.lab = WebLab(definition, describe(definition), 0, self.app.store, lambda: self.now)
-            self.app.lab.work.session.start(10)
-            self.now = 3
-            self.app.state()
-        context = self.service.begin_close()
-        self.assertFalse(context.has_uncached)
-        self.service.save_close(context, self.target)
-        segments = load_package(self.target)['legacy']['document']['product']['segments']
-        self.assertEqual(sum(segment['end_s'] - segment['start_s'] for segment in segments), 3)
-        self.assertEqual(sum(segment['readings']['c'][0] for segment in segments), 3)
-
-    def test_readonly_resave_normalizes_calibration_then_keeps_changed_calibration(self):
-        from base64 import b64encode
-        from nuclemu.catalog import describe
-        from nuclemu.core import Device, Experiment
-        from nuclemu.exchange import archive_package, package_bytes
-        from nuclemu.results import Calibration
-        definition = Experiment('spec', 'Spectrum archive', '', (),
-            (Device('mca', 'spectrum', 'MCA', 8),), lambda *args: {})
-        calibration = Calibration('spec', 'mca', 8, 0, 0, 7, 7)
-        fields = calibration.document()
-        del fields['format'], fields['unit']
-        old = dict(definition=describe(definition), time_s=3, settings={}, device='mca',
-            analysis={'mca': dict(roi=[0, 7], selected=0, reference=None, background=None)},
-            calibrations={'mca': fields}, product=dict(format='nuclemu.measurement/1',
-                experiment='spec', seed=7, devices={'mca': dict(kind='spectrum', channels=8)},
-                segments=[dict(acquisition=1, start_s=0, end_s=3, settings={},
-                               readings={'mca': [0, 0, 5, 0, 0, 0, 0, 0]})]))
-        original = load_package(package_bytes(archive_package(old, 'old-spec')))
-        self.request('/api/open_package', file=b64encode(package_bytes(original)).decode())
-        with self.server.app_lock:
-            unchanged = archive_package(self.app.lab.document(), self.app.lab.archive_id,
-                                        original=self.app.lab.portable_archive)
-            self.assertEqual(unchanged['items'], original['items'])
-            self.app.lab.work.lab.calibrations['mca'] = Calibration('spec', 'mca', 8, 0, 0, 7, 8)
-        context = self.service.begin_close()
-        self.service.save_close(context, self.target)
-        actual = load_package(self.target)
-        measurement = next(item for item in actual['items'] if item['kind'] == 'measurement')
-        old_measurement = next(item for item in original['items'] if item['kind'] == 'measurement')
-        self.assertEqual(measurement['id'], old_measurement['id'])
-        self.assertEqual(measurement['source'], old_measurement['source'])
-        self.assertEqual(measurement['document'], old_measurement['document'])
-        calibration_item = next(item for item in actual['items'] if item['id'] == measurement['calibration_id'])
-        self.assertEqual(Calibration.from_document(calibration_item['document']).energy(7), 8)
-        self.assertEqual(actual['legacy']['document']['calibrations']['mca']['energy2'], 8)
-
 
 if __name__ == '__main__':
     unittest.main()

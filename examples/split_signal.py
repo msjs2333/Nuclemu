@@ -1,6 +1,7 @@
 """Run with python -m examples.split_signal from the repository root."""
 
 import json
+from pathlib import Path
 
 from nuclemu.catalog import discover
 from nuclemu.core import Session
@@ -8,8 +9,8 @@ from nuclemu.results import MeasurementView
 
 
 def run():
-    definition = discover(["examples/courses"])["split-signal"]
-    session = Session(definition, seed=187)
+    courses = Path(__file__).with_name("courses")
+    session = Session(discover([courses])["split-signal"], seed=187)
     session.set_output("detector", True)
     session.start(10, device="a")
     session.start(10, device="b")

@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import socket
 from socketserver import TCPServer
-import sqlite3
 from threading import RLock
 from time import monotonic
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -89,7 +88,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             try:
                 with self.server.app_lock:
                     if route == "/api/catalog":
-                        data = self.server.app.catalog(include_history=False)
+                        data = self.server.app.catalog()
                     elif route == "/api/state":
                         query = parse_qs(url.query)
                         data = self.server.app.state(**{key: query[key][0] for key in
@@ -101,7 +100,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self.respond(200, body, "application/json; charset=utf-8")
             except ValueError as error:
                 self.payload(400, {"error": str(error)})
-            except (OSError, sqlite3.Error) as error:
+            except OSError as error:
                 self.payload(500, {"error": str(error)})
             return
         if route == "/" or route.startswith(("/lab/", "/experiment/")):
@@ -153,7 +152,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self.respond(200, body, mime, filename=filename)
         except (ValueError, KeyError, IndexError, TypeError, OverflowError) as error:
             self.payload(400, {"error": str(error)})
-        except (OSError, sqlite3.Error) as error:
+        except OSError as error:
             self.payload(500, {"error": str(error)})
 
 

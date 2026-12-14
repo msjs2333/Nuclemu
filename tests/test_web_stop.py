@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from nuclemu.catalog import discover
-from nuclemu.core import Device, Experiment, Parameter, Session
+from nuclemu.core import Device, Experiment, Parameter, Session, SignalOutput
 from nuclemu.physics import poisson
 from nuclemu.web_session import Application
 
@@ -18,16 +18,22 @@ class StopOwnershipTests(unittest.TestCase):
         self.definition = Experiment("controls", "Controls", "", (
             Parameter("gain", "Gain", "", 1, 0, 9, True),
             Parameter("threshold", "Threshold", "", 1, 0, 9, True)),
-            (Device("counter", "counter", "Counter"),),
-            lambda settings, start, end, rng: {"counter": (
-                poisson((10 * settings["gain"] + settings["threshold"]) * (end - start), rng),)})
+            (Device("counter", "counter", "Counter", input="detector"),),
+            lambda settings, start, end, rng: {"detector": (
+                poisson((10 * settings["gain"] + settings["threshold"]) * (end - start), rng),)},
+            outputs=(SignalOutput("detector", "Detector"),))
         self.open()
 
     def open(self):
         self.app = Application({"controls": self.definition}, self.folder.name, clock=lambda: self.now)
-        return self.app.open({"experiment": "controls", "seed": 187})
+        self.app.open({"experiment": "controls", "seed": 187})
+        self.call("output", output="detector", enabled=True)
 
     def call(self, action, **data):
+        if action in ("start", "stop") and self.app.lab.work.current == "controls":
+            data.setdefault("device", "counter")
+            if action == "stop":
+                data.setdefault("cycle", self.app.lab.work.session.instrument("counter").cycle)
         return self.app.request("/api/action", dict(session=self.app.lab.id, action=action, **data))
 
     def test_course_stop_binds_device_acquisition_and_gate_cycle(self):
@@ -61,11 +67,12 @@ class StopOwnershipTests(unittest.TestCase):
         first = self.call("start", duration=10)["active_acquisition"]
         self.now = .25
         self.call("stop", acquisition=first)
+        clear = self.call("begin_clear", device="counter")["clear_confirmation"]
+        self.call("finish_clear", device="counter", token=clear["token"], choice="discard")
         second = self.call("start", duration=10)["active_acquisition"]
         self.assertNotEqual(second, first)
         self.now = .5
         before = deepcopy(self.app.state())
-        draft = self.app.store.read(self.app.lab.draft_id)
         rng = self.app.lab.work.session._rng.getstate()
         self.now = 1
         with self.assertRaisesRegex(ValueError, "采集轮次"):
@@ -75,7 +82,6 @@ class StopOwnershipTests(unittest.TestCase):
         self.assertEqual(self.app.lab.work.session.active_acquisition, second)
         self.assertEqual(self.app.lab.work.product(), before["product"])
         self.assertEqual(self.app.lab.work.session._rng.getstate(), rng)
-        self.assertEqual(self.app.store.read(self.app.lab.draft_id), draft)
         stopped = self.call("stop", acquisition=second)
         self.assertIsNone(stopped["active_acquisition"])
         self.assertFalse(stopped["running"])
@@ -83,12 +89,14 @@ class StopOwnershipTests(unittest.TestCase):
         rows = self.app.lab.work.session.records
         self.assertEqual([(r.acquisition, r.exposure_s) for r in rows], [(first, .25), (second, .75)])
         reference = Session(self.definition, seed=187)
-        reference.start(10)
+        reference.set_output("detector", True)
+        reference.start(10, device="counter")
         reference.advance(.25)
-        reference.stop()
-        reference.start(10)
+        reference.stop(device="counter")
+        reference.clear(device="counter")
+        reference.start(10, device="counter")
         reference.advance(.75)
-        reference.stop()
+        reference.stop(device="counter")
         self.assertEqual(rows, reference.records)
 
     def test_missing_invalid_or_finished_acquisition_is_rejected_before_clock_advance(self):
@@ -103,7 +111,7 @@ class StopOwnershipTests(unittest.TestCase):
             self.call("stop")
         self.call("stop", acquisition=acquisition)
         self.now = 1
-        with self.assertRaisesRegex(ValueError, "采集轮次"):
+        with self.assertRaises(ValueError):
             self.call("stop", acquisition=acquisition)
         self.assertEqual(self.app.lab.time_s(), .25)
 
@@ -151,9 +159,9 @@ class StopOwnershipTests(unittest.TestCase):
                 self.call("configure", values={"gain": 4})
                 state = self.call("configure", values={"gain": 2})
                 self.assertEqual(state["settings"], {"gain": 2, "threshold": 3})
-                self.call("save")
-                saved = self.app.store.read(self.app.lab.archive_id)
-                self.assertEqual(saved["settings"], {"gain": 2, "threshold": 3})
+                from nuclemu.exchange import load_package
+                saved = load_package(self.app.lab.portable_download()[2])
+                self.assertEqual(saved["configuration"]["settings"], {"gain": 2, "threshold": 3})
 
 
 if __name__ == "__main__":

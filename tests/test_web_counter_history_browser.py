@@ -1,12 +1,12 @@
-"""Historical aggregate counts remain visible without inventing old windows."""
+"""Saved aggregate counts remain visible without inventing window readings."""
 from pathlib import Path
-from copy import deepcopy
+from dataclasses import replace
 import os
 import unittest
 import test_catalog_records_browser as fixtures
-from nuclemu.exchange import export_item, import_item, load_item, load_package, package_bytes
-from test_measurement_provenance import old_document
-from test_web_measurement_modes import current_document, independent_document
+from nuclemu.core import Session
+from nuclemu.exchange import capture_session, export_item, load_item, load_package
+from nuclemu.experiments.beta import EXPERIMENT as BETA
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
 
@@ -34,22 +34,27 @@ class CounterHistoryBrowserTests(unittest.TestCase):
         expect(self.page.locator('#measurement-load')).to_be_visible()
 
     def test_aggregate_prefix_zero_new_window_file_and_cache(self):
-        source = old_document()
-        item = source['items'][1]
+        session = Session(BETA, seed=187)
+        session.set_output('beta_detector_b', True)
+        session.start(3, device='counter_b')
+        session.advance(3)
+        snapshot = session.snapshot('counter_b')
+        counts = snapshot.counts[0]
+        self.assertGreater(counts, 0)
+        source = capture_session(session)
+        item = source['items'][0]
         item['document'].pop('windows')
-        path = Path(self.folder.name, 'old-aggregate.csv')
+        path = Path(self.folder.name, 'saved-aggregate.csv')
         path.write_bytes(export_item(source, item['id'], 'csv'))
         self.retain(path, 'historical-aggregate.csv')
         self.enter('beta')
         self.page.locator('[data-page=instrument]').click()
         self.load_file(path)
-        notice = self.page.locator('#measurement-mode').inner_text()
-        self.assertIn('版本与当前课程不同', notice)
         self.page.locator('#measurement-confirm').click()
         expect(self.page.locator('#measurement-load')).not_to_be_visible()
         panel = self.page.locator('.counter-window[data-device=counter_b]')
-        expect(panel.locator('.counter-history')).to_have_text('含历史累计：296 次 / 3 s（无逐窗明细）')
-        expect(panel.locator('.counter-total')).to_have_text('累计读数：296 次 / 3 s')
+        expect(panel.locator('.counter-history')).to_have_text(f'含历史累计：{counts} 次 / 3 s（无逐窗明细）')
+        expect(panel.locator('.counter-total')).to_have_text(f'累计读数：{counts} 次 / 3 s')
         expect(panel.locator('.window-reading strong')).to_have_text('—')
         expect(panel.locator('tbody')).to_contain_text('暂无逐窗读数')
         self.screenshot('historical-aggregate-loaded')
@@ -63,14 +68,14 @@ class CounterHistoryBrowserTests(unittest.TestCase):
                                        r.request.post_data_json.get('action') == 'stop_group') as stopped:
             self.page.locator('#stop').click()
         self.assertTrue(stopped.value.ok, stopped.value.text())
-        expect(panel.locator('.counter-total')).to_have_text('累计读数：296 次 / 4 s')
-        expect(panel.locator('.counter-history')).to_have_text('含历史累计：296 次 / 3 s（无逐窗明细）')
+        expect(panel.locator('.counter-total')).to_have_text(f'累计读数：{counts} 次 / 4 s')
+        expect(panel.locator('.counter-history')).to_have_text(f'含历史累计：{counts} 次 / 3 s（无逐窗明细）')
         expect(panel.locator('tbody tr')).to_have_count(1)
         self.assertEqual(panel.locator('tbody tr td').all_text_contents(), ['1', '1', '0'])
         current = self.state()['instruments']['counter_b']
-        self.assertEqual((current['counts'], current['readable_exposure_s']), ([296], 4))
+        self.assertEqual((current['counts'], current['readable_exposure_s']), ([counts], 4))
         self.screenshot('historical-prefix-plus-zero-window')
-        # The same source imported into the receiving course must retain its notice.
+        # Importing the original aggregate as a record must leave the live round intact.
         self.page.locator('[data-page=records]').click()
         with self.page.expect_file_chooser() as choosing:
             self.page.locator('#choose-import').click()
@@ -81,9 +86,8 @@ class CounterHistoryBrowserTests(unittest.TestCase):
         self.page.locator('[data-page=instrument]').click()
         self.page.get_by_role('button', name='从本场实验记录选择', exact=True).click()
         expect(self.page.locator('#measurement-load')).to_be_visible()
-        expect(self.page.locator('#measurement-mode')).to_have_text(notice)
         self.page.locator('#measurement-cancel').click()
-        self.assertEqual(self.state()['instruments']['counter_b']['counts'], [296])
+        self.assertEqual(self.state()['instruments']['counter_b']['counts'], [counts])
         # Real downloads preserve the original aggregate, without invented windows.
         self.page.locator('[data-page=records]').click()
         self.page.locator('#products .product input').check()
@@ -95,7 +99,7 @@ class CounterHistoryBrowserTests(unittest.TestCase):
         doc = load_item(copy.read_bytes())
         product = doc['items'][0]['document']
         self.assertEqual(product['snapshot']['exposure_s'], 3)
-        self.assertEqual(sum(s['readings']['counter_b'][0] for s in product['segments']), 296)
+        self.assertEqual(sum(s['readings']['counter_b'][0] for s in product['segments']), counts)
         self.assertFalse(product.get('windows'))
         with self.page.expect_download() as downloading:
             self.page.locator('#download-experiment').click()
@@ -107,42 +111,66 @@ class CounterHistoryBrowserTests(unittest.TestCase):
         self.assertEqual(reopened['items'][0]['document'], product)
         self.page.locator('[data-page=instrument]').click()
         self.load_file(copy)
-        expect(self.page.locator('#measurement-mode')).to_have_text(notice)
         self.page.locator('#measurement-confirm').click()
         expect(self.page.locator('#measurement-load')).not_to_be_visible()
-        expect(panel.locator('.counter-total')).to_have_text('累计读数：296 次 / 3 s')
+        expect(panel.locator('.counter-total')).to_have_text(f'累计读数：{counts} 次 / 3 s')
         expect(panel.locator('.window-reading strong')).to_have_text('—')
         self.assertEqual(self.state()['counter_windows']['counter_b'], [])
 
-    def test_record_selection_distinguishes_current_old_and_unknown_responses(self):
-        doc = current_document()
-        fresh = doc['items'][0]['id']
-        old = independent_document()
-        historical = import_item(doc, old, old['items'][0]['id'])
-        unknown = current_document()
-        foreign = deepcopy(old_document()['items'][1])
-        foreign.pop('response_context', None)
-        unknown['items'] = [foreign]
-        unknown_id = import_item(doc, unknown, foreign['id'])
-        path = Path(self.folder.name, 'mixed-responses.nuclemu')
-        path.write_bytes(package_bytes(doc))
+    def test_different_response_can_be_imported_but_cannot_overwrite_current_readings(self):
+        a, b = BETA.outputs
+        definition = replace(BETA, outputs=(a, replace(b, response='Different detector response')))
+        session = Session(definition, seed=187)
+        session.start(3, device='counter_b')
+        session.advance(3)
+        session.snapshot('counter_b')
+        doc = capture_session(session)
+        path = Path(self.folder.name, 'different-response.json')
+        path.write_bytes(export_item(doc, doc['items'][0]['id'], 'json'))
+
         self.enter('beta')
         self.page.locator('[data-page=instrument]').click()
-        self.load_file(path)
-        selector = self.page.locator('#measurement-choice')
-        selector.select_option(fresh)
-        expect(self.page.locator('#measurement-mode')).not_to_be_visible()
+        self.page.locator('#start').click()
+        expect(self.page.locator('#stop')).to_be_enabled()
+        self.now = 1
+        fixtures.expect_counter_exposure(self.page, 1, 'counter_b')
+        self.page.locator('#stop').click()
+        expect(self.page.locator('#start')).to_be_enabled()
+        before_import = self.state()
 
-        selector.select_option(historical)
-        expect(self.page.locator('#measurement-mode')).to_contain_text('版本与当前课程不同')
-        expect(self.page.locator('#measurement-mode')).not_to_contain_text('来源响应不详')
-        self.screenshot('selected-old-independent-response')
-        selector.select_option(unknown_id)
-        expect(self.page.locator('#measurement-mode')).to_contain_text('来源响应不详')
-        expect(self.page.locator('#measurement-mode')).to_contain_text('当前课程的独立双窗响应')
-        self.screenshot('selected-unknown-response')
-        selector.select_option(fresh)
-        expect(self.page.locator('#measurement-mode')).not_to_be_visible()
+        self.page.locator('[data-page=records]').click()
+        with self.page.expect_file_chooser() as choosing:
+            self.page.locator('#choose-import').click()
+        choosing.value.set_files(path)
+        expect(self.page.locator('#import-choice')).to_be_visible()
+        self.page.locator('#confirm-import').click()
+        expect(self.page.locator('#products .product')).to_have_count(1)
+
+        self.page.locator('[data-page=instrument]').click()
+        before = self.state()
+        self.assertEqual(before['imported_items'][0]['source'], doc['items'][0]['source'])
+        for key in ('instruments', 'counter_windows', 'settings', 'time_s'):
+            self.assertEqual(before[key], before_import[key], key)
+
+        load_requests = []
+        self.page.on('request', lambda request: load_requests.append(request)
+                     if request.url.endswith('/api/action')
+                     and request.post_data_json.get('action') == 'load_measurement' else None)
+        with self.page.expect_file_chooser() as choosing:
+            self.page.get_by_role('button', name='从文件选择', exact=True).click()
+        with self.page.expect_response(lambda r: r.url.endswith('/api/inspect_measurement')) as preview:
+            choosing.value.set_files(path)
+        message = 'Saved measurement input or response does not match the current instrument'
+        self.assertEqual(preview.value.status, 400)
+        self.assertEqual(preview.value.json(), {'error': message})
+        alert = self.page.get_by_role('alert').filter(has_text=message)
+        expect(alert).to_be_visible()
+        expect(self.page.locator('#measurement-load')).not_to_be_visible()
+        expect(self.page.locator('#measurement-overwrite')).not_to_be_visible()
+        after = self.state()
+        self.assertEqual(load_requests, [])
+        for key in ('instruments', 'counter_windows', 'product', 'records', 'settings', 'time_s'):
+            self.assertEqual(after[key], before[key], key)
 
     def test_window_enter_then_start_applies_the_displayed_length(self):
         self.enter('beta')

@@ -10,7 +10,7 @@ from nuclemu.experiments.beta import EXPERIMENT, DETECTOR_OUTPUT
 from nuclemu.web_session import WebLab
 from nuclemu.web_session import Application
 from nuclemu.catalog import discover
-from nuclemu.web_store import ArchiveStore
+from nuclemu.web_store import WorkbenchStore
 
 
 class WebRevisionTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class WebRevisionTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.now = 0
-        self.lab = WebLab(EXPERIMENT, describe(EXPERIMENT), 42, ArchiveStore(folder.name), lambda: self.now)
+        self.lab = WebLab(EXPERIMENT, describe(EXPERIMENT), 42, WorkbenchStore(folder.name), lambda: self.now)
         self.lab.work.set_output(DETECTOR_OUTPUT, True)
 
     def test_five_short_windows_and_one_long_window_are_json_safe(self):

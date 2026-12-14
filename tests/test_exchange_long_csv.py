@@ -40,7 +40,8 @@ class LongCsvTests(unittest.TestCase):
                 original_bytes = path.read_bytes()
                 # Parts were and remain stored in one cell. Both real cases
                 # exceed 128 KiB without losing the actual condition changes.
-                body = original_bytes.decode().split("\n", 1)[1]
+                metadata, body = original_bytes.decode().split("\n", 1)
+                self.assertEqual(json.loads(metadata[2:])["format"], "nuclemu.item/2")
                 self.assertGreater(len(json.dumps(item["document"]["windows"][0]["parts"])), 131072)
                 destination = Path(folder) / "offline"
                 destination.mkdir()
@@ -49,7 +50,14 @@ class LongCsvTests(unittest.TestCase):
                 loaded = load_item(copied)
                 self.assertEqual(loaded["items"][0], item)
                 self.assertEqual(path.read_bytes(), original_bytes)
-                self.assertEqual(len(list(csv.DictReader(StringIO(body)))), device.channels)
+                reader = csv.DictReader(StringIO(body))
+                rows = list(reader)
+                self.assertEqual(len(rows), device.channels)
+                self.assertTrue({"quantity", "unit", "coordinate"} <= set(reader.fieldnames))
+                self.assertNotIn("energy_MeV", reader.fieldnames)
+                axis = (device.axis.quantity, device.axis.unit) if device.axis else ("", "")
+                self.assertTrue(all((row["quantity"], row["unit"], row["coordinate"]) == (*axis, "")
+                                    for row in rows))
                 decoded = decode_measurement(copied, experiment, device.id)
                 self.assertEqual(decoded.snapshot.counts, saved.counts)
                 self.assertEqual(decoded.snapshot.exposure_s, duration)

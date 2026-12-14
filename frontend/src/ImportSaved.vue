@@ -3,10 +3,10 @@ import {nextTick, ref} from 'vue'
 import {api, filePayload} from './api'
 import {fmt} from './display'
 import {counterWindowName, deviceName} from './instrumentBindings'
-import type {Act, Course, State} from './types'
+import type {Act, Axis, Course, State} from './types'
 const props = defineProps<{session: string; course: Course; act: Act}>()
 const emit = defineEmits<{task: [fn: () => Promise<void>]; notice: [message: string]}>()
-type Choice = State['records'][number]
+type Choice = State['records'][number] & ({kind: 'calibration'; axis: Axis} | {kind: 'measurement'})
 const fileInput = ref<HTMLInputElement>(), dialog = ref<HTMLDialogElement>()
 const choices = ref<Choice[]>([]), selected = ref('')
 let session = '', token = ''
@@ -14,7 +14,10 @@ function chooseFile() { session = props.session; fileInput.value?.click() }
 function choiceLabel(choice: Choice) {
   const name = (device: string) => props.course.devices.some(item => item.id === device)
     ? deviceName(props.course, device) : '测量仪器'
-  if (choice.kind === 'calibration') return `${choice.title} · ${name(choice.device)} · 能量刻度`
+  if (choice.kind === 'calibration') {
+    const {quantity, unit} = choice.axis
+    return `${choice.title} · ${name(choice.device)} · ${quantity === 'energy' ? '能量' : quantity}刻度 (${unit})`
+  }
   if (choice.group) {
     const members = choice.group.members.map(device => {
       const measured = choice.measurements?.find(item => item.device === device)

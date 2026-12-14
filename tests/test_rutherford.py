@@ -21,6 +21,7 @@ from nuclemu.exchange import (
 from nuclemu.experiments.rutherford import (
     DETECTOR_OUTPUT, EXPERIMENT, aperture_average, expected_rate, particle_flow, sample_counts,
 )
+from nuclemu.responses import response_id
 from nuclemu.results import net_count_rate
 from nuclemu.web_session import Application
 
@@ -82,13 +83,14 @@ def test_catalog_cli_list_and_download_metadata(tmp_path):
     assert (device["id"], device["kind"], device["channels"]) == (DEVICE, "counter", 1)
     assert device["input"] == output["id"] == DETECTOR_OUTPUT
     assert device["background_conditions"] == {"source_present": 0}
-    assert output["response"] == FROZEN_RESPONSE
+    assert output["response"] == response_id(FROZEN_RESPONSE)
+    assert EXPERIMENT.outputs[0].response == FROZEN_RESPONSE
     assert measurement_label(entry, DEVICE) == "counts"
     assert download_prefix(entry).startswith("RUTH_")
     listing = cli("list")
     for name in codes:
         assert any(line.startswith(f"{name}: ") for line in listing.splitlines())
-    assert FROZEN_RESPONSE in cli("list", "rutherford")
+    assert f"response: {response_id(FROZEN_RESPONSE)}" in cli("list", "rutherford")
     assert dict(Session(EXPERIMENT).settings) == settings(15, source=0, target=0)
 
 

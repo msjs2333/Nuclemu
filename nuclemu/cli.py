@@ -49,13 +49,14 @@ def _device(experiment, selector):
 
 def parser():
     root = argparse.ArgumentParser(prog="nuclemu", description="A Virtual Nuclear Physics Lab")
+    path_help = "additional trusted local experiment directory (repeatable)"
     root.add_argument("--path", action="append", default=[], dest="root_paths",
-                      metavar="DIRECTORY", help="additional trusted experiment directory (repeatable)")
+                      metavar="DIRECTORY", help=path_help)
     commands = root.add_subparsers(dest="command", required=True)
     for name in ("gui", "serve", "list", "validate", "run"):
         command = commands.add_parser(name)
         command.add_argument("--path", action="append", default=[], dest="paths",
-                             metavar="DIRECTORY", help="additional trusted experiment directory")
+                             metavar="DIRECTORY", help=path_help)
         if name == "serve":
             mode = command.add_mutually_exclusive_group(required=True)
             mode.add_argument("--gui", action="store_true", help="open the desktop service launcher")
@@ -82,23 +83,24 @@ def parser():
             command.add_argument("--enable-output", action="append", default=[], metavar="ID",
                                  help="enable a declared detector output before acquisition (repeatable)")
             command.add_argument("--roi", metavar="FIRST:LAST", help="inclusive spectrum channels")
-            command.add_argument("--calibration", metavar="FILE", help="load a two-point energy calibration")
+            command.add_argument("--calibration", metavar="FILE", help="load a two-point spectrum calibration")
             command.add_argument("--background", type=int, metavar="STEP",
                                  help="1-based independent measurement step for counter net rates")
             command.add_argument("--output", action="append", default=[], metavar="FILE",
                                  help="export the measured product to .csv or .json (repeatable)")
             command.add_argument("--package", metavar="FILE", help="save completed steps as a portable .nuclemu experiment")
-    calibrate = commands.add_parser("calibrate", help="save a two-point MeV calibration")
+    calibrate = commands.add_parser("calibrate", help="save a two-point calibration in the instrument's native unit")
     calibrate.add_argument("experiment")
-    calibrate.add_argument("--path", action="append", default=[], dest="paths", metavar="DIRECTORY",
-                           help="additional trusted experiment directory")
+    calibrate.add_argument("--path", action="append", default=[], dest="paths",
+                           metavar="DIRECTORY", help=path_help)
     calibrate.add_argument("--device", metavar="KIND:ID", help="select one spectrum instrument")
     calibrate.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                            help="instrument settings at which the reference spectrum was measured")
     calibrate.add_argument("--points", nargs=4, type=float, required=True,
-                           metavar=("CHANNEL1", "MEV1", "CHANNEL2", "MEV2"))
+                           metavar=("CHANNEL1", "VALUE1", "CHANNEL2", "VALUE2"),
+                           help="two channel/value pairs in the selected instrument's native unit")
     calibrate.add_argument("--output", required=True, metavar="FILE", help="save the calibration to a JSON file")
-    files = commands.add_parser("files", help="inspect, exchange and convert portable experiment files")
+    files = commands.add_parser("files", help="inspect and exchange portable experiment files")
     operations = files.add_subparsers(dest="operation", required=True)
     inspect = operations.add_parser("inspect")
     inspect.add_argument("source")
@@ -120,10 +122,6 @@ def parser():
     batch.add_argument("source")
     batch.add_argument("--item", action="append", required=True, metavar="UUID:FORMAT")
     batch.add_argument("--output", required=True)
-    convert = operations.add_parser("convert-archive")
-    convert.add_argument("source", help="legacy workbench.sqlite3")
-    convert.add_argument("--archive", required=True)
-    convert.add_argument("--output", required=True)
     return root
 
 
@@ -140,15 +138,15 @@ def _describe(experiment):
               f" {p.unit}; {'integer' if p.integer else 'number'}; {p.label}")
     for d in experiment.devices:
         print(f"  device {d.kind}:{d.id}: {d.channels} channel(s); {d.label}")
-        if d.input is not None:
-            print(f"    input: {d.input}")
+        print(f"    input: {d.input}")
+        if d.axis is not None:
+            print(f"    axis: {d.axis.quantity} ({d.axis.unit})")
         if d.calibration_parameters:
             print(f"    calibration parameters: {', '.join(d.calibration_parameters)}")
-    for output in experiment.outputs:
-        print(f"  output {output.id}: {output.label}; {output.channels} channel(s);"
-              f" unit={output.unit}; time_unit={output.time_unit}")
-        if output.response:
-            print(f"    {output.response}")
+    for output in entry["outputs"]:
+        print(f"  output {output['id']}: {output['label']}; {output['channels']} channel(s);"
+              f" unit={output['unit']}; time_unit={output['time_unit']}")
+        print(f"    response: {output['response']}")
     devices = {d.id: d for d in experiment.devices}
     for part in entry["components"]:
         print(f"  component {part['kind']}:{part['id']}: {part['label']}")
@@ -171,8 +169,6 @@ def _run(args, experiment):
             if target == source or (target.exists() and target.samefile(source)):
                 raise ValueError("Output must not overwrite the input calibration file")
     if args.package:
-        if not experiment.outputs:
-            raise ValueError("Portable live capture requires explicit instrument snapshots")
         if any(_same_path(args.package, path) for path in args.output):
             raise ValueError("Package and measurement outputs must use different files")
     selected = _device(experiment, args.device)
@@ -191,12 +187,12 @@ def _run(args, experiment):
     calibration = Calibration.load(args.calibration) if args.calibration else None
     if calibration:
         bound = _device(experiment, calibration.device)
-        calibration.check(experiment.id, bound.id, bound.channels, bound.calibration_parameters)
-        if bound.kind != "spectrum" or (selected and selected.id != bound.id):
+        if bound.axis is None or (selected and selected.id != bound.id):
             raise ValueError("Calibration requires its bound spectrum device")
+        calibration.check(experiment.id, bound.id, bound.channels, bound.calibration_parameters, bound.axis)
     if args.background is not None and not any(d.kind == "counter" for d in devices):
         raise ValueError("Net rate requires a counter device")
-    if args.background is not None and experiment.outputs and len(devices) > 1:
+    if args.background is not None and len(devices) > 1:
         raise ValueError("Select one instrument with --device when using --background")
     steps = [_step(step) for step in args.step] if args.step else [_step(str(args.duration))]
     changes = [_step(change) for change in args.change]
@@ -222,13 +218,10 @@ def _run(args, experiment):
     view = MeasurementView(session)
     saved_steps = []
     for index, (duration, settings) in enumerate(steps):
-        if index and experiment.outputs:
+        if index:
             session.clear(device=selected.id if selected else None)
         session.configure(dict(settings))
-        if experiment.outputs:
-            session.start(duration, device=selected.id if selected else None)
-        else:
-            session.start(duration)
+        session.start(duration, device=selected.id if selected else None)
         elapsed = Decimal(0)
         for time, values in changes:
             change_at = Decimal(str(time))
@@ -260,7 +253,7 @@ def _run(args, experiment):
                 if calibration and not calibration.applies_to(segment["settings"]):
                     print("    calibration does not apply to this segment; channel axis retained")
                 elif centroid is not None and calibration:
-                    print(f"    energy={calibration.energy(centroid):.6g} MeV")
+                    print(f"    coordinate={calibration.coordinate(centroid):.6g} {calibration.unit}")
             if args.background is not None and d.kind == "counter" and index != args.background:
                 background = product["segments"][args.background - 1]
                 net, uncertainty = net_count_rate(sum(counts), exposure,
@@ -289,7 +282,7 @@ def _run(args, experiment):
             document["analysis"][counter.id] = dict(
                 background=item_ids[counter.id, saved_steps[background_step][counter.id]],
                 selected=item_ids[counter.id, saved_steps[sample_step][counter.id]], reference=None,
-                roi=[0, counter.channels - 1], energy_axis=False, rate_axis=False)
+                roi=[0, counter.channels - 1], physical_axis=False, rate_axis=False)
         if calibration:
             identity = cache_calibration(document, calibration)
             for item in document["items"]:
@@ -317,29 +310,16 @@ def _same_path(left, right):
 
 
 def _files(args):
-    from .exchange import (batch_download, convert_archive, import_item, list_items, list_records, list_legacy_archives, load_item,
+    from .exchange import (FORMAT, batch_download, import_item, list_items, list_records, load_item,
                            load_package, rename_record, save_item, save_package, _save_bytes)
-    if args.operation == "convert-archive":
-        if _same_path(args.source, args.output):
-            raise ValueError("Conversion must not overwrite its input archive")
-        save_package(args.output, convert_archive(args.source, args.archive))
-        print(f"saved {args.output}")
-        return
     raw = Path(args.source).read_bytes()
-    try:
-        document = load_package(raw) if raw.startswith((b"SQLite format 3\0", b"PK\x03\x04")) else load_item(raw)
-    except ValueError:
-        if args.operation != "inspect" or not raw.startswith(b"SQLite format 3\0"):
-            raise
-        print(json.dumps(dict(format="nuclemu.legacy-store/0", archives=list_legacy_archives(args.source)),
-                         ensure_ascii=False, indent=2))
-        return
+    document = load_package(raw) if raw.startswith((b"SQLite format 3\0", b"PK\x03\x04")) else load_item(raw)
     if args.operation == "inspect":
         print(json.dumps(dict(format=document["format"], experiment=document["definition"]["id"],
                               items=list_items(document), records=list_records(document), rounds=document.get("rounds", [])),
                          ensure_ascii=False, indent=2))
     elif args.operation == "rename":
-        if document["format"] != "nuclemu.experiment/1":
+        if document["format"] != FORMAT:
             raise ValueError("Rename requires a portable experiment package")
         rename_record(document, args.item, args.title)
         save_package(args.output, document)
@@ -370,8 +350,8 @@ def _files(args):
         print(f"imported {identity}; saved {args.output}")
 
 
-def main(argv=None):
-    """Entry point shared by ``python -m nuclemu`` and the console script."""
+def main(argv=None, *, definitions=None):
+    """Run the CLI. Python hosts may supply explicit definitions for experiment commands."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -399,7 +379,9 @@ def main(argv=None):
             except KeyboardInterrupt:
                 pass
             return 0
-        definitions = discover(paths)
+        if definitions is not None and paths:
+            raise ValueError("Use --path or supply explicit experiment definitions")
+        definitions = discover(paths) if definitions is None else definitions
         name = args.experiment
         if name is not None and name not in definitions:
             raise ValueError(f"Unknown experiment {name!r}; use list to discover experiments")

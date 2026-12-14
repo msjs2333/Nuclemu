@@ -41,35 +41,41 @@ class PortableWebBrowserTests(unittest.TestCase):
             session.advance(3)
             session.snapshot('mca')
             doc = capture_session(session)
-            cal = cache_calibration(doc, Calibration('alpha', 'mca', 1024, 0, 0, 1000, energy))
+            cal = cache_calibration(doc, Calibration('alpha', 'mca', 1024, 0, 0, 1000, energy,
+                                                     quantity='energy', unit='MeV'))
             bind_calibration(doc, doc['items'][0]['id'], cal)
             documents.append(doc)
         doc = documents[0]
         other = import_item(doc, documents[1], documents[1]['items'][0]['id'])
         doc['analysis'] = {'mca': {'selected': other, 'reference': doc['items'][0]['id'],
-                                  'roi': [845, 875], 'energy_axis': True}}
+                                  'roi': [845, 875], 'physical_axis': True}}
         path = Path(self.folder.name, 'two-calibrations.nuclemu')
         path.write_bytes(package_bytes(doc))
         self.page.locator('#open-package').set_input_files(path)
         expect(self.page.locator('#plot')).to_be_visible()
         self.page.locator('[data-page=instrument]').click()
         self.page.get_by_role('tab', name='谱分析', exact=True).click()
+        expect(self.page.locator('#energy')).to_be_checked()
+        expect(self.page.locator('#legend span')).to_have_count(2)
         self.assertIsNone(self.state()['roi_result'])
-        self.page.locator('#roi button').click()
-        expect(self.page.locator('#roi-result')).to_contain_text('2.57704 MeV')
+        roi = self.page.get_by_role('button', name='计算 ROI 重心', exact=True)
+        result = self.page.locator('#roi-result')
+        lower = result.get_by_text('能量 2.577037 MeV', exact=True)
+        higher = result.get_by_text('能量 5.154073 MeV', exact=True)
+        roi.click()
+        expect(lower).to_be_visible()
         self.page.locator('#sample').select_option(doc['items'][0]['id'])
         self.page.locator('#reference').select_option(other)
-        self.page.keyboard.press('Escape')
-        expect(self.page.locator('#roi-result')).to_contain_text('2.57704 MeV')
-        self.page.locator('#roi button').click()
-        expect(self.page.locator('#roi-result')).to_contain_text('5.15407 MeV')
-        self.assertEqual(self.state()['reference_calibration']['energy2'], 3)
+        expect(lower).to_be_visible()
+        roi.click()
+        expect(higher).to_be_visible()
+        self.assertEqual(self.state()['reference_calibration']['value2'], 3)
         expect(self.page.locator('#legend span')).to_have_count(2)
+        self.page.keyboard.press('Escape')
         self.page.get_by_role('tab', name='谱分析', exact=True).click()
         self.page.locator('#sample').select_option(other)
-        self.page.keyboard.press('Escape')
-        self.page.locator('#roi button').click()
-        expect(self.page.locator('#roi-result')).to_contain_text('2.57704 MeV')
+        roi.click()
+        expect(lower).to_be_visible()
 
     def test_spectra_and_saved_calibration_download_and_reopen_offline(self):
         self.enter('alpha')
@@ -133,7 +139,7 @@ class PortableWebBrowserTests(unittest.TestCase):
             named_calibration = json.loads(calibration_file.read_text(encoding='utf-8'))['items'][0]
             self.assertEqual(named_calibration['id'], calibration_id)
             self.assertEqual(named_calibration['title'], '复核能量刻度')
-            self.assertEqual(named_calibration['document']['energy2'], 6)
+            self.assertEqual(named_calibration['document']['value2'], 6)
         calibration_row.locator('input').uncheck()
         with self.page.expect_download() as single_spectrum:
             self.page.locator('#export').click()
@@ -180,7 +186,7 @@ class PortableWebBrowserTests(unittest.TestCase):
             self.page.locator('#load-calibration').click()
         chooser.value.set_files(calibration_file)
         self.page.wait_for_function("document.querySelector('#calibrate [name=e2]').value === '6'")
-        self.assertEqual(self.state()['calibration']['energy2'], 6)
+        self.assertEqual(self.state()['calibration']['value2'], 6)
         self.page.keyboard.press('Escape')
         self.page.locator('[data-page=records]').click()
         with self.page.expect_download() as package:
@@ -191,9 +197,12 @@ class PortableWebBrowserTests(unittest.TestCase):
         self.assertRegex(package_path.name, r'^AEL_\d{8}-\d{6}-\d{6}\.nuclemu$')
         with ZipFile(package_path) as archive:
             manifest = json.loads(archive.read('manifest.json'))
-            self.assertEqual(manifest['format'], 'nuclemu.package/1')
+            self.assertEqual(manifest['format'], 'nuclemu.package/2')
+            self.assertEqual(manifest['version'], 2)
+            self.assertEqual(manifest['schema'], 'nuclemu.experiment/2')
             with closing(sqlite3.connect(':memory:')) as db:
                 db.deserialize(archive.read('experiment.sqlite3'))
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (2,))
                 self.assertEqual(db.execute('select count(*) from items').fetchone()[0], 3)
         doc = load_package(package_path)
         measurements = [item for item in doc['items'] if item['kind'] == 'measurement']
@@ -209,8 +218,6 @@ class PortableWebBrowserTests(unittest.TestCase):
         self.assertTrue(same_command.value.suggested_filename.endswith('.nuclemu'))
         self.assertRegex(same_command.value.suggested_filename, r'^AEL_\d{8}-\d{6}-\d{6}\.nuclemu$')
         self.assertEqual(self.state()['snapshots'], original['snapshots'])
-        self.assertEqual(self.server.app.catalog()['archives'], [])
-        self.assertEqual(self.server.app.catalog()['drafts'], [])
 
         with TemporaryDirectory() as offline, make_server(directory=offline, clock=lambda: self.now) as server:
             worker = Thread(target=server.serve_forever)
@@ -323,8 +330,6 @@ class PortableWebBrowserTests(unittest.TestCase):
         self.page.locator('#discard').click()
         expect(self.page.locator('#catalog')).to_be_visible()
         self.assertIsNone(self.state())
-        self.assertEqual(self.server.app.catalog()['archives'], [])
-        self.assertEqual(self.server.app.catalog()['drafts'], [])
 
     def test_invalid_experiment_replacement_can_return_to_the_original_session(self):
         self.enter('alpha')

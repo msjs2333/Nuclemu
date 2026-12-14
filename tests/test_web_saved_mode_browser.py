@@ -1,14 +1,71 @@
-"""Historical whole files and single measurements explain continuation mode."""
+"""File selection rejects genuine previous layouts without changing the current round."""
 
+from contextlib import closing
+import csv
+from hashlib import sha256
+from io import BytesIO, StringIO
+import json
 from pathlib import Path
+import sqlite3
 import unittest
+from zipfile import ZipFile
 
 import test_catalog_records_browser as fixtures
-import test_exchange_restore_definition as historical
-from nuclemu.exchange import export_item, package_bytes
+from nuclemu.core import Session
+from nuclemu.exchange import capture_session, export_item, package_bytes
+from nuclemu.experiments import beta
 
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
+
+
+def previous_package(document):
+    """Use the v1 ZIP manifest and the matching v1 SQLite metadata."""
+    with ZipFile(BytesIO(package_bytes(document))) as bundle:
+        manifest = json.loads(bundle.read('manifest.json'))
+        data = bundle.read('experiment.sqlite3')
+    with closing(sqlite3.connect(':memory:')) as db:
+        db.deserialize(data)
+        metadata = json.loads(db.execute('SELECT data FROM manifest').fetchone()[0])
+        metadata['format'] = 'nuclemu.experiment/1'
+        for device in metadata['definition']['devices']:
+            del device['axis']
+        db.execute('UPDATE manifest SET data=?', (json.dumps(metadata),))
+        db.execute('PRAGMA user_version=1')
+        db.commit()
+        data = db.serialize()
+    manifest.update(format='nuclemu.package/1', version=1, schema='nuclemu.experiment/1',
+                    sha256=sha256(data).hexdigest())
+    output = BytesIO()
+    with ZipFile(output, 'w') as bundle:
+        bundle.writestr('manifest.json', json.dumps(manifest))
+        bundle.writestr('experiment.sqlite3', data)
+    return output.getvalue(), data
+
+
+def previous_item(raw, fmt):
+    """Reproduce the v1 counter-item layouts, including the CSV window header."""
+    content = raw.decode('utf-8-sig')
+    header, _, rows = content.partition('\n')
+    item = json.loads(header[2:] if fmt == 'csv' else content)
+    item['format'] = 'nuclemu.item/1'
+    for device in item['definition']['devices']:
+        del device['axis']
+    measurement = item['items'][0]['document']
+    measurement['format'] = 'nuclemu.measurement/1'
+    for device in measurement['devices'].values():
+        for field in ('axis', 'unit', 'time_unit'):
+            del device[field]
+    if fmt == 'json':
+        return json.dumps(item).encode()
+    output = StringIO(newline='')
+    output.write('# ' + json.dumps(item) + '\n')
+    writer = csv.DictWriter(output, fieldnames=(
+        'experiment', 'device', 'window', 'channel', 'counts', 'exposure_s', 'parts',
+    ), extrasaction='ignore')
+    writer.writeheader()
+    writer.writerows(csv.DictReader(StringIO(rows)))
+    return output.getvalue().encode()
 
 
 @unittest.skipUnless(fixtures.sync_playwright, 'Install Playwright to run desktop checks')
@@ -16,90 +73,91 @@ class SavedModeBrowserTests(unittest.TestCase):
     setUp = fixtures.CatalogRecordsBrowserTests.setUp
     stop_server = fixtures.CatalogRecordsBrowserTests.stop_server
     enter = fixtures.CatalogRecordsBrowserTests.enter
-    screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
     def state(self):
         return self.page.request.get(self.url + '/api/state').json()
 
-    def test_historical_whole_file_keeps_shared_continuation(self):
-        doc = historical.BetaSavedModeTests().old_document()
-        path = Path(self.folder.name, 'saved-beta.nuclemu')
-        path.write_bytes(package_bytes(doc))
-        self.page.locator('#open-package').set_input_files(path)
-        expect(self.page.locator('#lab-title')).to_contain_text('历史共享输入')
-        expect(self.page.locator('#portable-mode')).to_contain_text('继续测量沿用原共享输入模式')
-        self.page.locator('[data-page=setup]').click()
-        self.page.locator('#show-connections').click()
-        expect(self.page.locator('#connections .markdown-body')).to_have_count(0)
-        self.page.locator('#close-connections').click()
-        self.page.locator('[data-page=instrument]').click()
-        fixtures.enable_output(self)
-        with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
-                                       r.request.post_data_json.get('action') == 'start_group'):
-            self.page.locator('#start').click()
-        self.now = 1
-        expect(self.page.locator('.counter-window[data-device=counter] tbody tr')).to_have_count(1)
-        current = self.state()
-        self.assertEqual(len(current['definition']['outputs']), 1)
-        self.assertEqual(current['instruments']['counter']['counts'], current['instruments']['counter_b']['counts'])
-        self.assertEqual(current['instruments']['counter']['exposure_s'], 1)
-        self.screenshot('saved-whole-shared-mode')
+    def test_previous_package_and_its_bare_sqlite_are_rejected_by_catalogue(self):
+        source = capture_session(Session(beta.EXPERIMENT))
+        zipped, database = previous_package(source)
+        for name, content in (('old-package.nuclemu', zipped), ('old-sqlite.nuclemu', database)):
+            with self.subTest(name=name):
+                self.page.reload()
+                path = Path(self.folder.name, name)
+                path.write_bytes(content)
+                self.page.locator('#open-package').set_input_files(path)
+                expect(self.page.locator('#error')).not_to_be_empty()
+                expect(self.page.locator('#catalog')).to_be_visible()
+                self.assertIsNone(self.state())
+                self.assertEqual(path.read_bytes(), content)
+        path = Path(self.folder.name, 'current.nuclemu')
+        path.write_bytes(package_bytes(source))
+        fixtures.open_package(self, path)
+        self.assertEqual(self.state()['experiment'], 'beta')
 
-    def load_old_single_and_continue(self, fmt):
-        doc = historical.BetaSavedModeTests().old_document()
-        item = next(i for i in doc['items'] if i['document']['snapshot']['device'] == 'counter_b')
-        path = Path(self.folder.name, 'saved-window.' + fmt)
-        path.write_bytes(export_item(doc, item['id'], fmt))
-        original = path.read_bytes()
+    def load_single_and_continue(self, fmt):
+        source = Session(beta.EXPERIMENT, seed=187)
+        source.set_output('beta_detector_b', True)
+        source.start(3, device='counter_b')
+        source.advance(3)
+        snapshot = source.snapshot('counter_b')
+        document = capture_session(source)
+        path = Path(self.folder.name, f'one-window.{fmt}')
+        original = export_item(document, document['items'][0]['id'], fmt)
+        old_path = Path(self.folder.name, f'previous-window.{fmt}')
+        old_path.write_bytes(previous_item(original, fmt))
+        path.write_bytes(original)
+
         self.enter('beta')
         self.page.locator('[data-page=instrument]').click()
-        # A real 1 s zero-count observation still needs overwrite protection.
         self.page.locator('#start').click()
         expect(self.page.locator('#stop')).to_be_enabled()
         self.now = 1
         fixtures.expect_counter_exposure(self.page, 1)
-        with self.page.expect_file_chooser() as choosing:
-            fixtures.measurement_operation(self.page, 'file')
-        choosing.value.set_files(path)
-        expect(self.page.locator('#measurement-mode')).to_contain_text('输入或响应版本与当前课程不同')
-        expect(self.page.locator('#measurement-mode')).to_contain_text('原有计数与实际曝光保留')
-        expect(self.page.locator('#measurement-mode')).to_contain_text('继续测量使用当前课程的独立双窗响应')
-        expect(self.page.locator('#measurement-overwrite')).to_be_visible()
-        self.page.locator('#measurement-confirm').click()
-        expect(self.page.locator('#message')).to_contain_text('输入或响应版本与当前课程不同')
-        expect(self.page.locator('#message')).to_contain_text('原有计数与实际曝光保留')
-        expect(self.page.locator('#message')).to_contain_text('继续测量使用当前课程的独立双窗响应')
-        current = self.state()
-        self.assertEqual(current['instruments']['counter_b']['counts'], [296])
-        self.assertEqual(current['instruments']['counter_b']['exposure_s'], 3)
-        self.assertEqual(current['instruments']['counter']['exposure_s'], 1)
-        self.assertEqual(current['instruments']['counter']['counts'], [0])
-        self.assertEqual(len(current['definition']['outputs']), 2)
-        self.assertEqual({d['id']: d['input'] for d in current['definition']['devices']},
-                         {'counter': 'beta_detector', 'counter_b': 'beta_detector_b'})
-        self.screenshot('saved-single-' + fmt + '-current-mode')
-        self.page.locator('[data-page=setup]').click()
-        self.page.locator('[name=source_present]').select_option('1')
-        self.page.get_by_role('button', name='应用参数', exact=True).click()
-        self.page.locator('#output-beta_detector').check()
+        self.page.locator('#stop').click()
+        expect(self.page.locator('#start')).to_be_enabled()
+        before = self.state()
+
+        def choose(file):
+            with self.page.expect_file_chooser() as choosing:
+                fixtures.measurement_operation(self.page, 'file')
+            choosing.value.set_files(file)
+
+        choose(old_path)
+        expect(self.page.locator('#error')).not_to_be_empty()
+        expect(self.page.locator('#measurement-load')).not_to_be_visible()
+        self.assertEqual(self.state()['instruments'], before['instruments'])
+        self.assertEqual(self.state()['product'], before['product'])
+        self.assertEqual(self.state()['records'], before['records'])
+
+        self.page.locator('[data-page=records]').click()
+        with self.page.expect_file_chooser() as importing:
+            self.page.locator('#choose-import').click()
+        importing.value.set_files(old_path)
+        expect(self.page.locator('#error')).not_to_be_empty()
+        expect(self.page.locator('#import-choice')).not_to_be_visible()
+        self.assertEqual(self.state()['records'], before['records'])
+
         self.page.locator('[data-page=instrument]').click()
-        with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
-                                       r.request.post_data_json.get('action') == 'start_group') as started:
-            self.page.locator('#start').click()
-        self.assertTrue(started.value.ok, started.value.text())
+        choose(path)
+        expect(self.page.locator('#measurement-load')).to_be_visible()
+        self.page.locator('#measurement-confirm').click()
+        expect(self.page.locator('#measurement-load')).not_to_be_visible()
+        current = self.state()
+        self.assertEqual(current['instruments']['counter_b']['counts'], list(snapshot.counts))
+        self.assertEqual(current['instruments']['counter_b']['exposure_s'], 3)
+        self.assertEqual(current['instruments']['counter'], before['instruments']['counter'])
+
+        self.page.locator('#start').click()
         expect(self.page.locator('#stop')).to_be_enabled()
         self.now = 2
         fixtures.expect_counter_exposure(self.page, 4, 'counter_b')
-        continued = self.state()
-        self.assertGreater(continued['instruments']['counter_b']['counts'][0], 10000)
-        self.assertEqual(continued['instruments']['counter']['exposure_s'], 2)
         windows = self.server.app.lab.work.session.instrument_windows('counter_b')
-        self.assertEqual(sum(w.counts[0] for w in windows[:3]), 296)
+        self.assertEqual([w.counts for w in windows[:3]], [w.counts for w in snapshot.windows])
         self.assertEqual(path.read_bytes(), original)
-        self.screenshot('saved-single-' + fmt + '-continued')
 
-    def test_old_single_csv_preserves_prefix_and_continues_current_model(self):
-        self.load_old_single_and_continue('csv')
+    def test_old_csv_rejected_and_current_csv_continues(self):
+        self.load_single_and_continue('csv')
 
-    def test_old_single_json_preserves_prefix_and_continues_current_model(self):
-        self.load_old_single_and_continue('json')
+    def test_old_json_rejected_and_current_json_continues(self):
+        self.load_single_and_continue('json')

@@ -2,7 +2,7 @@
 
 课程 ID 为 `counting`，短码为 `RCS`。装置由源座、探测器和双窗计数器组成。源座默认空置，可换固定参考源。探测器输出开关与计数器采集门独立。
 
-`source_present=0` 表示空源，`1` 表示参考源。窗 A (`counter`) 接收 `counting_detector`，窗 B (`counter_b`) 接收 `counting_detector_b`。工作台的探测器开关成组控制两个输出。CLI 直接按输出 ID 启用两路，以下命令可生成 5 s 固定种子复验包：
+`source_present=0` 表示空源，`1` 表示参考源。窗 A (`counter`) 接收 `counting_detector`，窗 B (`counter_b`) 接收 `counting_detector_b`。A、B 均为计数器，`axis` 为 `null`，读数单位为 `count`，时间单位为 `s`。工作台的探测器开关成组控制两个输出。CLI 直接按输出 ID 启用两路，以下命令可生成 5 s 固定种子复验包：
 
 ```sh
 python -m nuclemu run counting --seed 187 --set source_present=1 --enable-output counting_detector --enable-output counting_detector_b --window counter=1 --window counter_b=5 --duration 5 --package RCS-example.nuclemu

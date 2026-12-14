@@ -9,7 +9,7 @@
 | `source` | `source_present`：0 空源座（新实验默认），1 三峰参考源 | 选取 5.155、5.486、5.805 MeV 三条主线。模型无本底，空源输出零计数；不是探测器电源开关。已有文件按保存的源座末态恢复。 |
 | `foil` | `foil_spec_um`：1 或 2 µm/片，默认 1；`foil_count`：整数 0–40，默认 0 | 同规格均匀纯 Al 薄片，0 片为空架。规格是课程教学设定，不代表材料实测证书。 |
 | `detector` | `Component.output="alpha_detector"` | 硅探测器的独立输出开关。没有绑定 `device`，不会被当成 MCA 面板入口。 |
-| `mca` | `Component.device="mca"`、`Device.input="alpha_detector"` | 1024 道，独立采集门；Nuclemu 文件以实验 ID `alpha`、设备 ID `mca` 标识该谱仪。 |
+| `mca` | `Component.device="mca"`、`Device.input="alpha_detector"` | 1024 道，`Axis("energy", "MeV")`，独立采集门；Nuclemu 文件以实验 ID `alpha`、设备 ID `mca` 标识该谱仪。 |
 
 粒子路径为 `source → foil → detector`，信号电缆为 `detector → mca`。`SignalOutput` 的道数为 1024，单位 `count`，时基 `s`，返回区间内各道整数计数。已包含固定几何、每线平均 25 s⁻¹ 的有效探测率、12 keV 标准差高斯响应及 0.006 MeV/道量化；读出端不再乘效率或重复展宽。同一输出可无损分接到第二台 MCA，两台同期逐道计数应相等。
 
@@ -31,7 +31,7 @@
 
 ```text
 python -m examples.alpha_equipment
-python -m unittest discover -s tests -p test_alpha.py -v
+python -B -m pytest tests/test_alpha.py
 python -m nuclemu run alpha --device mca --enable-output alpha_detector --duration 60 --set source_present=1 --set foil_spec_um=1 --set foil_count=5 --roi 764:794
 ```
 
@@ -94,7 +94,7 @@ s.set_output("alpha_detector", False)
 
 谱仪的 `state.readout` 只提供当前所选谱的实时总计数、实际曝光和计数率，不在轮询中计算 ROI。选区拖动或 `analysis` 的 `roi` 字段只改变选区。按“计算 ROI 重心”时，客户端提交 `calculate_roi`、`device`、含两端的 `roi=[first,last]` 与最近状态中的 `roi_context`。上下文绑定仪器、已存记录 ID／分段索引和采集轮次；目标已经改变时拒绝旧操作。
 
-`state.roi_result` 初始为 `null`，成功计算后包含当次完整道谱 `counts`、道界 `roi`、截止曝光 `exposure_s`、所选谱上下文、适用刻度文档 `calibration`，以及 `readout` 内的区内计数、计数加权重心和换算能量。未标定仍可给道重心；空区给零计数、重心和能量为 `null`，不拟造峰。计算不暂停采集，不消耗采集随机流，也不自动保存测量。
+`state.roi_result` 初始为 `null`，成功计算后包含所选道谱 `counts`、道界 `roi`、截止曝光 `exposure_s`、所选谱上下文及适用刻度文档 `calibration`。`readout` 给出区内计数和计数加权道重心，物理字段为 `coordinate`、`quantity`、`unit`。没有适用刻度时 `coordinate` 为 `null`，仍可给出道重心。空区的计数为零，重心和坐标均为 `null`。计算使用已得到的读数，采集可继续。
 
 继续采集、换箔、改选区、更新刻度或切到另一份谱，均不改写该设备上次的 `roi_result`。再次点击才以届时选中的谱和刻度生成新结果，界面须同时标明该结果的道界和截止曝光，不能把它与新的实时计数混用。该结果是会话内分析快照；页面刷新仍可读取，重新打开整场文件从未计算开始。需要携带原谱时，仍由学生显式保存道谱；文件重开后可以主动重算。
 
@@ -139,13 +139,6 @@ python -m examples.alpha_review_cases OUTPUT_DIRECTORY
 3. 跨工况整包重开时先待机，可选整份 221 次/3 s 的已存谱，也能核对两段工况；历史查看不得重新抽样。
 4. 重开后新轮使用文件层记录的独立随机流来源，并可由同档和同操作复验；保留旧谱不变。`random_stream` 保存 `scheme`、根 `seed` 和 `generation`，本轮 `RoundInfo.random_stream` 记录来源。当前方案 `python-random-sha256-v1` 在初建 generation 0 使用原种子；重开 generation 加一，按 `python-random-sha256-v1:{seed}:{generation}` 的 ASCII 字符串计算 SHA-256，将摘要按大端整数初始化新流。检查来源及同档复现，不能以两份随机计数恰好不同代替检查。
 
-## 旧厚度与刻度兼容
+## 箔片参数与刻度
 
-新课程只公开规格与片数，厚度为派生量。`Experiment.normalize_settings` 仅在共用 `Session.configure` 设置边界兼容旧命令：
-
-- 旧实时 `foil_um=0` 或 `foil_um=5` 分别明确转成 1 µm 规格的 0 片或 5 片，允许整数 0–40 µm。`Session.set`、CLI 和工作台沿用同一入口。
-- 2.5 µm 等不可按默认 1 µm 片精确表示的旧实时输入给出迁移提示，整个设置批次不生效。同批混用 `foil_um` 与任一新箔键时报歧义，即使数值看似一致也不选一方覆盖。
-- 旧档读取独立于该转换。档案里的 `foil_um=2.5` 始终是原始总厚度；读回与另存均保持 2.5 µm 和原道谱，片数、规格未知，不补整数片数。
-- 实验 ID `alpha`、设备 ID `mca`、1024 道和固定电子学映射不变，旧 `nuclemu.calibration/1` 刻度仍适用。源或箔变化不属于电子学刻度工况；对无峰的谱不据刻度生成不存在的读数。
-
-专项测试覆盖空源/空箔四种组合、规格与单位、等厚堆叠、探测与读出门、共享输出、峰移与停止、显示回调不改变测量、扩展课规格、批量兼容的原子失败、2.5 µm 旧档读回另存及旧刻度。课程专项不能替代公共文件层的导出/重开和桌面操作验收；同机独立服务的走读也不能等同于物理第二台电脑的验收。
+课程设置记录单片规格 `foil_spec_um` 与片数 `foil_count`，总厚度由两者相乘。更换源或箔片不改变电子学映射，刻度条件为空对象。文件版本、坐标边界及拒读条件见[文件交换](exchange.md#原生物理坐标)。

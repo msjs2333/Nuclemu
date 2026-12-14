@@ -1,6 +1,7 @@
 """Reuse the alpha apparatus with a half-micrometre aluminium sheet option.
 
-Start the workbench with ``python -m nuclemu gui --path examples/courses``.
+Select the trusted examples/courses directory with discover, or import
+EXPERIMENT into the host workbench definitions mapping.
 This course shares the CSDA response, detector port and spectrum panel; only
 the teaching menu of physically supported sheet thicknesses changes.
 """

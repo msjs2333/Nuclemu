@@ -1,0 +1,33 @@
+{
+  "AEL": {
+    "course": "alpha",
+    "settings": ["source_present=1"],
+    "outputs": ["alpha_detector"],
+    "windows": {},
+    "points": [0, 0, 1000, 6]
+  },
+  "BABS": {
+    "course": "beta",
+    "settings": ["source_present=1"],
+    "outputs": ["beta_detector"],
+    "windows": {"counter": 1, "counter_b": 5}
+  },
+  "RCS": {
+    "course": "counting",
+    "settings": ["source_present=1"],
+    "outputs": ["counting_detector", "counting_detector_b"],
+    "windows": {"counter": 1, "counter_b": 5}
+  },
+  "COMP": {
+    "course": "compton",
+    "settings": ["source_mode=1", "target_present=1", "scattering_angle_deg=45"],
+    "outputs": ["compton_detector"],
+    "windows": {}
+  },
+  "RUTH": {
+    "course": "rutherford",
+    "settings": ["source_present=1", "target=1", "scattering_angle_deg=20"],
+    "outputs": ["rutherford_detector"],
+    "windows": {"counter": 1}
+  }
+}

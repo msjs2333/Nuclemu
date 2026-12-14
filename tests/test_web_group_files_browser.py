@@ -92,13 +92,19 @@ class GroupFilesBrowserTests(unittest.TestCase):
         expect(self.page.locator('.counter-window[data-device=counter_b] .unfinished-window')).to_have_count(0)
         self.screenshot('group-file-loaded-and-resumed')
 
-    def test_missing_side_stays_empty_and_old_single_automatically_preserves_other_side(self):
-        import test_exchange_restore_definition as historical
-        from nuclemu.exchange import export_item
-        old=historical.BetaSavedModeTests().old_document()
-        original=next(i for i in old['items'] if i['document']['snapshot']['device']=='counter')
-        single=Path(self.folder.name,'historical-one-window.csv')
-        single.write_bytes(export_item(old,original['id'],'csv'))
+    def test_group_with_missing_side_clears_that_side_while_single_preserves_it(self):
+        from nuclemu.core import Session
+        from nuclemu.exchange import capture_session, export_item
+        from nuclemu.experiments import beta
+
+        source = Session(beta.EXPERIMENT)
+        source.set_output('beta_detector', True)
+        source.start(1, device='counter')
+        source.advance(1)
+        source.snapshot('counter')
+        doc = capture_session(source)
+        single = Path(self.folder.name, 'one-window.csv')
+        single.write_bytes(export_item(doc, doc['items'][0]['id'], 'csv'))
         self.enter('beta')
         self.page.locator('[data-page=instrument]').click()
         def choose(path):
@@ -107,7 +113,6 @@ class GroupFilesBrowserTests(unittest.TestCase):
             choosing.value.set_files(path)
             expect(self.page.locator('#measurement-load')).to_be_visible()
         choose(single)
-        expect(self.page.locator('#measurement-load')).to_contain_text('历史单窗读数')
         self.action('load_measurement',lambda:self.page.locator('#measurement-confirm').click())
         self.assertEqual(self.state()['instruments']['counter_b']['exposure_s'],0)
         saved=self.save('只有实际读出的A')
@@ -130,7 +135,6 @@ class GroupFilesBrowserTests(unittest.TestCase):
         self.action('load_measurement',lambda:self.page.locator('#measurement-confirm').click())
         self.assertEqual(self.state()['instruments']['counter_b'],before)
         choose(grouped)
-        expect(self.page.locator('#measurement-load')).not_to_contain_text('历史单窗读数')
         self.action('load_measurement',lambda:self.page.locator('#measurement-confirm').click())
         self.assertEqual(self.state()['instruments']['counter_b']['exposure_s'],0)
         expect(self.page.locator('.counter-window[data-device=counter_b] .window-reading strong')).to_have_text('—')

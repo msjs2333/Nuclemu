@@ -8,12 +8,12 @@ import {apparatusOverview} from './apparatusOverview'
 import {errorMessage} from './api'
 import type {Act, Course, Part, State} from './types'
 
-const props = defineProps<{course: Course; settings: Record<string, number>; readonly: boolean; act: Act;
-  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; historicalMode?: boolean; particleFlow?: State['particle_flow']}>()
+const props = defineProps<{course: Course; settings: Record<string, number>; act: Act;
+  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; particleFlow?: State['particle_flow']}>()
 const animate = ref(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
 const emit = defineEmits<{device: [id: string]; notice: [message: string]}>()
 const selection = ref<string | null>(null)
-const overview = computed(() => props.historicalMode ? '' : apparatusOverview(props.course))
+const overview = computed(() => apparatusOverview(props.course))
 const part = computed(() => props.course.components.find(p => p.id === selection.value))
 const panel = ref<'operation' | 'introduction'>('operation')
 const controls = computed(() => {
@@ -191,11 +191,11 @@ async function apply() {
           <fieldset v-for="group in controls" :key="group.part?.id ?? 'unbound'">
           <legend>{{ group.part ? label(group.part) : '实验参数' }}</legend>
           <label v-for="p in group.parameters" :key="p.key">{{ p.label }}{{ p.unit ? ' / ' + p.unit : '' }}
-            <select v-if="p.options?.length" :name="p.key" :value="edits[p.key]?.value ?? settings[p.key]" @change="edit(p.key, $event)" :disabled="readonly">
+            <select v-if="p.options?.length" :name="p.key" :value="edits[p.key]?.value ?? settings[p.key]" @change="edit(p.key, $event)">
               <option v-for="option in p.options" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
             <input v-else :name="p.key" :value="edits[p.key]?.value ?? settings[p.key]" @input="edit(p.key, $event)" type="number" :min="p.minimum" :max="p.maximum"
-              :step="p.integer ? 1 : 'any'" required :disabled="readonly">
+              :step="p.integer ? 1 : 'any'" required>
           </label>
           <dl v-if="group.part?.illustration === 'foil' && foilThickness != null" class="foil-summary">
             <div><dt>样品</dt><dd>{{ settings.foil_count === 0 ? '空箔架' : `铝箔（Al）· ${settings.foil_count} 片` }}</dd></div>
@@ -203,9 +203,9 @@ async function apply() {
             <div v-if="particleFlow?.areal_density_g_cm2 != null"><dt>面密度</dt><dd>{{ Number((particleFlow.areal_density_g_cm2 * 1000).toPrecision(5)) }} mg/cm²</dd></div>
           </dl>
           </fieldset>
-          <button v-if="!readonly" :disabled="!!pending || !Object.keys(edits).length">应用参数</button>
+          <button :disabled="!!pending || !Object.keys(edits).length">应用参数</button>
         </form>
-        <div class="output-controls"><label v-for="p in outputs" :key="p.id" class="output-switch"><input :id="'output-' + p.output" type="checkbox" role="switch" :checked="outputEnabled[p.output!]" :disabled="readonly" @change="switchOutput(p.output!, $event)"><span>{{ label(p) }}输出</span></label></div>
+        <div class="output-controls"><label v-for="p in outputs" :key="p.id" class="output-switch"><input :id="'output-' + p.output" type="checkbox" role="switch" :checked="outputEnabled[p.output!]" @change="switchOutput(p.output!, $event)"><span>{{ label(p) }}输出</span></label></div>
         </div>
         <div v-show="panel === 'introduction'" id="introduction-panel" role="tabpanel" aria-labelledby="introduction-tab">
           <template v-if="part"><h2>{{ label(part) }}</h2><p>{{ part.description }}</p><p class="part-status">{{ status(part) }}</p>

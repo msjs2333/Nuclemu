@@ -6,9 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from nuclemu.catalog import discover, resolve_saved_experiment, describe
 from nuclemu.core import Session
-from nuclemu.exchange import capture_session, save_package, package_bytes
+from nuclemu.exchange import capture_session, reopen_session, save_package
 from nuclemu.experiments import beta
 from nuclemu.web_session import Application
 
@@ -37,50 +36,26 @@ class DerivedBetaTests(unittest.TestCase):
         live.advance(1)
         self.assertEqual([live.snapshot(d).counts for d in devices], [(23,), (46,)])
 
-    def test_registered_module_with_inherited_callback_preserves_custom_course(self):
-        with TemporaryDirectory() as folder:
-            Path(folder, 'class_b.py').write_text(
-                "from dataclasses import replace\n"
-                "from nuclemu.experiments import beta\n"
-                "def pulses(settings, start, end, rng):\n"
-                "    return {o.id: (round((i+1)*23*(end-start)),) for i,o in enumerate(beta.EXPERIMENT.outputs)}\n"
-                "EXPERIMENT = replace(beta.EXPERIMENT, id='beta-class-b', title='Class B', model=pulses,\n"
-                "    outputs=tuple(replace(o,response='Class B response '+o.id) for o in beta.EXPERIMENT.outputs))\n",
-                encoding='utf-8')
-            course = discover([folder])['beta-class-b']
-            self.open_and_measure(course, folder)
-
-    def test_same_id_teacher_variant_preserves_its_title_response_and_model(self):
+    def course(self, **fields):
         def pulses(settings, start, end, rng):
             return {o.id: (round((i+1)*23*(end-start)),) for i, o in enumerate(beta.EXPERIMENT.outputs)}
-        course = replace(beta.EXPERIMENT, title='Class B', model=pulses,
-                         outputs=tuple(replace(o, response='Class B response') for o in beta.EXPERIMENT.outputs))
-        with TemporaryDirectory() as folder:
-            self.open_and_measure(course, folder)
+        return replace(beta.EXPERIMENT, title="Class B", model=pulses,
+                       outputs=tuple(replace(o, response=f"Class B response {o.id}") for o in beta.EXPERIMENT.outputs),
+                       **fields)
 
-    def test_explicit_teacher_callback_is_called_and_wrong_id_is_still_rejected(self):
-        calls = []
-        def restore(saved):
-            calls.append(saved['id'])
-            return course
-        course = replace(beta.EXPERIMENT, id='beta-class-b', restore_definition=restore)
-        self.assertIs(resolve_saved_experiment(course, describe(course)), course)
-        self.assertEqual(calls, ['beta-class-b'])
-        with self.assertRaisesRegex(ValueError, 'different experiment'):
-            resolve_saved_experiment(course, describe(beta.EXPERIMENT))
-        self.assertEqual(calls, ['beta-class-b'])
-        bad = replace(course, restore_definition=lambda saved: beta.EXPERIMENT)
-        with self.assertRaisesRegex(ValueError, 'same id'):
-            resolve_saved_experiment(bad, describe(course))
+    def test_registered_teacher_variant_preserves_its_title_response_and_model(self):
+        for name in ("beta-class-b", beta.EXPERIMENT.id):
+            with self.subTest(name=name), TemporaryDirectory() as folder:
+                self.open_and_measure(self.course(id=name), folder)
 
-    def test_derived_course_still_rejects_a_changed_saved_input_binding(self):
-        course = replace(beta.EXPERIMENT, id='beta-class-b')
+    def test_different_course_and_changed_saved_input_are_rejected(self):
+        course = self.course(id="beta-class-b")
+        with self.assertRaises(ValueError):
+            reopen_session(capture_session(Session(beta.EXPERIMENT)), course)
         document = capture_session(Session(course))
-        document['definition']['devices'][1]['input'] = 'unknown-input'
-        with TemporaryDirectory() as folder:
-            app = Application({course.id: course}, folder, clock=lambda: 0)
-            with self.assertRaises(ValueError):
-                app.request('/api/open_package', {'file': b64encode(package_bytes(document)).decode('ascii')})
+        document["definition"]["devices"][1]["input"] = beta.DETECTOR_OUTPUT
+        with self.assertRaises(ValueError):
+            reopen_session(document, course)
 
 
 if __name__ == '__main__':

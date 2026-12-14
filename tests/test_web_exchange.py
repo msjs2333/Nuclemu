@@ -1,17 +1,16 @@
 """Web exchange adapter uses only explicit instrument snapshots."""
 
-from io import BytesIO
 from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from nuclemu.core import Device, Experiment, SignalOutput
-from nuclemu.exchange import load_item
+from nuclemu.exchange import load_item, load_package
 from nuclemu.web_exchange import WebExchange
 from nuclemu.workbench import Workbench
 
@@ -69,9 +68,11 @@ class WebExchangeTests(unittest.TestCase):
             with ZipFile(path) as archive:
                 self.assertEqual(set(archive.namelist()), {"manifest.json", "experiment.sqlite3"})
                 manifest = json.loads(archive.read("manifest.json"))
-                self.assertEqual(manifest["format"], "nuclemu.package/1")
+                self.assertEqual((manifest["format"], manifest["version"], manifest["schema"]),
+                                 ("nuclemu.package/2", 2, "nuclemu.experiment/2"))
                 with closing(sqlite3.connect(":memory:")) as db:
                     db.deserialize(archive.read("experiment.sqlite3"))
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
                     self.assertEqual(db.execute("select count(*) from items").fetchone()[0], 2)
                     rows = [json.loads(row[0]) for row in db.execute("select data from segments")]
                     self.assertEqual(sorted(s["end_s"] for s in rows), [3, 5])
@@ -85,6 +86,14 @@ class WebExchangeTests(unittest.TestCase):
                              [i["id"] for i in saved["items"]])
             refreshed = reopened_adapter.refresh(reopened, device="counter")
             self.assertEqual([i["id"] for i in refreshed["items"]], [i["id"] for i in saved["items"]])
+            self.model.assert_not_called()
+            parsed = load_package(path)
+            with patch("nuclemu.web_exchange.load_package") as parse:
+                adapter, session = WebExchange.load(parsed, self.course)
+            parse.assert_not_called()
+            self.assertEqual(adapter.document, parsed)
+            self.assertIsNot(adapter.document, parsed)
+            self.assertFalse(session.running)
             self.model.assert_not_called()
 
     def test_analysis_does_not_guess_from_equal_counts_or_other_instrument(self):

@@ -227,7 +227,7 @@ class SpectrumNamingTests(unittest.TestCase):
         self.assertEqual(self.app.lab.work.session.instrument('mca').exposure_s, 5)
         item = next(i for i in self.app.lab.exchange.document['items'] if i['kind'] == 'measurement')
         self.assertEqual(item['calibration_id'], cal_id)
-        self.assertEqual(self.app.state()['calibration']['energy2'], 3)
+        self.assertEqual(self.app.state()['calibration']['value2'], 3)
 
     def test_later_calibration_does_not_silently_change_uncalibrated_capture(self):
         pending = self.call('begin_snapshot_group', component='mca', device='mca', acquisitions={'mca': 1})['pending_snapshot']

@@ -28,7 +28,8 @@ class LoadedCalibrationTests(unittest.TestCase):
         session.advance(3)
         session.snapshot('mca')
         self.source = capture_session(session)
-        self.calibration = Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6)
+        self.calibration = Calibration('alpha', 'mca', 1024, 0, 0, 1000, 6,
+                                       quantity='energy', unit='MeV')
         identity = cache_calibration(self.source, self.calibration)
         bind_calibration(self.source, self.source['items'][0]['id'], identity)
         self.cal_source = self.source['items'][1]['source']
@@ -66,8 +67,8 @@ class LoadedCalibrationTests(unittest.TestCase):
         reopened.act(dict(action='analysis', device='mca', roi=[900, 929]))
         reopened.act(dict(action='calculate_roi', device='mca', roi=[900, 929],
                           roi_context=reopened.state()['roi_context']))
-        whole_energy = reopened.state()['roi_result']['readout']['energy_MeV']
-        self.assertIsNotNone(whole_energy)
+        whole_coordinate = reopened.state()['roi_result']['readout']['coordinate']
+        self.assertIsNotNone(whole_coordinate)
         for fmt in ('json', 'csv'):
             with self.subTest(download=fmt):
                 path = Path(self.folder.name) / ('saved.' + fmt)
@@ -78,7 +79,7 @@ class LoadedCalibrationTests(unittest.TestCase):
                 self.assertEqual(decoded.calibration, self.calibration)
                 result = reopened.work.readout_snapshot(decoded.snapshot, 900, 929,
                                                         calibration=decoded.calibration)
-                self.assertAlmostEqual(result['energy_MeV'], whole_energy)
+                self.assertAlmostEqual(result['coordinate'], whole_coordinate)
 
     def test_file_and_cache_load_save_continue_and_clear_keep_calibration(self):
         for fmt in ('json', 'csv'):

@@ -2,11 +2,10 @@
 
 import math
 from dataclasses import replace
-from tempfile import TemporaryDirectory
 import unittest
 
-from nuclemu.catalog import describe, discover
-from nuclemu.core import Device, Experiment, Parameter, Session
+from nuclemu.catalog import describe
+from nuclemu.core import Axis, Device, Session
 from nuclemu.experiments.alpha import DETECTOR_OUTPUT, EXPERIMENT, configured_foil, particle_flow, transmitted_energy
 from nuclemu.physics import AluminumFoil
 from nuclemu.results import Calibration, MeasurementView
@@ -71,25 +70,24 @@ class AlphaTransportTests(unittest.TestCase):
             self.assertAlmostEqual(foil.thickness_mm, thickness_um / 1000)
             self.assertAlmostEqual(foil.areal_density_g_cm2, thickness_um * 2.70e-4)
 
-    def test_legacy_live_settings_are_normalized_once_and_fail_atomically(self):
+    def test_removed_foil_setting_and_invalid_canonical_batches_are_atomic(self):
         session = Session(EXPERIMENT)
         session.configure({"source_present": 1, "foil_spec_um": 2, "foil_count": 3})
-        session.set("foil_um", 5)
-        self.assertEqual(dict(session.settings), {"source_present": 1, "foil_spec_um": 1.0, "foil_count": 5})
-        session.configure({"foil_um": 0.0, "source_present": 0})
-        self.assertEqual(session.settings["foil_count"], 0)
         session.set_output(DETECTOR_OUTPUT, True)
         session.start(device="mca")
         session.advance(0.25)
-        before = dict(session.settings)
-        for batch in ({"foil_um": 2.5, "source_present": 1}, {"foil_um": math.nan},
-                      {"foil_um": True}, {"foil_um": -1}, {"foil_um": 41},
-                      {"foil_um": 0, "foil_count": 0}, {"foil_um": 5, "foil_spec_um": 1}):
+        before = dict(session.settings), session.instrument("mca"), session._rng.getstate()
+        for batch in ({"source_present": 0, "foil_um": 2.5}, {"foil_um": 5},
+                      {"foil_count": 0, "foil_spec_um": 1.5},
+                      {"foil_spec_um": 1, "foil_count": 41}):
             with self.subTest(batch=batch), self.assertRaises(ValueError):
                 session.configure(batch)
-            self.assertEqual(dict(session.settings), before)
+            self.assertEqual((dict(session.settings), session.instrument("mca"), session._rng.getstate()), before)
             self.assertEqual(session.records, [])
             self.assertEqual(session.time_s, 0.25)
+        session.configure({"source_present": 0, "foil_spec_um": 1, "foil_count": 5})
+        self.assertEqual(session.records[0].settings, {"source_present": 1, "foil_spec_um": 2, "foil_count": 3})
+        self.assertEqual(session.settings, {"source_present": 0, "foil_spec_um": 1, "foil_count": 5})
 
     def test_different_sheet_stacks_of_equal_thickness_give_equal_spectra(self):
         _, expected = acquire(6, seconds=10)
@@ -113,7 +111,7 @@ class AlphaTransportTests(unittest.TestCase):
         _, expected = acquire(3, seconds=3)
         self.assertEqual(list(session.instrument("mca").counts), expected)
         two = replace(EXPERIMENT, components=(), connections=(), devices=(
-            EXPERIMENT.devices[0], Device("second", "spectrum", "第二台 MCA", 1024, input=DETECTOR_OUTPUT)))
+            EXPERIMENT.devices[0], Device("second", "spectrum", "第二台 MCA", 1024, input=DETECTOR_OUTPUT, axis=Axis("energy", "MeV"))))
         session = Session(two, seed=187)
         session.set("source_present", 1)
         session.set_output(DETECTOR_OUTPUT, True)
@@ -137,8 +135,8 @@ class AlphaSpectrumTests(unittest.TestCase):
         low = centroid(spectrum, 845, 874)
         middle = centroid(spectrum, 900, 929)
         high = centroid(spectrum, 952, 982)
-        calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805)
-        self.assertAlmostEqual(calibration.energy(middle), 5.486, delta=0.003)
+        calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805, quantity="energy", unit="MeV")
+        self.assertAlmostEqual(calibration.coordinate(middle), 5.486, delta=0.003)
         self.assertAlmostEqual((5.805 - 5.155) / (high - low), 0.006, delta=0.00003)
         # Nominal detected rate is 25 counts/s per line; this is a 5σ bound.
         self.assertAlmostEqual(sum(spectrum), 75 * 60, delta=5 * math.sqrt(75 * 60))
@@ -147,7 +145,7 @@ class AlphaSpectrumTests(unittest.TestCase):
         _, reference = acquire(0)
         low = centroid(reference, 845, 874)
         high = centroid(reference, 952, 982)
-        calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805)
+        calibration = Calibration("alpha", "mca", 1024, low, 5.155, high, 5.805, quantity="energy", unit="MeV")
         # Fixed expected values from the documented CSDA interpolation, not a
         # call to the model under test. ROIs enclose isolated acquired peaks.
         cases = (
@@ -158,7 +156,7 @@ class AlphaSpectrumTests(unittest.TestCase):
             _, spectrum = acquire(thickness)
             for roi, energy, incident in zip(regions, expected, (5.155, 5.486, 5.805)):
                 with self.subTest(thickness_um=thickness, incident_mev=incident):
-                    observed = calibration.energy(centroid(spectrum, *roi))
+                    observed = calibration.coordinate(centroid(spectrum, *roi))
                     self.assertAlmostEqual(observed, energy, delta=0.008)
                     self.assertGreater(incident - observed, 0)
 
@@ -280,7 +278,7 @@ class AlphaEquipmentTests(unittest.TestCase):
 
     def test_shared_alpha_output_delivers_identical_integer_spectra(self):
         definition = replace(EXPERIMENT, components=(), connections=(), devices=(
-            EXPERIMENT.devices[0], Device("second", "spectrum", "第二台 MCA", 1024, input=DETECTOR_OUTPUT)))
+            EXPERIMENT.devices[0], Device("second", "spectrum", "第二台 MCA", 1024, input=DETECTOR_OUTPUT, axis=Axis("energy", "MeV"))))
         session = Session(definition, seed=187)
         session.set("source_present", 1)
         session.set_output(DETECTOR_OUTPUT, True)
@@ -307,44 +305,19 @@ class AlphaEquipmentTests(unittest.TestCase):
         bright = [row for row in session.records if row.end_s <= 3 or row.start_s >= 7]
         self.assertGreater(sum(sum(row.readings["mca"]) for row in bright), 0)
 
-    def test_old_thickness_archive_and_fixed_calibration_stay_unmodified(self):
-        from nuclemu.web_session import Application
+    def test_fixed_calibration_rejects_v1_and_is_valid_across_canonical_alpha_settings(self):
+        old_document = {"format": "nuclemu.calibration/1", "unit": "MeV",
+                        "experiment": "alpha", "device": "mca", "channels": 1024,
+                        "channel1": 0, "energy1": 0, "channel2": 1000, "energy2": 6}
+        with self.assertRaises(ValueError):
+            Calibration.from_document(old_document)
 
-        now = [0.0]
-        values = tuple(4 if channel == 500 else 0 for channel in range(1024))
-        old = Experiment("alpha", "α 旧厚度记录", "旧实验定义",
-                         (Parameter("foil_um", "总厚度", "µm", 0, 0, 40),),
-                         (Device("mca", "spectrum", "MCA", 1024),),
-                         lambda *args: {"mca": values})
-        with TemporaryDirectory() as directory:
-            writer = Application({"alpha": old}, directory, lambda: now[0])
-            state = writer.open({"experiment": "alpha", "seed": 187})
-            def act(action, **fields):
-                return writer.request("/api/action", {"session": state["id"], "action": action, **fields})
-            act("configure", values={"foil_um": 2.5})
-            act("start", duration=1)
-            now[0] = 1
-            state = writer.state()
-            act("calibrate", points=[0, 0, 1000, 6], calibration_context=state["calibration_context"])
-            act("save")
-            document = writer.store.read(writer.lab.archive_id)
-            document["definition"]["devices"][0].pop("input", None)
-            writer.store.write("legacy-alpha-2-5", "archive", document)
-            reader = Application(discover(), directory, lambda: now[0])
-            restored = reader.open({"archive": "legacy-alpha-2-5"})
-            self.assertEqual(restored["settings"], {"foil_um": 2.5})
-            self.assertEqual(restored["product"], document["product"])
-            self.assertNotIn("foil_count", restored["settings"])
-            self.assertAlmostEqual(reader.lab.work.active_calibration().energy(500), 3.0)
-            reader.request("/api/action", {"session": restored["id"], "action": "save"})
-            copied = reader.store.read(reader.lab.archive_id)
-            self.assertEqual(copied["settings"], {"foil_um": 2.5})
-            self.assertEqual(copied["product"], document["product"])
-        calibration = Calibration.from_document({"format": "nuclemu.calibration/1", "unit": "MeV",
-            "experiment": "alpha", "device": "mca", "channels": 1024,
-            "channel1": 0, "energy1": 0, "channel2": 1000, "energy2": 6})
-        calibration.check(EXPERIMENT.id, "mca", 1024)
-        self.assertTrue(calibration.applies_to({"foil_spec_um": 2, "foil_count": 3, "source_present": 1}))
+        calibration = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6, quantity="energy", unit="MeV")
+        device, = EXPERIMENT.devices
+        calibration.check(EXPERIMENT.id, device.id, device.channels, device.calibration_parameters, device.axis)
+        settings = {"foil_spec_um": 2, "foil_count": 3, "source_present": 1}
+        self.assertTrue(calibration.applies_to(settings))
+        self.assertEqual(Calibration.from_document(calibration.document()).coordinate(500), 3.0)
 
 
 if __name__ == "__main__":

@@ -68,7 +68,7 @@ Closing the launcher with an active experiment offers save and close, discard an
 
 On macOS, quitting from the application menu, Dock or the normal quit shortcut uses the same save confirmation as closing the window. Repeated quit requests while a confirmation or file dialog is open keep that confirmation in place.
 
-For courses that use instrument snapshots, the whole experiment includes settings, round information and readings you explicitly saved. For example, if you saved readings at 3 s and continued to 5 s, closing with save keeps the 3 s readings. To keep the later readings, cancel closing, save them on the instrument, then close again. Older course formats and read-only archives retain readings through their whole-experiment save path; closing warnings follow the actual save behavior. Reopen the `.nuclemu` file from the catalogue to check your saved data.
+The whole experiment includes settings, round information and readings you explicitly saved. For example, if you saved readings at 3 s and continued to 5 s, closing with save keeps the 3 s readings. To keep the later readings, cancel closing, save them on the instrument, then close again. Reopen the `.nuclemu` file from the catalogue to check your saved data. The workbench accepts files in the current format.
 
 ## Upgrade and remove
 

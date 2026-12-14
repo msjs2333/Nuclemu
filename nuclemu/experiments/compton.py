@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from math import cos, exp, expm1, floor, radians, sin, sqrt
 from random import Random
 
-from nuclemu.core import Component, Connection, Device, Experiment, Parameter, SignalOutput
+from nuclemu.core import Axis, Component, Connection, Device, Experiment, Parameter, SignalOutput
 from nuclemu.physics import poisson
 
 
@@ -119,7 +119,8 @@ EXPERIMENT = Experiment(
                   options=((0, "无散射体"), (1, "铝散射柱"))),
         Parameter("scattering_angle_deg", "散射角", "°", 30, 20, 135, integer=True),
     ),
-    devices=(Device("mca", "spectrum", "多道谱仪", channels=CHANNELS, input=DETECTOR_OUTPUT),),
+    devices=(Device("mca", "spectrum", "多道谱仪", channels=CHANNELS, input=DETECTOR_OUTPUT,
+                    axis=Axis("energy", "MeV")),),
     model=measure,
     question="改变散射角时，散射 γ 光子的能量和相对角产额怎样变化？",
     guide=(

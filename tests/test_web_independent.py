@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from nuclemu.catalog import discover
-from nuclemu.core import Device, Experiment
+from examples.courses.split_signal import EXPERIMENT
 from nuclemu.exchange import load_package
 from nuclemu.web_session import Application
 
@@ -17,7 +17,7 @@ class IndependentWebTests(unittest.TestCase):
         self.folder = TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.now = 0
-        self.app = Application(discover(['examples/courses']), self.folder.name, lambda: self.now)
+        self.app = Application({EXPERIMENT.id: EXPERIMENT}, self.folder.name, lambda: self.now)
         self.app.open({'experiment': 'split-signal', 'seed': 187})
 
     def call(self, action, **fields):
@@ -61,7 +61,7 @@ class IndependentWebTests(unittest.TestCase):
         self.assertEqual(state['readout']['exposure_s'], .5)
         self.assertFalse(state['running'])
 
-    def test_multiple_device_tails_reach_delta_draft_and_unsaved_lists(self):
+    def test_multiple_device_tails_reach_delta_and_unsaved_lists(self):
         self.call('output', output='detector', enabled=True)
         self.call('start', device='a', duration=10)
         self.call('device', device='b')
@@ -81,7 +81,6 @@ class IndependentWebTests(unittest.TestCase):
         self.app.state()
         delayed = self.app.state(product_cursor=first['product_cursor'])
         self.assertEqual(delayed['product_delta']['start'], 0)
-        self.assertEqual(self.app.catalog()['drafts'], [])
         state = self.app.state()
         self.call('stop', device='b', acquisition=state['active_acquisition'], cycle=state['instrument']['cycle'])
         self.now = 4
@@ -129,22 +128,21 @@ class IndependentWebTests(unittest.TestCase):
         self.assertEqual(state['exposure_s'], 3)
         self.assertEqual(state['instrument']['readable_exposure_s'], 3)
 
-    def test_legacy_course_keeps_shared_gate_and_completed_readout(self):
-        definition = Experiment('legacy', 'Shared gate', '', (),
-            (Device('x', 'counter', 'X'), Device('y', 'counter', 'Y')),
-            lambda settings, start, end, rng: {'x': (2,), 'y': (4,)})
-        self.app = Application({'legacy': definition}, self.folder.name, lambda: self.now)
-        self.app.open({'experiment': 'legacy'})
-        self.call('start', duration=2)
+    def test_shared_signal_requires_independent_instrument_targets(self):
+        self.call('output', output='detector', enabled=True)
+        with self.assertRaises(ValueError):
+            self.call('start', duration=2)
+        self.call('start', device='a', duration=2)
         self.now = 1.5
-        state = self.call('device', device='y')
-        self.assertTrue(state['running'])
-        self.assertIsNone(state['instrument'])
-        self.assertEqual(state['readout']['counts'], 4)
-        self.assertEqual(state['readout']['exposure_s'], 1)
-        state = self.call('stop', acquisition=state['active_acquisition'])
+        state = self.call('device', device='b')
         self.assertFalse(state['running'])
-        self.assertEqual(state['readout']['exposure_s'], 1.5)
+        self.assertTrue(state['instruments']['a']['running'])
+        self.assertIsNone(state['readout'])
+        state = self.call('device', device='a')
+        stopped = self.call('stop', device='a', acquisition=state['active_acquisition'],
+                            cycle=state['instrument']['cycle'])
+        self.assertFalse(stopped['running'])
+        self.assertEqual(stopped['readout']['exposure_s'], 1.5)
 
     def test_detector_only_clock_and_running_save_do_not_create_partial_readings(self):
         self.call('output', output='detector', enabled=True)
@@ -167,12 +165,11 @@ class IndependentWebTests(unittest.TestCase):
         doc = load_package(payload)
         self.assertEqual(doc['items'][0]['document']['segments'], state['product']['segments'])
         self.assertLess(state['readout']['exposure_s'], state['exposure_s'])
-        # The existing archive remains readable without regenerating observations.
+        # The explicit file reopens without regenerating observations.
         token = self.call('freeze')['confirmation_id']
         self.call('discard', confirmation_id=token)
-        self.assertEqual(self.app.catalog()['archives'], [])
         reopened = self.app.request('/api/open_package', {'file': b64encode(payload).decode()})
-        self.assertFalse(reopened['readonly'])
+        self.assertFalse(reopened['any_running'])
         self.assertEqual(reopened['snapshots'][0]['exposure_s'], doc['items'][0]['document']['snapshot']['exposure_s'])
 
 

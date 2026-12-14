@@ -2,6 +2,8 @@
 
 本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射和卢瑟福散射五项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)与 [卢瑟福散射](../student/rutherford.md)。
 
+α 能损与康普顿散射输出 1024 道原始计数，谱仪物理轴均为能量（MeV）。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角或箔厚等自变量取自测点工况。
+
 <a id="alpha"></a>
 
 ## α 谱仪响应与质量射程
@@ -43,7 +45,7 @@ m = 2.70 × foil_spec_um × foil_count × 10⁻⁴  (g/cm²)
 
 逐层加入吸收片、连续能谱与多次散射导致的近似指数行为及区间局限，可参阅[CAEN β 透射教学实验](https://edu.caen.it/experiments/nuclear-physics/beta-radiation-transmission-through-matter/)；该资料不提供本课上述双成分系数。模型不模拟单粒子轨迹、散射角或精确最大射程截断，不外推其他材料、可变几何或阈值。探测输出关闭由公共层给零输入，空源本底不会因取下源而消失。
 
-历史整场文件若被课程识别为旧响应，仍沿用本底 2 s⁻¹、无箔净率 100 s⁻¹、半值面密度 0.112 g/cm² 的单指数，并保留原共享输入或独立重复关系；已保存计数不重算。此前采用半值面密度时参考过 Chou 与 Tung 的剂量衰减尺度，剂量响应不能直接当作当前计数器响应；此文献不是当前双成分参数来源。[历史背景阅读](https://doi.org/10.1093/oxfordjournals.rpd.a031576) · [β 模型测试](../../tests/test_beta.py)
+Chou 与 Tung 的研究可用于讨论剂量衰减与计数器透射响应的区别。当前双成分响应参数为课程设定。[剂量衰减研究](https://doi.org/10.1093/oxfordjournals.rpd.a031576) · [β 模型测试](../../tests/test_beta.py)
 
 <a id="counting"></a>
 

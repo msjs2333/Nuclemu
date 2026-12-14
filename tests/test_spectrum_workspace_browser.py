@@ -102,7 +102,7 @@ class SpectrumWorkspaceBrowserTests(unittest.TestCase):
         destination = Path(self.folder.name, f'spectrum-{snapshot_id}.json')
         pending.value.save_as(destination)
         exported = json.loads(destination.read_text(encoding='utf-8'))
-        self.assertEqual(exported['format'], 'nuclemu.item/1')
+        self.assertEqual(exported['format'], 'nuclemu.item/2')
         measurement = next(item for item in exported['items'] if item['kind'] == 'measurement')
         self.assertEqual(measurement['document']['snapshot']['id'], snapshot_id)
         segments = measurement['document']['segments']
@@ -173,16 +173,16 @@ class SpectrumWorkspaceBrowserTests(unittest.TestCase):
         self.assertEqual(saved['instrument'], applied['instrument'])
         middle = self.roi(900, 928)
         self.assertGreater(middle['roi_counts'], 500)
-        self.assertAlmostEqual(middle['energy_MeV'], 5.486, delta=.003)
+        self.assertAlmostEqual(middle['coordinate'], 5.486, delta=.003)
         expect(self.page.locator('#roi-result')).to_contain_text('MeV')
         canvas = self.page.locator('#plot').evaluate('node => node.toDataURL()')
         self.page.locator('#energy').check()
         self.page.wait_for_function("previous => document.querySelector('#plot').toDataURL() !== previous", arg=canvas)
-        self.assertTrue(self.state()['analysis']['energy_axis'])
+        self.assertTrue(self.state()['analysis']['physical_axis'])
         with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
                                        r.request.post_data_json.get('action') == 'analysis'):
             self.page.locator('#energy').uncheck()
-        self.assertFalse(self.state()['analysis']['energy_axis'])
+        self.assertFalse(self.state()['analysis']['physical_axis'])
         with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
                                        r.request.post_data_json.get('action') == 'analysis'):
             self.page.locator('#energy').check()
@@ -280,7 +280,7 @@ class SpectrumWorkspaceBrowserTests(unittest.TestCase):
         updated = self.state()['roi_result']
         self.assertEqual(updated['exposure_s'], 4)
         self.assertNotEqual(updated['id'], frozen['id'])
-        self.assertAlmostEqual(recalculated['energy_MeV'], recalculated['centroid'] * .006)
+        self.assertAlmostEqual(recalculated['coordinate'], recalculated['centroid'] * .006)
         expect(self.page.locator('#plot')).to_have_attribute(
             'aria-label', '道谱，显示 0 至 1023 道。可在谱分析中输入选区道号。')
         self.screenshot('alpha-roi-independent-four-second-recalculation')
@@ -290,7 +290,7 @@ class SpectrumWorkspaceBrowserTests(unittest.TestCase):
         empty = self.roi(0, 1)
         self.assertEqual(empty['roi_counts'], 0)
         self.assertIsNone(empty['centroid'])
-        self.assertIsNone(empty['energy_MeV'])
+        self.assertIsNone(empty['coordinate'])
 
 
 if __name__ == '__main__':

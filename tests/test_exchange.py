@@ -3,6 +3,7 @@
 from copy import deepcopy
 from contextlib import closing
 from dataclasses import replace
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -12,13 +13,11 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from nuclemu.catalog import describe, discover
-from nuclemu.core import Device, Experiment, Parameter, Session, SignalOutput
+from nuclemu.core import Axis, Device, Experiment, Parameter, Session, SignalOutput
 from nuclemu.exchange import (batch_download, bind_calibration, cache_calibration,
-    capture_session, convert_archive, export_item, import_item, list_items, load_item,
-    load_package, package_bytes, reopen_session, save_package, validate_document)
+    capture_session, export_item, import_item, load_item,
+    load_package, package_bytes, reopen_session, save_package)
 from nuclemu.results import Calibration
-from nuclemu.web_store import ArchiveStore
 
 
 def course():
@@ -26,7 +25,7 @@ def course():
         return {"detector": (0, 0, round((end-start)*20), 0, 0, 0, 0, 0)}
     return Experiment("portable", "Portable lab", "Measured spectrum",
         (Parameter("foil_count", "Foils", "片", 0, 0, 40, integer=True),),
-        (Device("mca", "spectrum", "MCA", 8, input="detector"),), model,
+        (Device("mca", "spectrum", "MCA", 8, input="detector", axis=Axis("energy", "MeV")),), model,
         outputs=(SignalOutput("detector", "Detector", 8),))
 
 
@@ -66,9 +65,11 @@ class ExchangeTests(unittest.TestCase):
             self.assertEqual(loaded, doc)
             with ZipFile(elsewhere) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
-                self.assertEqual((manifest["format"], manifest["version"]), ("nuclemu.package/1", 1))
+                self.assertEqual((manifest["format"], manifest["version"], manifest["schema"]),
+                                 ("nuclemu.package/2", 2, "nuclemu.experiment/2"))
                 with closing(sqlite3.connect(":memory:")) as db:
                     db.deserialize(archive.read("experiment.sqlite3"))
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
                     self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0], 1)
                     segments = [json.loads(row[0]) for row in db.execute("SELECT data FROM segments ORDER BY idx")]
                     self.assertEqual(max(s["end_s"] for s in segments), 3)
@@ -107,7 +108,7 @@ class ExchangeTests(unittest.TestCase):
         doc = capture_session(saved(twice=True))
         ids = [i["id"] for i in doc["items"]]
         self.assertEqual([i["document"]["snapshot"]["acquisition"] for i in doc["items"]], [1, 1])
-        calibration = cache_calibration(doc, Calibration("portable", "mca", 8, 0, 0, 7, 7), title="Calibration")
+        calibration = cache_calibration(doc, Calibration("portable", "mca", 8, 0, 0, 7, 7, quantity="energy", unit="MeV"), title="Calibration")
         for identity in ids:
             bind_calibration(doc, identity, calibration)
         doc["analysis"] = {"mca": {"roi": [0, 7], "reference": ids[0], "selected": ids[1], "background": None}}
@@ -121,7 +122,7 @@ class ExchangeTests(unittest.TestCase):
                     self.assertEqual(item, doc["items"][ids.index(identity)])
                     self.assertEqual(item["document"]["snapshot"]["exposure_s"], exposure)
                     self.assertEqual(sum(sum(s["readings"]["mca"]) for s in item["document"]["segments"]), total)
-                    self.assertEqual(Calibration.from_document(bundle["items"][1]["document"]).energy(2), 2)
+                    self.assertEqual(Calibration.from_document(bundle["items"][1]["document"]).coordinate(2), 2)
         name, mime, content = batch_download(restored, [{"id": ids[0], "format": "csv"},
             {"id": ids[1], "format": "json"}, {"id": calibration, "format": "json"}])
         self.assertEqual(mime, "application/zip")
@@ -134,7 +135,7 @@ class ExchangeTests(unittest.TestCase):
         left['items'][0]['title'] = right['items'][0]['title'] = 'same name'
         self.assertEqual(left["items"][0]["title"], right["items"][0]["title"])
         original = deepcopy(left)
-        cal = cache_calibration(right, Calibration("portable", "mca", 8, 0, 0, 7, 7))
+        cal = cache_calibration(right, Calibration("portable", "mca", 8, 0, 0, 7, 7, quantity="energy", unit="MeV"))
         bind_calibration(right, right["items"][0]["id"], cal)
         imported = import_item(left, right, right["items"][0]["id"])
         self.assertEqual(left["items"][0], original["items"][0])
@@ -183,73 +184,43 @@ class ExchangeTests(unittest.TestCase):
         current = replace(course(), model=unavailable)
         restored = reopen_session(load_package(package_bytes(doc)), current)
         self.assertEqual(sum(restored.snapshots[0].counts), 60)
-        changed = deepcopy(doc)
-        changed["definition"]["devices"][0]["kind"] = "other-spectrum"
-        changed["items"][0]["document"]["devices"]["mca"]["kind"] = "other-spectrum"
-        with self.assertRaisesRegex(ValueError, "binding"):
-            reopen_session(load_package(package_bytes(changed)), current)
+        other_axis = replace(course().devices[0], axis=Axis("velocity", "mm/s"))
+        with self.assertRaises(ValueError):
+            reopen_session(doc, replace(current, devices=(other_axis,)))
 
-    def test_legacy_sqlite_transfer_preserves_raw_thickness_spectrum_and_calibration(self):
-        old = Experiment("alpha", "Alpha archive", "Old measured spectrum",
-            (Parameter("foil_um", "Total thickness", "µm", 0, 0, 40),),
-            (Device("mca", "spectrum", "MCA", 1024),), lambda *args: {})
-        values = [0]*1024
-        values[500] = 172
-        product = dict(format="nuclemu.measurement/1", experiment="alpha", seed=187,
-            devices={"mca": {"kind": "spectrum", "channels": 1024}}, segments=[dict(
-                acquisition=1, start_s=0, end_s=2.25, settings={"foil_um": 2.5}, readings={"mca": values})])
-        calibration = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6)
-        fields = calibration.document()
-        del fields["format"], fields["unit"]
-        document = dict(definition=describe(old), time_s=2.25, settings={"foil_um": 2.5},
-            device="mca", analysis={"mca": dict(roi=[0, 1023], selected=0, reference=None, background=None)},
-            calibrations={"mca": fields}, product=product)
-        with TemporaryDirectory() as temporary:
-            store = ArchiveStore(temporary)
-            store.write("old-alpha", "archive", document)
-            database = Path(temporary) / "workbench.sqlite3"
-            original_bytes = database.read_bytes()
-            doc = convert_archive(database, "old-alpha")
-            self.assertEqual(database.read_bytes(), original_bytes)
-            self.assertEqual(doc["configuration"]["settings"], {"foil_um": 2.5})
-            self.assertEqual(doc["legacy"]["document"]["product"], product)
-            copied = load_package(package_bytes(doc))
-            measured = next(i for i in copied["items"] if i["kind"] == "measurement")
-            self.assertEqual(measured["document"]["segments"][0]["readings"]["mca"], values)
-            self.assertEqual(measured["document"]["segments"][0]["settings"], {"foil_um": 2.5})
-            cal = next(i for i in copied["items"] if i["id"] == measured["calibration_id"])
-            self.assertEqual(Calibration.from_document(cal["document"]).energy(500), 3)
-            with self.assertRaises(ValueError):
-                reopen_session(copied, discover()["alpha"])
+    def test_v1_zip_and_bare_database_are_rejected(self):
+        with ZipFile(BytesIO(package_bytes(capture_session(saved())))) as archive:
+            current = json.loads(archive.read("manifest.json"))
+            raw = archive.read("experiment.sqlite3")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(raw)
+            db.execute("PRAGMA user_version=1")
+            header = json.loads(db.execute("SELECT data FROM manifest").fetchone()[0])
+            header["format"] = "nuclemu.experiment/1"
+            for device in header["definition"]["devices"]:
+                del device["axis"]
+            db.execute("UPDATE manifest SET data=?", (json.dumps(header),))
+            for identity, data in db.execute("SELECT id,data FROM items").fetchall():
+                item = json.loads(data)
+                product = item["document"]
+                product["format"] = "nuclemu.measurement/1"
+                for device in product["devices"].values():
+                    for field in ("axis", "unit", "time_unit"):
+                        del device[field]
+                db.execute("UPDATE items SET data=? WHERE id=?", (json.dumps(item), identity))
+            old_database = db.serialize()
+        v1 = dict(current, format="nuclemu.package/1", version=1, schema="nuclemu.experiment/1")
+        for manifest in (v1, current):
+            output = BytesIO()
+            with ZipFile(output, "w") as archive:
+                archive.writestr("manifest.json", json.dumps(
+                    dict(manifest, sha256=sha256(old_database).hexdigest())))
+                archive.writestr("experiment.sqlite3", old_database)
+            with self.subTest(manifest=manifest["format"]), self.assertRaises(ValueError):
+                load_package(output.getvalue())
+        with self.assertRaises(ValueError):
+            load_package(old_database)
 
-        # The original database is now gone. Read only the downloaded package.
-        from nuclemu.web_portable import open_portable
-        from nuclemu.web_import import inspect_import, apply_import
-        from nuclemu.web_session import Application
-        with TemporaryDirectory() as elsewhere:
-            raw = package_bytes(copied)
-            lab = open_portable(raw, {}, ArchiveStore(elsewhere), lambda: 0)
-            state = lab.state()
-            self.assertTrue(state["readonly"])
-            self.assertEqual(state["settings"], {"foil_um": 2.5})
-            lab.act(dict(action='calculate_roi', device='mca', roi=state['analysis']['roi'],
-                         roi_context=state['roi_context']))
-            self.assertEqual(lab.state()['roi_result']['readout']["energy_MeV"], 3)
-            self.assertEqual(state["readout"]["counts"], 172)
-            self.assertEqual(state["readout"]["exposure_s"], 2.25)
-            with self.assertRaisesRegex(ValueError, "只支持查看"):
-                lab.act(dict(action="start", device="mca"))
-            current = Application(discover(), elsewhere, clock=lambda: 0)
-            current.open({"experiment": "alpha"})
-            choice = inspect_import(current.lab, raw)
-            choice_id = next(i["id"] for i in choice["items"] if i["kind"] == "measurement")
-            apply_import(current.lab, choice["token"], choice_id)
-            self.assertEqual(current.lab.work.session.instrument("mca").exposure_s, 0)
-            saved_import = load_package(current.lab.portable_download()[2])
-            imported = next(i for i in saved_import["items"] if i["kind"] == "measurement")
-            self.assertEqual(imported["document"], measured["document"])
-            self.assertEqual(imported["source"], measured["source"])
-            self.assertIsNotNone(imported["calibration_id"])
 
     def test_invalid_files_and_failed_save_do_not_replace_valid_measurements(self):
         original = capture_session(saved())
@@ -284,7 +255,7 @@ class ExchangeTests(unittest.TestCase):
         with ZipFile(BytesIO(package_bytes(doc))) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             database = archive.read("experiment.sqlite3")
-        for bad in (dict(manifest, version=2), dict(manifest, sha256="wrong"),
+        for bad in (dict(manifest, version=1), dict(manifest, sha256="wrong"),
                     dict(manifest, experiment="another-course"),
                     {k: v for k, v in manifest.items() if k != "id"}, []):
             output = BytesIO()

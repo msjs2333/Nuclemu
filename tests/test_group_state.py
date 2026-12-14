@@ -4,17 +4,20 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from nuclemu.core import Component, Device, Session
-from nuclemu.catalog import describe
-from nuclemu.experiments.beta import EXPERIMENT as CURRENT, LEGACY_INDEPENDENT_RESPONSES, restore_definition
+from nuclemu.experiments.beta import DETECTOR_OUTPUT, DETECTOR_OUTPUT_B, EXPERIMENT as BETA
 from nuclemu.web_session import Application
 
 GROUP = ('counter', 'counter_b')
-# The 97/105 boundary is a historical-response regression, not the current
-# course's much higher-rate response. Restore its explicit saved contract.
-_info = describe(CURRENT)
-for _output, _response in zip(_info['outputs'], LEGACY_INDEPENDENT_RESPONSES):
-    _output['response'] = _response
-EXPERIMENT = restore_definition(_info)
+
+
+def pulses(settings, start, end, rng):
+    """Known rates straddle the shared count limit in the first window."""
+    return {DETECTOR_OUTPUT: (round(9 * (end - start)),),
+            DETECTOR_OUTPUT_B: (round(11 * (end - start)),)}
+
+
+EXPERIMENT = replace(BETA, model=pulses, outputs=tuple(
+    replace(output, response=f"Periodic fixture pulses for {output.id}") for output in BETA.outputs))
 
 
 def beta():
@@ -31,11 +34,11 @@ class GroupStateTests(unittest.TestCase):
 
     def test_mixed_count_limit_retains_pause_and_requires_a_sufficient_new_target(self):
         s = beta()
-        s.configure_group(GROUP, count_limit=100)
+        s.configure_group(GROUP, count_limit=10)
         self.assertEqual(s.group_state(GROUP), dict(can_start=True, can_stop=False))
         s.start_group(GROUP)
         s.advance(1)
-        self.assertEqual([s.instrument(d).counts for d in GROUP], [(97,), (105,)])
+        self.assertEqual([s.instrument(d).counts for d in GROUP], [(9,), (11,)])
         self.assertEqual([s.instrument(d).running for d in GROUP], [True, False])
         self.assertEqual(s.group_state(GROUP), dict(can_start=False, can_stop=True))
         before = self.unchanged(s)
@@ -44,20 +47,20 @@ class GroupStateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'limit reached'):
             s.start_group(GROUP)
         with self.assertRaisesRegex(ValueError, 'Pause'):
-            s.configure_group(GROUP, count_limit=200)
+            s.configure_group(GROUP, count_limit=23)
         self.assertEqual(self.unchanged(s), before)
         saved = s.snapshot('counter_b')
         s.stop_group(GROUP)
         self.assertEqual(s.group_state(GROUP), dict(can_start=False, can_stop=False))
-        s.configure_group(GROUP, count_limit=105)
+        s.configure_group(GROUP, count_limit=11)
         self.assertFalse(s.group_state(GROUP)['can_start'])
-        s.configure_group(GROUP, count_limit=200)
+        s.configure_group(GROUP, count_limit=23)
         self.assertTrue(s.group_state(GROUP)['can_start'])
         s.start_group(GROUP)
         s.advance(1)
-        self.assertEqual([s.instrument(d).counts for d in GROUP], [(191,), (196,)])
+        self.assertEqual([s.instrument(d).counts for d in GROUP], [(18,), (22,)])
         self.assertEqual([s.instrument(d).acquisition for d in GROUP], [1, 1])
-        self.assertEqual(saved.counts, (105,))
+        self.assertEqual(saved.counts, (11,))
 
     def test_partial_exposure_polling_does_not_settle_or_consume_randomness(self):
         s = beta()
@@ -115,7 +118,7 @@ class WebGroupStateTests(unittest.TestCase):
                 return app.request('/api/action', dict(session=app.lab.id, action=action, **fields))
             act('configure', values={'source_present': 1})
             act('output', output='beta_detector', enabled=True)
-            state = act('instrument_group_config', component='counter', count_limit=100)
+            state = act('instrument_group_config', component='counter', count_limit=10)
             self.assertEqual(state['instrument_groups']['counter'], dict(can_start=True, can_stop=False))
             act('start_group', component='counter')
             now[0] = 1
@@ -126,13 +129,13 @@ class WebGroupStateTests(unittest.TestCase):
                 act('start_group', component='counter')
             state = act('stop_group', component='counter')
             self.assertEqual(state['instrument_groups']['counter'], dict(can_start=False, can_stop=False))
-            state = act('instrument_group_config', component='counter', count_limit=200)
+            state = act('instrument_group_config', component='counter', count_limit=23)
             self.assertTrue(state['instrument_groups']['counter']['can_start'])
             state = act('start_group', component='counter')
             self.assertTrue(state['instrument_groups']['counter']['can_stop'])
             now[0] = 2
             state = app.state()
-            self.assertEqual([state['instruments'][d]['counts'] for d in GROUP], [(191,), (196,)])
+            self.assertEqual([state['instruments'][d]['counts'] for d in GROUP], [(18,), (22,)])
 
 
 if __name__ == '__main__':

@@ -2,18 +2,25 @@
 
 from copy import deepcopy
 
-from .exchange import (batch_download, capture_session, load_package,
+from .exchange import (batch_download, capture_session, load_item, load_package,
                        package_download, reopen_session, validate_document)
+
+
+def load_uploaded_records(raw):
+    """Read a package, a saved JSON item, or a saved CSV item for inspection."""
+    if not isinstance(raw, bytes):
+        raise ValueError("Expected uploaded file bytes")
+    return load_package(raw) if raw.startswith((b"PK", b"SQLite format 3\0")) else load_item(raw)
 
 
 class WebExchange:
     """Keep portable item identities stable across captures and downloads.
 
     ``refresh`` accepts the Web workbench product and per-device analysis. A
-    legacy segment index is bound only if exactly one saved snapshot represents
+    segment index is bound only if exactly one saved snapshot represents
     the entire segment, including its bounds, acquisition, settings and counts.
     Unmatched or ambiguous selections remain null and their indices are kept
-    in ``unresolved`` for the caller to show to the user.
+    in ``unresolved``. Previously unresolved references keep their saved values.
     """
 
     def __init__(self, previous_document=None):
@@ -36,7 +43,7 @@ class WebExchange:
                         continue
                     preserved = (preserved_analysis or {}).get(instrument, {}).get(key)
                     if preserved is not None:
-                        selection[key] = preserved
+                        selection[key] = preserved if isinstance(preserved, str) else None
                         unresolved[key] = preserved
                         continue
                     index = values.get(key)
@@ -99,7 +106,9 @@ class WebExchange:
 
     @classmethod
     def load(cls, source, experiment, *, seed=None):
-        """Decode a portable package and reopen an idle session without sampling."""
-        doc = load_package(source)
+        """Reopen package bytes, a path, or an already parsed experiment document."""
+        doc = source if isinstance(source, dict) else load_package(source)
         session = reopen_session(doc, experiment, seed=seed)
-        return cls(doc), session
+        exchange = cls()
+        exchange.document = deepcopy(doc)
+        return exchange, session

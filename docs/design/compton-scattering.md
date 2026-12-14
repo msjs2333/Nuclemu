@@ -31,7 +31,7 @@
 - `target -> detector`（`particle`，“散射 γ 光子”）
 - `detector -> mca`（`signal`，“幅度脉冲”）
 
-`SignalOutput` 定义（冻结后不随意更改 `response` 字符串，以保持 `.nuclemu` 存档兼容；严禁在公开 `response` 中泄露待测隐藏常数如 $K$、$\sigma(E)$ 或本底率）：
+内部 `SignalOutput` 定义如下。目录、CLI 和文件使用由完整原文计算的[公开响应标识](../technical/exchange.md#公开响应标识)。
 - `id="compton_detector"`，`label="NaI(Tl) 探测器幅度输出"`，`channels=1024`
 - 冻结 `response` 精确字符串：
   `"0.6617 MeV 单次康普顿散射 Klein-Nishina 有效模型（v1）；含 0.001 MeV/道量化、√E 标度高斯分辨、全能峰相对效率曲线与平滑连续本底，不模拟死时间与多次散射。"`
@@ -87,7 +87,7 @@
 
 - 复用现有多道谱仪面板、ROI 峰心与两点线性刻度（单位 `MeV`，无条件刻度依赖），整场存档沿用 SQLite `.nuclemu` 格式，默认下载名以 `COMP_时间` 开头。
 - 前端装置图 `SetupPage.vue` 须按公开工况（`source_mode`、`target_present`、`scattering_angle_deg`）泛化空源/无靶/有靶/刻度直达的视觉状态与定性粒子流驱动，**不把隐藏净率或本底常数暴露到前端状态**。
-- 装置粒子流元数据 `particle_flow(settings)` 仅提供确定性的工况状态、参考散射能量与定性路径信息（不消耗 RNG）。
+- 内部装置粒子流元数据 `particle_flow(settings)` 提供确定性的工况、参考散射能量与定性路径信息（不消耗随机数）。公开装置状态依照操作者设置绘制路径，省略参考散射能量。
 - 学生手册 `docs/student/compton.md` 接入工作台左侧“实验资料”，`docs/student/apparatus-overview.md` 对应标题严格为 `## 康普顿散射` 且为纯段落。三层口径与渲染约束：
   - 内置阅读器不解析 LaTeX，学生手册正文公式须使用 Unicode 与 `text` 代码块；
   - 学生手册公开参考源三线能量与 $\varepsilon_{\text{peak}}(E)$ 效率曲线，**不泄露** $K$、$\sigma(E)$、本底率及预期计数表；

@@ -8,20 +8,20 @@ from uuid import UUID
 import test_catalog_records_browser as fixtures
 from nuclemu.catalog import discover
 from nuclemu.exchange import load_package
-from nuclemu.web_session import Application
 
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
 
 
 SPECTRA = """
-from nuclemu.core import Device, Experiment, Parameter
+from nuclemu.core import Axis, Device, Experiment, Parameter, SignalOutput
 def measure(settings, start, end, rng):
     return {'left': [0, 4, 0, 0], 'right': [0, 0, 6, 0]}
 EXPERIMENT = Experiment('spectra-review', '两台谱仪', '核对刻度目标',
     (Parameter('gain', '增益', '', 1, 1, 4, True),),
-    (Device('left', 'spectrum', '左谱仪', 4, ('gain',)),
-     Device('right', 'spectrum', '右谱仪', 4, ('gain',))), measure)
+    (Device('left', 'spectrum', '左谱仪', 4, ('gain',), input='left', axis=Axis('energy', 'MeV')),
+     Device('right', 'spectrum', '右谱仪', 4, ('gain',), input='right', axis=Axis('energy', 'MeV'))), measure,
+    outputs=(SignalOutput('left', '左输入', channels=4), SignalOutput('right', '右输入', channels=4)))
 """
 
 
@@ -34,7 +34,7 @@ class WebReviewBrowserTests(unittest.TestCase):
     collect = fixtures.CatalogRecordsBrowserTests.collect
 
     def peer(self):
-        page = self.browser.new_page()
+        page = self.browser.new_page(viewport={"width": 1366, "height": 768})
         self.addCleanup(page.close)
         page.goto(self.url)
         expect(page.locator("#catalog")).to_be_visible()
@@ -47,20 +47,6 @@ class WebReviewBrowserTests(unittest.TestCase):
         page.locator("#menu-file").click()
         page.locator("#leave").click()
         expect(page.locator("#confirm")).to_be_visible()
-
-    def open_saved(self, page, kind='archive', *, expected_ok=True):
-        rows = [r for r in self.server.app.store.list() if r['kind'] == kind]
-        self.assertTrue(rows)
-        response = page.request.post(self.url + '/api/open', data={kind: rows[0]['id']})
-        self.assertEqual(response.ok, expected_ok, response.text())
-        if response.ok:
-            opened = response.json()
-            with page.expect_response(lambda r: r.url == self.url + '/api/state') as loaded:
-                page.goto(self.url + '/lab/' + opened['experiment'] + '/#instrument')
-            self.assertTrue(loaded.value.ok, loaded.value.text())
-            self.assertEqual(loaded.value.json()['id'], opened['id'])
-            expect(page.locator('#workspace')).to_be_visible()
-        return response
 
     def analysis_tab(self, page=None):
         (page or self.page).get_by_role('tab', name='谱分析', exact=True).click()
@@ -105,98 +91,30 @@ class WebReviewBrowserTests(unittest.TestCase):
         self.page.reload()
         expect(self.page.locator("#stop")).to_be_enabled()
         self.assertEqual(self.state()["id"], before["id"])
-        self.assertEqual(self.server.app.catalog()["drafts"], [])
-        self.assertEqual(self.server.app.catalog()["archives"], [])
 
-    def test_refresh_keeps_live_gate_and_explicit_legacy_draft_preserves_time(self):
-        fixtures.install_legacy(self, 'alpha')
-        self.enter("legacy_alpha")
+    def test_download_failure_keeps_confirmation_for_retry(self):
+        self.enter('alpha')
         self.start(10)
         self.now = 1.5
-        self.assertEqual(self.state()["time_s"], 1.5)
-        before = self.state()
-        self.page.reload()
-        expect(self.page.locator("#stop")).to_be_enabled()
-        expect(self.page.locator("#recovered")).to_have_count(0)
-        after = self.state()
-        self.assertEqual(after["id"], before["id"])
-        self.assertEqual(after["product"], before["product"])
-        self.assertEqual(after["remaining_s"], 8.5)
-        self.screenshot("review-live-refresh")
-        # Restart only the application with its existing isolated on-disk store.
-        self.page.goto("about:blank")
-        with self.server.app_lock:
-            self.server.app = Application(self.server.app.definitions, self.folder.name, lambda: self.now)
-        self.page.goto(self.url)
-        restored = self.open_saved(self.page, 'draft').json()
-        # The catalogue no longer lists local drafts. The compatibility API still
-        # reports the saved cutoff; a direct page reopen displays its readonly notice.
-        self.assertEqual(restored["recovered_s"], 1)
-        self.assertEqual(self.state()["recovered_s"], 1)
-        self.assertEqual(self.state()["time_s"], 1)
-        expect(self.page.locator("#recovered")).to_have_text("正在查看已保存的实验。")
-        expect(self.page.locator("#device")).to_have_count(0)
-        expect(self.page.locator("#start")).to_be_disabled()
-        self.assertTrue(self.state()["readonly"])
-        self.screenshot("review-explicit-draft")
-        self.page.reload()
-        expect(self.page.locator("#recovered")).to_have_text("正在查看已保存的实验。")
-
-    def test_stale_save_and_discard_cannot_touch_resumed_gate_or_new_draft(self):
-        fixtures.install_legacy(self, 'alpha')
-        peer = self.peer()
-        self.enter("legacy_alpha")
-        peer.locator("[data-experiment='legacy_alpha']").click()
-        expect(peer.locator("#workspace")).to_be_visible()
-        self.start(10)
-        self.now = .25
-        for button in ("save-exit", "discard"):
-            self.exit_dialog(self.page)
-            expect(peer.locator("#confirm")).to_be_visible()
-            old = self.state()
-            release = self.hold_poll(peer, old)
-            self.page.locator("#cancel").click()
-            expect(self.page.locator("#confirm")).not_to_be_visible()
-            self.now += 1
-            before = self.state()
-            draft = self.server.app.store.read(self.server.app.lab.draft_id)
-            peer.locator("#" + button).click()
-            expect(peer.locator("#error")).to_contain_text("过期")
-            after = self.state()
-            self.assertTrue(after["running"])
-            self.assertEqual(after["id"], before["id"])
-            self.assertEqual(after["product"], before["product"])
-            self.assertEqual(self.server.app.store.read(self.server.app.lab.draft_id), draft)
-            self.assertEqual(self.server.app.catalog()["archives"], [])
-            release()
-            self.screenshot("review-stale-" + button)
-            # Let the page observe the resumed state before starting another round.
-            expect(peer.locator("#confirm")).not_to_be_visible()
-
-    def test_save_failure_keeps_confirmation_for_retry(self):
-        fixtures.install_legacy(self, 'alpha')
-        self.enter("legacy_alpha")
-        self.collect(1.25)
-        self.start(10)
-        self.now += .25
+        expect(self.page.locator('#exposure')).to_have_text('1.5 s')
         self.exit_dialog(self.page)
         before = self.state()
-        write = self.server.app.store.write
-        def fail(*args, **kwargs):
-            raise OSError("browser review save failure")
-        self.server.app.store.write = fail
-        try:
-            self.page.locator("#save-exit").click()
-            expect(self.page.locator("#exit-error")).to_contain_text("save failure")
-            after = self.state()
-            self.assertEqual(after["confirmation_id"], before["confirmation_id"])
-            self.assertTrue(after["frozen"])
-            self.assertTrue(after["running"])
-            self.assertEqual(after["remaining_s"], before["remaining_s"])
-        finally:
-            self.server.app.store.write = write
-        self.page.locator("#save-exit").click()
-        expect(self.page.locator("[data-experiment='legacy_alpha']")).to_be_focused()
+        self.page.route('**/api/download', lambda route: route.fulfill(
+            status=500, json={'error': 'browser review save failure'}))
+        self.page.locator('#save-exit').click()
+        expect(self.page.locator('#exit-error')).to_contain_text('save failure')
+        self.now = 2
+        after = self.state()
+        for key in ('confirmation_id', 'frozen', 'running', 'remaining_s', 'product'):
+            self.assertEqual(after[key], before[key], key)
+        self.page.unroute('**/api/download')
+        with self.page.expect_download() as pending:
+            self.page.locator('#save-exit').click()
+        path = Path(self.folder.name, 'retry.nuclemu')
+        pending.value.save_as(path)
+        self.assertEqual(load_package(path)['rounds'][0]['exposure_s'], 1.5)
+        self.page.locator('#exit-after-download').click()
+        expect(self.page.locator("[data-experiment='alpha']")).to_be_focused()
         self.assertIsNone(self.state())
 
     def test_visible_old_confirmation_does_not_adopt_a_new_round_from_polling(self):
@@ -230,37 +148,6 @@ class WebReviewBrowserTests(unittest.TestCase):
         expect(peer.locator("#confirm")).not_to_be_visible()
         self.assertFalse(self.state()["frozen"])
 
-    def test_archive_request_cannot_join_live_experiment_of_same_name(self):
-        fixtures.install_legacy(self, 'alpha')
-        self.enter("legacy_alpha")
-        self.collect(1)
-        self.exit_dialog(self.page)
-        self.page.locator("#save-exit").click()
-        expect(self.page.locator("#catalog")).to_be_visible()
-        peer = self.peer()
-        self.enter("legacy_alpha")
-        live = self.state()
-        self.open_saved(peer, expected_ok=False)
-        self.assertEqual(self.state()["id"], live["id"])
-        self.assertFalse(self.state()["readonly"])
-        self.exit_dialog(self.page)
-        self.page.locator("#discard").click()
-        expect(self.page.locator("#catalog")).to_be_visible()
-        # A fresh experiment request must not attach to an already-open archive.
-        fresh = self.peer()
-        self.open_saved(self.page)
-        expect(self.page.locator("#start")).to_be_disabled()
-        archived = self.state()
-        fresh.locator("[data-experiment='legacy_alpha']").click()
-        expect(fresh.locator("#error")).to_be_visible()
-        self.assertEqual(self.state()["id"], archived["id"])
-        self.assertTrue(self.state()["readonly"])
-        # Explicitly opening this same archive is an idempotent read-only attach.
-        self.open_saved(peer)
-        expect(peer.locator("#device")).to_have_count(0)
-        expect(peer.locator("#start")).to_be_disabled()
-        self.assertEqual(self.state()["id"], archived["id"])
-
     def spectra(self):
         Path(self.folder.name, "spectra.py").write_text(SPECTRA, encoding="utf-8")
         self.server.app.definitions = discover([self.folder.name])
@@ -274,14 +161,10 @@ class WebReviewBrowserTests(unittest.TestCase):
         return peer
 
     def save_and_reopen_analysis(self):
-        self.exit_dialog(self.page)
-        expected = json.loads(json.dumps(self.server.app.lab.analysis))
-        self.page.locator("#save-exit").click()
-        expect(self.page.locator("#catalog")).to_be_visible()
-        self.open_saved(self.page)
+        path = fixtures.save_and_exit(self, 'analysis.nuclemu')
+        fixtures.open_package(self, path)
+        self.page.locator("[data-page='instrument']").click()
         expect(self.page.locator("#device")).to_be_visible()
-        self.assertTrue(self.state()["readonly"])
-        self.assertEqual(self.server.app.lab.analysis, expected)
 
     def test_explicit_apparatus_device_click_reasserts_displayed_instrument(self):
         peer = self.spectra()
@@ -324,36 +207,6 @@ class WebReviewBrowserTests(unittest.TestCase):
         expect(self.page.locator("[data-page='setup']")).to_have_attribute('aria-current', 'page')
         expect(self.page.locator('#setup')).to_be_visible()
         self.assertEqual(self.state()['product'], product)
-
-    def test_legacy_counter_background_api_keeps_device_and_survives_archive(self):
-        # Background selection is retained only by the old public protocol;
-        # the current counter UI deliberately offers raw measurements alone.
-        peer = self.peer()
-        self.enter("records-test")
-        self.collect(1)
-        self.collect(2)
-        peer.locator("[data-experiment='records-test']").click()
-        peer.locator("[data-page='instrument']").click()
-        release = self.hold_poll(self.page, self.state())
-        peer.locator("#device").select_option("right")
-        expect(peer.locator("#device")).to_have_value("right")
-        before = json.loads(json.dumps(self.server.app.lab.analysis))
-        expect(self.page.locator('#background')).to_have_count(0)
-        response = self.page.request.post(self.url + '/api/action', data={'action': 'analysis', 'session': self.state()['id'], 'device': 'left', 'background': 0})
-        self.assertEqual(response.status, 400)
-        self.assertIn('设备已改变', response.json()['error'])
-        self.assertEqual(self.server.app.lab.analysis, before)
-        release()
-        expect(self.page.locator('#device')).to_have_value('right')
-        for device, background in [('right', 1), ('left', 0)]:
-            self.page.locator('#device').select_option(device)
-            expect(self.page.locator('#device')).to_have_value(device)
-            response = self.page.request.post(self.url + '/api/action', data={'action': 'analysis', 'session': self.state()['id'], 'device': device, 'background': background})
-            self.assertTrue(response.ok, response.text())
-        self.save_and_reopen_analysis()
-        self.assertEqual(self.server.app.lab.analysis["left"]["background"], 0)
-        self.page.locator("#device").select_option("right")
-        self.assertEqual(self.server.app.lab.analysis["right"]["background"], 1)
 
     def test_counter_visible_snapshot_keeps_stale_device_target_and_window_settings(self):
         from test_web_counter_identity_browser import ordered_counter_course
@@ -474,8 +327,9 @@ class WebReviewBrowserTests(unittest.TestCase):
         self.assertEqual(reopened['reference_observation'], before['reference_observation'])
         self.screenshot("review-saved-spectrum-uuid")
 
-    def test_spectrum_history_reference_and_display_keep_device_and_survive_archive(self):
+    def test_saved_spectrum_selection_and_display_stay_bound_to_each_device(self):
         peer = self.spectra()
+
         def select_and_wait(page, selector, value, action):
             with page.expect_response(lambda r: r.url.endswith('/api/action') and
                                       r.request.post_data_json.get('action') == action) as applied:
@@ -487,54 +341,87 @@ class WebReviewBrowserTests(unittest.TestCase):
             if value is not None:
                 expect(page.locator(selector)).to_have_value(value)
             return applied.value.json()
+
+        fixtures.measurement_operation(self.page, 'save')
         self.collect(2)
+        fixtures.measurement_operation(self.page, 'save')
+        select_and_wait(self.page, '#device', 'right', 'device')
+        for seconds in (1, 2):
+            self.collect(seconds)
+            fixtures.measurement_operation(self.page, 'save')
+        saved = self.state()['saved_measurements']
+        left = [item for item in saved if item['device'] == 'left']
+        right = [item for item in saved if item['device'] == 'right']
+        self.assertEqual([item['exposure_s'] for item in left], [1, 2])
+        self.assertEqual([item['exposure_s'] for item in right], [1, 2])
+        left_ids = [item['id'] for item in left]
+        right_ids = [item['id'] for item in right]
+        select_and_wait(self.page, '#device', 'left', 'device')
+        expect(peer.locator('#device')).to_have_value('left')
         self.analysis_tab()
+        select_and_wait(self.page, '#reference', left_ids[1], 'analysis')
         release = self.hold_poll(self.page, self.state())
         switched = select_and_wait(peer, '#device', 'right', 'device')
         self.assertEqual(switched['device'], 'right')
+        self.analysis_tab(peer)
+        reference = select_and_wait(peer, '#reference', right_ids[1], 'analysis')
+        self.assertEqual(reference['reference_item_id'], right_ids[1])
         before = json.loads(json.dumps(self.server.app.lab.analysis))
-        for selector, value in (("#sample", "segment:0"), ("#reference", "segment:0"), ("#rate", None)):
-            with self.subTest(selector=selector):
-                with self.page.expect_response(lambda r: r.url.endswith('/api/action')) as pending:
+        for selector, value, action in (('#sample', left_ids[0], 'select'),
+                                        ('#reference', left_ids[0], 'analysis'),
+                                        ('#reference', '', 'analysis'),
+                                        ('#rate', None, 'analysis')):
+            with self.subTest(selector=selector, value=value):
+                reference_before = self.state()['reference_item_id']
+                with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
+                                              r.request.post_data_json.get('action') == action) as pending:
                     if value is None:
                         self.page.locator(selector).check()
                     else:
                         self.page.locator(selector).select_option(value)
                 self.assertEqual(pending.value.status, 400)
                 self.assertEqual(pending.value.request.post_data_json['device'], 'left')
-                expect(self.page.locator("#error")).to_contain_text("设备已改变")
+                error = pending.value.json()['error']
+                expect(self.page.locator('#error')).to_have_text(error)
+                self.assertIn('设备已改变', error)
                 self.assertEqual(self.server.app.lab.analysis, before)
+                self.assertEqual(self.state()['reference_item_id'], reference_before)
         release()
         expect(self.page.locator("#device")).to_have_value("right")
-        selected = select_and_wait(self.page, '#sample', 'segment:1', 'select')
-        self.assertEqual((selected['device'], selected['selected']), ('right', 1))
-        reference = select_and_wait(self.page, '#reference', 'segment:0', 'analysis')
-        self.assertEqual(reference['analysis']['reference'], 0)
+        selected = select_and_wait(self.page, '#sample', right_ids[1], 'select')
+        self.assertEqual(selected['selected_item_id'], right_ids[1])
+        reference = select_and_wait(self.page, '#reference', right_ids[0], 'analysis')
+        self.assertEqual(reference['reference_item_id'], right_ids[0])
         rated = select_and_wait(self.page, '#rate', None, 'analysis')
         self.assertTrue(rated['analysis']['rate_axis'])
-        expect(self.page.locator("#sample")).to_have_value("segment:1")
+        self.assertEqual(rated['selected_observation']['counts'], [0, 0, 12, 0])
+        self.assertEqual(rated['selected_observation']['exposure_s'], 2)
+        self.assertEqual(rated['reference_observation']['counts'], [0, 0, 6, 0])
+        self.assertEqual(rated['reference_observation']['exposure_s'], 1)
+        expect(self.page.locator('#legend span')).to_have_count(2)
+        expect(self.page.locator("#sample")).to_have_value(right_ids[1])
         self.page.keyboard.press("Escape")
-        switched = select_and_wait(self.page, '#device', 'left', 'device')
-        self.assertEqual(switched['device'], 'left')
+        select_and_wait(self.page, '#device', 'left', 'device')
         self.analysis_tab()
-        selected = select_and_wait(self.page, '#sample', 'segment:0', 'select')
-        self.assertEqual((selected['device'], selected['selected']), ('left', 0))
-        reference = select_and_wait(self.page, '#reference', 'segment:1', 'analysis')
-        self.assertEqual(reference['analysis']['reference'], 1)
-        expect(self.page.locator("#sample")).to_have_value("segment:0")
+        selected = select_and_wait(self.page, '#sample', left_ids[0], 'select')
+        self.assertEqual(selected['selected_item_id'], left_ids[0])
+        expect(self.page.locator('#reference')).to_have_value(left_ids[1])
         self.page.keyboard.press("Escape")
         self.save_and_reopen_analysis()
         self.analysis_tab()
-        expect(self.page.locator("#sample")).to_have_value("segment:0")
-        expect(self.page.locator("#reference")).to_have_value("segment:1")
+        expect(self.page.locator("#sample")).to_have_value(left_ids[0])
+        expect(self.page.locator("#reference")).to_have_value(left_ids[1])
         expect(self.page.locator("#rate")).not_to_be_checked()
         self.page.keyboard.press("Escape")
-        switched = select_and_wait(self.page, '#device', 'right', 'device')
-        self.assertEqual(switched['device'], 'right')
+        select_and_wait(self.page, '#device', 'right', 'device')
         self.analysis_tab()
-        expect(self.page.locator("#sample")).to_have_value("segment:1")
-        expect(self.page.locator("#reference")).to_have_value("segment:0")
+        expect(self.page.locator("#sample")).to_have_value(right_ids[1])
+        expect(self.page.locator("#reference")).to_have_value(right_ids[0])
         expect(self.page.locator("#rate")).to_be_checked()
+        reopened = self.state()
+        self.assertEqual(reopened['selected_observation'], rated['selected_observation'])
+        self.assertEqual(reopened['reference_observation'], rated['reference_observation'])
+        expect(self.page.locator('#legend span')).to_have_count(2)
 
     def fill_calibration(self):
         self.analysis_tab()
@@ -574,19 +461,34 @@ class WebReviewBrowserTests(unittest.TestCase):
     def pending_calibration_file(self):
         self.fill_calibration()
         self.page.evaluate("""() => {
+            delete window.finishFile;
             const text = window.originalFileText ??= File.prototype.text;
             File.prototype.text = function() {
                 return new Promise(resolve => { window.finishFile = () => text.call(this).then(resolve) })
             }
         }""")
-        document = dict(format="nuclemu.calibration/2", unit="MeV", experiment="spectra-review",
-                        device="left", channels=4, channel1=0, energy1=0, channel2=2, energy2=1,
+        document = dict(format="nuclemu.calibration/3", mapping="linear", domain=[0, 3],
+                        quantity="energy", unit="MeV", experiment="spectra-review",
+                        device="left", channels=4, channel1=0, value1=0, channel2=2, value2=1,
                         conditions={"gain": 1})
         with self.page.expect_file_chooser() as pending:
             self.page.locator("#load-calibration").click()
         pending.value.set_files({"name": "energy.json", "mimeType": "application/json",
                                  "buffer": json.dumps(document).encode()})
         self.page.wait_for_function("typeof window.finishFile === 'function'")
+
+    def set_peer_gain(self, peer):
+        peer.locator("[data-page='setup']").click()
+        peer.get_by_role('tab', name='操作面板', exact=True).click()
+        panel = peer.get_by_role('tabpanel', name='操作面板', exact=True)
+        panel.get_by_role('spinbutton', name='增益', exact=True).fill('2')
+        apply = panel.get_by_role('button', name='应用参数', exact=True)
+        with peer.expect_response(lambda r: r.url.endswith('/api/action') and
+                                  r.request.post_data_json.get('action') == 'configure') as configured:
+            apply.click()
+        self.assertTrue(configured.value.ok, configured.value.text())
+        self.assertEqual(configured.value.json()['settings']['gain'], 2)
+        expect(apply).to_be_disabled()
 
     def test_file_read_cannot_write_into_reentered_identical_session(self):
         self.spectra()
@@ -614,14 +516,16 @@ class WebReviewBrowserTests(unittest.TestCase):
         self.assertTrue(imported.value.ok, imported.value.text())
         self.assertEqual(dict(self.server.app.lab.work.lab.calibrations["left"].conditions), {"gain": 1})
         self.pending_calibration_file()
-        peer.locator("[data-page='setup']").click()
-        peer.locator("#operation-tab").click()
-        peer.locator("#component input").fill("2")
-        peer.locator("#component form button").click()
-        expect(peer.locator("#component form button")).to_be_disabled()
+        self.set_peer_gain(peer)
+        self.page.get_by_role('tab', name='采集', exact=True).click()
         self.collect(1)
+        self.assertEqual(self.state()['calibration_context']['settings'], {'gain': 2})
         before = self.server.app.lab.work.lab.calibrations.copy()
-        self.page.evaluate("window.finishFile()")
+        with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
+                                       r.request.post_data_json.get('action') == 'load_calibration') as stale:
+            self.page.evaluate("window.finishFile()")
+        self.assertEqual(stale.value.status, 400)
+        self.assertEqual(stale.value.request.post_data_json['calibration_context']['settings'], {'gain': 1})
         expect(self.page.locator("#error")).to_contain_text("适用工况已改变")
         self.assertEqual(self.server.app.lab.work.lab.calibrations, before)
 
@@ -644,8 +548,9 @@ class WebReviewBrowserTests(unittest.TestCase):
                 return new Promise(resolve => { window.finishFile = () => text.call(this).then(resolve) })
             }
         }""")
-        document = dict(format="nuclemu.calibration/2", unit="MeV", experiment="spectra-review",
-                        device="left", channels=4, channel1=0, energy1=0, channel2=2, energy2=1,
+        document = dict(format="nuclemu.calibration/3", mapping="linear", domain=[0, 3],
+                        quantity="energy", unit="MeV", experiment="spectra-review",
+                        device="left", channels=4, channel1=0, value1=0, channel2=2, value2=1,
                         conditions={"gain": 1})
         self.analysis_tab()
         if self.page.locator("details.calibration-tools").get_attribute("open") is None:
@@ -664,38 +569,49 @@ class WebReviewBrowserTests(unittest.TestCase):
 
     def test_history_change_rejects_old_form_and_explicit_history_uses_its_gain(self):
         peer = self.spectra()
-        peer.locator("[data-page='setup']").click()
-        peer.locator("#operation-tab").click()
-        peer.locator("#component input").fill("2")
-        peer.locator("#component form button").click()
-        expect(peer.locator("#component form button")).to_be_disabled()
+        fixtures.measurement_operation(self.page, 'save')
+        self.set_peer_gain(peer)
         self.collect(1)
+        fixtures.measurement_operation(self.page, 'save')
+        first, second = self.state()['saved_measurements']
+        self.assertEqual(first['settings'], [{'gain': 1}])
+        self.assertEqual(second['settings'], [{'gain': 2}])
+        sample = self.page.locator('#sample')
         self.analysis_tab()
-        self.page.locator("#sample").select_option("segment:0")
-        expect(self.page.locator("#sample")).to_have_value("segment:0")
+        sample.select_option(first['id'])
+        expect(sample).to_have_value(first['id'])
         self.page.keyboard.press("Escape")
         self.fill_calibration()
         release = self.hold_poll(self.page, self.state())
         peer.locator("[data-page='instrument']").click()
         self.analysis_tab(peer)
-        peer.locator("#sample").select_option("segment:1")
-        expect(peer.locator("#sample")).to_have_value("segment:1")
-        self.page.locator("#calibrate button").click()
-        expect(self.page.locator("#error")).to_contain_text("改变")
+        peer.locator("#sample").select_option(second['id'])
+        expect(peer.locator("#sample")).to_have_value(second['id'])
+        apply = self.page.get_by_role('button', name='应用刻度', exact=True)
+        with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
+                                       r.request.post_data_json.get('action') == 'calibrate') as stale:
+            apply.click()
+        self.assertEqual(stale.value.status, 400)
+        context = stale.value.request.post_data_json['calibration_context']
+        self.assertEqual((context['record_id'], context['settings']), (first['id'], {'gain': 1}))
+        expect(self.page.locator('#error')).to_contain_text('测量记录或适用工况已改变')
         self.assertEqual(self.server.app.lab.work.lab.calibrations, {})
         release()
-        expect(self.page.locator("#device")).to_have_value("left")
+        expect(sample).to_have_value(second['id'])
         # Choose gain=1 history deliberately while the live apparatus remains gain=2.
         self.analysis_tab()
-        self.page.locator("#sample").select_option("segment:0")
-        expect(self.page.locator("#sample")).to_have_value("segment:0")
+        sample.select_option(first['id'])
+        expect(sample).to_have_value(first['id'])
         self.page.keyboard.press("Escape")
         self.fill_calibration()
-        self.page.locator("#calibrate button").click()
-        self.page.wait_for_function("document.querySelector('#calibrate [name=c2]').value === '2'")
+        with self.page.expect_response(lambda r: r.url.endswith('/api/action') and
+                                       r.request.post_data_json.get('action') == 'calibrate') as applied:
+            apply.click()
+        self.assertTrue(applied.value.ok, applied.value.text())
         expect(self.page.locator("#error")).not_to_be_visible()
-        self.analysis_tab()
         expect(self.page.locator("#energy")).to_be_enabled()
         calibration = self.server.app.lab.work.lab.calibrations["left"]
         self.assertEqual(dict(calibration.conditions), {"gain": 1})
         self.assertEqual(self.state()["settings"]["gain"], 2)
+        self.page.get_by_role('button', name='计算 ROI 重心', exact=True).click()
+        expect(self.page.locator('#roi-result').get_by_text('能量 0.5 MeV', exact=True)).to_be_visible()

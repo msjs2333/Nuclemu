@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from nuclemu.core import Session, Experiment, Device, Component, SignalOutput
+from nuclemu.core import Axis, Session, Experiment, Device, Component, SignalOutput
 from nuclemu.experiments import beta
 from nuclemu.exchange import (capture_session, native_snapshot_id, link_measurements,
     list_records, rename_record, decode_measurements, export_item, load_item,
@@ -32,7 +32,7 @@ class GroupExchangeTests(unittest.TestCase):
     def test_counter_box_and_another_instrument_keep_distinct_files_and_gates(self):
         course=Experiment('box-and-spectrum','Counter box and spectrum','',(),
             (Device('a','counter','A',input='out-a'),Device('b','counter','B',input='out-b'),
-             Device('mca','spectrum','Separate MCA',2,input='out-mca')),
+             Device('mca','spectrum','Separate MCA',2,input='out-mca',axis=Axis('energy','MeV'))),
             lambda settings,start,end,rng:{'out-a':(round(10*(end-start)),),
                 'out-b':(round(20*(end-start)),),'out-mca':(round(3*(end-start)),round(4*(end-start)))},
             outputs=(SignalOutput('out-a','A'),SignalOutput('out-b','B'),SignalOutput('out-mca','MCA',2)),
@@ -131,7 +131,7 @@ class GroupExchangeTests(unittest.TestCase):
         with self.assertRaises(ValueError):link_measurements(doc,[identity,identity])
         self.assertEqual(doc,before)
 
-    def test_single_side_set_is_distinct_from_legacy_single(self):
+    def test_single_side_set_is_distinct_from_standalone_measurement(self):
         _,doc,identity=saved_set()
         doc['items']=doc['items'][:1]
         doc['items'][0]['group']['items']=[identity]
@@ -140,7 +140,11 @@ class GroupExchangeTests(unittest.TestCase):
         self.assertEqual(list_records(doc)[0]['group']['members'],list(DEVICES))
         doc['items'][0].pop('group')
         self.assertNotIn('group',list_records(doc)[0])
-        self.assertEqual(len(decode_measurements(load_item(export_item(doc,identity)),beta.EXPERIMENT,DEVICES)),1)
+        standalone=load_item(export_item(doc,identity))
+        with self.assertRaises(ValueError):
+            decode_measurements(standalone,beta.EXPERIMENT,DEVICES)
+        decoded=decode_measurements(standalone,beta.EXPERIMENT,('counter',))
+        self.assertEqual([value.snapshot.device for value in decoded],['counter'])
 
     def test_actual_cli_export_import_rename_and_batch_files(self):
         _,doc,identity=saved_set()

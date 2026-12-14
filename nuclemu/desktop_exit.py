@@ -14,7 +14,6 @@ class ExitWindow:
 
         self.launcher, self.context = launcher, context
         self.busy = False
-        self.completed = False
         self.dpi = None
         self.root = tk.Toplevel(launcher.root, background='white')
         self.root.title('Nuclemu 关闭实验')
@@ -36,9 +35,8 @@ class ExitWindow:
         self.heading = tk.Label(self.body, text='关闭前是否保存实验？',
             font=self.fonts['brand'], foreground=INK, background='white', anchor='w')
         self.heading.grid(row=0, sticky='ew')
-        text = ('当前未保存的读数不会随文件带走。\n要保留这些读数，请取消后在仪器上保存。' if context.has_uncached
-                else '该实验为只读，可另存一份后关闭。' if context.readonly
-                else '')
+        text = ('当前未保存的读数不会随文件带走。\n要保留这些读数，请取消后在仪器上保存。'
+                if context.has_uncached else '')
         self.description = tk.Label(self.body, text=text, font=self.fonts['body'],
             foreground=MUTED, background='white', justify='left', anchor='w')
         self.description.grid(row=1, sticky='ew')
@@ -86,9 +84,6 @@ class ExitWindow:
             button.configure(padx=px(16), pady=px(8))
             button.pack_configure(padx=px(1), pady=px(1))
             button.shell.grid_configure(padx=(px(12) if column else 0, 0))
-        if self.completed:
-            self.save_button.shell.grid_remove()
-            self.discard_button.shell.grid_remove()
         self.root.update_idletasks()
         width, height = work_area(self.root)
         self.root.geometry(f'{min(max(px(500), self.root.winfo_reqwidth()), width)}x'
@@ -138,23 +133,8 @@ class ExitWindow:
         self.launcher.close_action('save', path)
 
     def cancel(self):
-        if self.completed:
-            self.launcher._closing_service()
-        elif not self.busy:
+        if not self.busy:
             self.launcher.close_action('cancel')
-
-    def saved(self, warning):
-        self.completed = True
-        self.set_busy(False)
-        self.heading.configure(text='文件已保存')
-        self.description.configure(text=warning)
-        self.description.grid()
-        self.message.set('')
-        self.save_button.shell.grid_remove()
-        self.discard_button.shell.grid_remove()
-        self.cancel_button.configure(text='关闭')
-        self._apply_dpi()
-        self.cancel_button.focus_set()
 
     def destroy(self):
         self.root.destroy()

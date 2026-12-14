@@ -5,8 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from types import SimpleNamespace
 
 from nuclemu.web import make_server
+
+import test_catalog_records_browser as fixtures
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -15,15 +18,16 @@ except ImportError:
 
 
 EXTERNAL = """
-from nuclemu.core import Device, Experiment, Parameter
+from nuclemu.core import Device, Experiment, Parameter, SignalOutput
 
 def readings(settings, start, end, rng):
-    return {"left": [1], "right": [9]}
+    return {"left": [int(end) - int(start)], "right": [int(9 * end) - int(9 * start)]}
 
 EXPERIMENT = Experiment("parallel", "双计数器", "同时读取两台仪器",
     (Parameter("foil", "箔片", "", 0, 0, 8, True),),
-    (Device("left", "counter", "左计数器"), Device("right", "counter", "右计数器")),
-    readings)
+    (Device("left", "counter", "左计数器", input="left"),
+     Device("right", "counter", "右计数器", input="right")),
+    readings, outputs=(SignalOutput("left", "左输入"), SignalOutput("right", "右输入")))
 """
 
 
@@ -41,8 +45,11 @@ class BrowserPluginTests(unittest.TestCase):
                 worker.start()
                 try:
                     with playwright.chromium.launch(executable_path=executable) as browser:
-                        page = browser.new_page()
-                        page.goto(f"http://127.0.0.1:{server.server_port}")
+                        page = browser.new_page(viewport={"width": 1366, "height": 768}, accept_downloads=True)
+                        url = f"http://127.0.0.1:{server.server_port}"
+                        lab = SimpleNamespace(page=page, url=url, folder=SimpleNamespace(name=folder),
+                                              assertTrue=self.assertTrue)
+                        page.goto(url)
                         course = page.locator("article").filter(has_text="双计数器")
                         course.get_by_role("button", name="进入实验").click()
                         expect(page.locator("header h1")).to_have_text("双计数器")
@@ -55,40 +62,33 @@ class BrowserPluginTests(unittest.TestCase):
                         page.locator('#open-instrument').press('Enter')
                         expect(page.locator("#device")).to_have_value("right")
                         expect(page.locator("#device")).to_be_focused()
-                        expect(page.locator("#duration")).to_be_visible()
                         page.locator('#mode').select_option('timed')
-                        page.locator("#duration").fill("1")
-                        page.keyboard.press("Escape")
-                        # Menu keyboard dismissal remains available independently of acquisition.
+                        expect(page.locator("#duration")).to_be_visible()
                         page.locator("#menu-simulation").click()
                         page.keyboard.press("Escape")
                         expect(page.locator("#menu-simulation")).to_be_focused()
-                        page.locator("#start").click()
-                        expect(page.locator("#stop")).to_be_enabled()
-                        now = 1
-                        expect(page.locator("#counts tr td").nth(1)).to_have_text("9")
-                        page.locator("#device").select_option("left")
-                        expect(page.locator("#counts tr td").nth(1)).to_have_text("1")
-                        page.locator("#menu-file").click()
-                        page.locator("#leave").click()
-                        with page.expect_response(lambda r: r.url.endswith('/api/action') and r.request.post_data_json.get('action') == 'save') as saved:
-                            page.locator("#save-exit").click()
-                        self.assertTrue(saved.value.ok, saved.value.text())
-                        expect(page.locator('#catalog')).to_be_visible()
-                        # Old archives remain explicitly readable without appearing on the catalogue.
-                        expect(page.locator(".archive-table")).to_have_count(0)
-                        archives = server.app.catalog()["archives"]
-                        self.assertEqual(len(archives), 1)
-                        response = page.request.post(f"http://127.0.0.1:{server.server_port}/api/open",
-                                                     data={"archive": archives[0]["id"]})
-                        self.assertTrue(response.ok, response.text())
-                        self.assertTrue(response.json()["readonly"])
-                        page.goto(f"http://127.0.0.1:{server.server_port}/lab/parallel/#instrument")
-                        expect(page.locator("#device")).to_have_value("left")
-                        expect(page.locator("#counts tr td").nth(1)).to_have_text("1")
-                        page.locator("#device").select_option("right")
-                        expect(page.locator("#counts tr td").nth(1)).to_have_text("9")
-                        expect(page.locator("#start")).to_be_disabled()
+                        for device, counts in (("right", 9), ("left", 1)):
+                            fixtures.select_counter(page, device)
+                            fixtures.start_collection(lab, 1)
+                            state = page.request.get(url + '/api/state').json()
+                            self.assertEqual(state['gates'], {key: key == device for key in ('left', 'right')})
+                            now += 1
+                            expect(page.locator("#stop")).to_be_disabled()
+                            expect(page.locator("#current-readout")).to_have_text(f"{counts} 次")
+                            expect(page.locator('#exposure')).to_have_text('1 s')
+                            fixtures.measurement_operation(page, "save")
+                        path = fixtures.save_and_exit(lab, "parallel.nuclemu")
+                        fixtures.open_package(lab, path)
+                        page.locator("[data-page=instrument]").click()
+                        for device, counts in (("left", 1), ("right", 9)):
+                            fixtures.select_counter(page, device)
+                            expect(page.locator('#exposure')).to_have_text('0 s')
+                            fixtures.measurement_operation(page, "cache")
+                            expect(page.locator('#measurement-choice option')).to_have_count(1)
+                            page.locator("#measurement-confirm").click()
+                            expect(page.locator('#measurement-load')).not_to_be_visible()
+                            expect(page.locator("#current-readout")).to_have_text(f"{counts} 次")
+                            expect(page.locator('#exposure')).to_have_text('1 s')
                 finally:
                     server.shutdown()
                     worker.join()

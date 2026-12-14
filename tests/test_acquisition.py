@@ -9,17 +9,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from nuclemu.catalog import describe, discover
+from examples.courses.split_signal import EXPERIMENT
+from nuclemu.catalog import describe
 from nuclemu.core import Device, Session, SignalOutput
 from nuclemu.results import MeasurementView, collect, write_product
 from nuclemu.workbench import Workbench
 
-
-COURSES = Path(__file__).resolve().parents[1] / "examples" / "courses"
-
-
-def definition():
-    return discover([COURSES])["split-signal"]
 
 
 def rows(session, device):
@@ -32,7 +27,7 @@ def total(session, device):
 
 class AcquisitionTests(unittest.TestCase):
     def test_idle_detector_only_and_zero_input_exposure(self):
-        s = Session(definition())
+        s = Session(EXPERIMENT)
         s.advance(100)
         self.assertEqual(s.time_s, 0)
         s.set_output("detector", True)
@@ -52,7 +47,7 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(rows(s, "b"), [])
 
     def test_output_off_during_gate_preserves_ten_seconds(self):
-        s = Session(definition(), seed=187)
+        s = Session(EXPERIMENT, seed=187)
         s.set_output("detector", True)
         for device in ("a", "b"):
             s.start(10, device=device)
@@ -76,7 +71,7 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(s.time_s, 10)
 
     def test_a_closes_while_b_keeps_both_shared_intervals(self):
-        s = Session(definition(), seed=42)
+        s = Session(EXPERIMENT, seed=42)
         s.set_output("detector", True)
         s.start(5, device="a")
         s.start(10, device="b")
@@ -93,7 +88,7 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(s.instrument("b").exposure_s, 10)
 
     def test_coincident_physical_deadlines_close_both_gates_and_windows(self):
-        s = Session(definition(), seed=42)
+        s = Session(EXPERIMENT, seed=42)
         s.set_output("detector", True)
         s.start(0.3, device="a", window_s=0.3)
         second_start = Decimal("0.10000000000000001")
@@ -101,6 +96,11 @@ class AcquisitionTests(unittest.TestCase):
         s.start(0.2, device="b", window_s=0.2)
 
         previous = Decimal(str(nextafter(0.3, 0)))
+        rng = s._rng.getstate()
+        self.assertFalse(s.will_sample(previous - second_start))
+        self.assertTrue(s.will_sample(Decimal("0.300000000000000012") - second_start))
+        self.assertEqual(s.time_s, float(second_start))
+        self.assertEqual(s._rng.getstate(), rng)
         s.advance(previous - second_start)
         self.assertEqual(s.time_s, float(previous))
         for device in ("a", "b"):
@@ -127,7 +127,7 @@ class AcquisitionTests(unittest.TestCase):
         for elapsed in (1, 0.5):
             for window in (1e-25, 1e-40):
                 with self.subTest(elapsed=elapsed, window=window):
-                    s = Session(definition(), seed=42)
+                    s = Session(EXPERIMENT, seed=42)
                     s.set_output("detector", True)
                     s.start(device="a", window_s=1)
                     s.advance(elapsed)
@@ -146,7 +146,7 @@ class AcquisitionTests(unittest.TestCase):
                     self.assertEqual(s.records, records)
 
     def test_manual_partial_stop_does_not_stop_other_instrument(self):
-        s = Session(definition(), seed=42)
+        s = Session(EXPERIMENT, seed=42)
         s.set_output("detector", True)
         s.start(device="a")
         s.start(device="b")
@@ -163,7 +163,7 @@ class AcquisitionTests(unittest.TestCase):
 
     def test_seed_and_physical_timeline_ignore_refresh_speed_and_batch_size(self):
         def run(speed, chunk):
-            bench = Workbench(definitions={"split": definition()}, seed=42)
+            bench = Workbench(definitions={"split": EXPERIMENT}, seed=42)
             bench.set_speed(speed)
             bench.set_output("detector", True)
             bench.start(device="a")
@@ -185,7 +185,7 @@ class AcquisitionTests(unittest.TestCase):
 
     def test_invalid_operations_and_failed_model_do_not_commit(self):
         bad = [True]
-        original = definition()
+        original = EXPERIMENT
         def model(*args):
             value = original.model(*args)
             if bad:
@@ -211,7 +211,7 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(s.records, ref.records)
 
     def test_sparse_products_keep_each_instruments_actual_exposure(self):
-        bench = Workbench(definitions={"split": definition()}, seed=42)
+        bench = Workbench(definitions={"split": EXPERIMENT}, seed=42)
         bench.set_output("detector", True)
         bench.start(2, device="a")
         bench.start(3, device="b")
@@ -219,7 +219,7 @@ class AcquisitionTests(unittest.TestCase):
         for _ in range(3):
             bench.advance(1)
             view.product()
-        self.assertEqual(view.product(), collect(definition(), bench.session.records, 42))
+        self.assertEqual(view.product(), collect(EXPERIMENT, bench.session.records, 42))
         for device, exposure in (("a", 2), ("b", 3)):
             bench.bind_device(device)
             self.assertEqual(bench.readout()["exposure_s"], exposure)
@@ -230,7 +230,7 @@ class AcquisitionTests(unittest.TestCase):
             self.assertEqual(selected["segments"][0]["end_s"], exposure)
 
     def test_bindings_rejected_at_definition_boundary(self):
-        base = definition()
+        base = EXPERIMENT
         for change in (
             {"outputs": (SignalOutput("detector", "D", unit="1/s"),)},
             {"outputs": (SignalOutput("detector", "D", channels=2),)},
@@ -246,7 +246,7 @@ class AcquisitionTests(unittest.TestCase):
                          [("output-detector", "device-a"), ("output-detector", "device-b")])
 
     def test_default_exports_and_background_follow_displayed_device(self):
-        bench = Workbench(definitions={"split": definition()}, seed=42)
+        bench = Workbench(definitions={"split": EXPERIMENT}, seed=42)
         bench.start(2, device="a")
         bench.start(3, device="b")
         bench.advance(100)

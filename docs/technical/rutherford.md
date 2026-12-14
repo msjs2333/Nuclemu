@@ -79,11 +79,11 @@ R_scat(θ₀) = I_0 · (n_t t) · ΔΩ · ⟨dσ_R / dΩ⟩(θ₀)
 | `source` | `source` | 准直 α 源座 | `source_present`（`0`: 空源座，`1`: Am-241 准直 α 源；默认 `0`） | `source` |
 | `target` | `sample` | 散射靶架 | `target`（`0`: 无靶，`1`: 金箔 (Au, 1.0 µm)，`2`: 铝箔 (Al, 1.0 µm)；默认 `0`） | `foil` |
 | `detector` | `detector` | 可旋转硅探测器 | `scattering_angle_deg`（`10`–`45`°，整数，默认 `15`°）；`output="rutherford_detector"` | `silicon` |
-| `counter` | `instrument` | 散射计数器 | `device="counter"`（`kind="counter"`, `channels=1`, `background_conditions={"source_present": 0}`, `input="rutherford_detector"`） | `counter` |
+| `counter` | `instrument` | 散射计数器 | `device="counter"`（`kind="counter"`, `channels=1`, `axis=None`, `background_conditions={"source_present": 0}`, `input="rutherford_detector"`） | `counter` |
 
 连接关系：`source -> target`（`particle`，“准直 α 粒子束”）、`target -> detector`（`particle`，“散射 α 粒子”）、`detector -> counter`（`signal`，“计数脉冲”）。
 
-`SignalOutput` 定义（**冻结后严禁随意更改 `response` 字符串**，以保证 `.nuclemu` 存档响应版本识别兼容，且严禁在公开 `response` 中泄露 `I_0` 或具体本底率等隐藏常数）：
+保持内部 `SignalOutput.response` 原文。整场重开与载入续采核对其[公开响应标识](exchange.md#公开响应标识)。输出单位为 `count`，时间单位为 `s`。
 
 - `id = "rutherford_detector"`，`label = "可旋转硅探测器脉冲输出"`，`channels = 1`
 - 冻结 `response` 精确字符串：

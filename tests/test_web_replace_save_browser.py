@@ -1,13 +1,10 @@
 """The replacement dialog must honor save, failure, discard and download return."""
-from copy import deepcopy
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 
 import test_catalog_records_browser as fixtures
 from nuclemu.core import Session
-from nuclemu.exchange import capture_session, package_bytes
-from nuclemu.web_session import Application
+from nuclemu.exchange import capture_session, load_package, package_bytes
 
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
@@ -31,60 +28,60 @@ class ReplaceSaveBrowserTests(unittest.TestCase):
         choosing.value.set_files(path)
         expect(self.page.locator('#exit-title')).to_have_text('载入前是否保存实验？')
 
-    def old_archive(self):
-        name = fixtures.install_legacy(self, 'alpha')
-        # Build one actual old-protocol archive, then use its visible viewer.
-        app = self.server.app
-        with self.server.app_lock:
-            app.open(dict(experiment=name))
-            lab = app.lab
-            app.request('/api/action', dict(session=lab.id, action='start', duration=2))
-            self.now = 1
-            app.request('/api/action', dict(session=lab.id, action='save', exit=False))
-            identity = lab.archive_id
-            original = deepcopy(app.store.read(identity))
-            app.lab = None
-        response = self.page.request.post(self.url + '/api/open', data={'archive': identity})
-        self.assertTrue(response.ok, response.text())
-        self.page.goto(self.url + '/lab/' + name + '/#instrument')
-        expect(self.page.locator('#plot')).to_be_visible()
+    def test_save_before_replacement_reopens_the_downloaded_session(self):
+        self.enter('alpha')
+        fixtures.start_collection(self, 2)
+        self.now = 1
+        expect(self.page.locator('#exposure')).to_have_text('1 s')
+        fixtures.measurement_operation(self.page, 'save')
         self.page.get_by_role('tab', name='谱分析', exact=True).click()
         self.page.locator('#first').fill('12')
         self.page.locator('#last').fill('34')
         self.page.locator('#roi button').click()
         expect(self.page.locator('#roi-result')).to_contain_text('ROI 12–34')
-        return identity, original
-
-    def test_historical_save_before_replacement_reopens_copy_and_preserves_source(self):
-        identity, original = self.old_archive()
-        copied_id = self.server.app.lab.archive_id
+        before = self.state()
         self.replacement()
-        self.page.locator('#save-exit').click()
-        expect(self.page.locator('#lab-title')).to_contain_text('β')
-        app = self.server.app
-        self.assertEqual(app.store.read(identity), original)
-        reopened = Application(app.definitions, self.folder.name, lambda: self.now)
-        state = reopened.open(dict(archive=copied_id))
-        self.assertEqual(state['analysis']['roi'], [12, 34])
-        self.assertEqual(state['product'], original['product'])
-
-    def test_failed_save_can_return_and_discard_does_not_create_copy(self):
-        identity, original = self.old_archive()
-        lab = self.server.app.lab
-        self.replacement()
-        with patch.object(self.server.app.store, 'write', side_effect=OSError('archive disk failed')):
+        with self.page.expect_download() as downloading:
             self.page.locator('#save-exit').click()
-            expect(self.page.locator('#exit-error')).to_contain_text('archive disk failed')
-        self.assertIs(self.server.app.lab, lab)
+        path = Path(self.folder.name, 'before-replacement.nuclemu')
+        downloading.value.save_as(path)
+        self.assertEqual(self.state()['id'], before['id'])
+        doc = load_package(path)
+        self.assertEqual(doc['analysis']['mca']['roi'], [12, 34])
+        self.assertEqual(doc['rounds'][0]['exposure_s'], 1)
+        self.page.locator('#exit-after-download').click()
+        expect(self.page.locator('#lab-title')).to_contain_text('β')
+        self.assertNotEqual(self.state()['id'], before['id'])
+
+        self.page.locator('#menu-file').click()
+        self.page.locator('#leave').click()
+        self.page.locator('#discard').click()
+        expect(self.page.locator('#catalog')).to_be_visible()
+        fixtures.open_package(self, path)
         self.assertEqual(self.state()['analysis']['roi'], [12, 34])
+        self.assertEqual([s['exposure_s'] for s in self.state()['snapshots']], [1])
+
+    def test_failed_download_can_return_then_discard_before_replacement(self):
+        self.enter('alpha')
+        fixtures.start_collection(self, 2)
+        self.now = 1
+        expect(self.page.locator('#exposure')).to_have_text('1 s')
+        before = self.state()
+        self.replacement()
+        self.page.route('**/api/download', lambda route: route.fulfill(
+            status=500, json={'error': 'controlled download failure'}))
+        self.page.locator('#save-exit').click()
+        expect(self.page.locator('#exit-error')).to_contain_text('controlled download failure')
+        self.assertEqual(self.state()['product'], before['product'])
+        self.assertEqual(self.state()['id'], before['id'])
         self.page.locator('#cancel').click()
         expect(self.page.locator('#confirm')).not_to_be_visible()
+        self.assertTrue(self.state()['running'])
         self.replacement()
         self.page.locator('#discard').click()
         expect(self.page.locator('#lab-title')).to_contain_text('β')
-        archives = [r for r in self.server.app.store.list() if r['kind'] == 'archive']
-        self.assertEqual([r['id'] for r in archives], [identity])
-        self.assertEqual(self.server.app.store.read(identity), original)
+        self.assertNotEqual(self.state()['id'], before['id'])
+        self.assertEqual(self.state()['snapshots'], [])
 
     def test_modern_replacement_download_cancel_keeps_the_original_session(self):
         self.enter('alpha')
@@ -112,4 +109,3 @@ class ReplaceSaveBrowserTests(unittest.TestCase):
         self.assertEqual(self.state()['id'], before['id'])
         self.assertTrue(self.state()['running'])
         self.assertEqual(self.state()['snapshots'], before['snapshots'])
-        self.assertEqual(self.server.app.catalog()['archives'], [])

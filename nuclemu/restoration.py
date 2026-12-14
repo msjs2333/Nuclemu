@@ -2,11 +2,14 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from math import isclose, isfinite
 from types import MappingProxyType
 
-from .acquisition import ConfigurationChange, RoundInfo, SettingChange, Snapshot, TargetChange, InstrumentWindow, WindowChange
+from .acquisition import (ConfigurationChange, InstrumentWindow, RoundInfo, SettingChange, Snapshot,
+                          TargetChange, WindowChange, _check_snapshot_binding, _window_deadline)
 from .core import Measurement, SignalBinding
+from .responses import response_id
 
 
 def _number(value, label, *, positive=False):
@@ -47,8 +50,34 @@ def _changes(items, exposure, start, end, *, outputs=False):
     return tuple(result)
 
 
+def _snapshot_part(row, snapshot, device, signal):
+    if (not isinstance(row, Measurement) or type(row.acquisition) is not int
+            or row.acquisition != snapshot.acquisition or row.readings.keys() != {device.id}):
+        raise ValueError("Imported snapshot part has the wrong instrument or round")
+    start, end = _number(row.start_s, "part start"), _number(row.end_s, "part end")
+    if not start < end or (row.origin is None and end > snapshot.time_s):
+        raise ValueError("Imported snapshot part exceeds its capture time or has invalid exposure")
+    if row.origin is not None and (not isinstance(row.origin, str) or not row.origin):
+        raise ValueError("Imported measurement origin must be a nonempty source identity")
+    if (not isinstance(row.signal, SignalBinding) or row.signal.input != signal.input
+            or device.id not in row.signal.consumers
+            or (snapshot.source is None and row.origin is None and row.signal != signal)):
+        raise ValueError("Imported signal provenance does not match the measured instrument input")
+    values = tuple(row.readings[device.id])
+    if len(values) != device.channels or any(type(v) is not int or v < 0 for v in values):
+        raise ValueError("Imported snapshot part has invalid channel counts")
+    settings = _values(row.settings)
+    if not set(device.calibration_parameters) <= settings.keys():
+        raise ValueError("Imported snapshot part omits calibration conditions")
+    return replace(row, settings=settings, readings=MappingProxyType({device.id: values}))
+
+
 def load_history(experiment, time_s, rounds, snapshots, history):
     devices = {d.id: d for d in experiment.devices}
+    responses = {o.id: response_id(o.response) for o in experiment.outputs}
+    inputs = {d.input for d in devices.values()}
+    signals = {source: SignalBinding(source, tuple(d.id for d in devices.values() if d.input == source))
+               for source in inputs}
     imported_rounds, by_round = [], {}
     for info in rounds:
         if not isinstance(info, RoundInfo) or info.device not in devices:
@@ -58,7 +87,7 @@ def load_history(experiment, time_s, rounds, snapshots, history):
         end = time_s if info.end_s is None else _number(info.end_s, "round end")
         exposure = _number(info.exposure_s, "round exposure")
         loaded = _number(info.loaded_exposure_s, "loaded exposure")
-        if loaded > exposure or (loaded and not isinstance(info.loaded_source, str)):
+        if loaded > exposure or (loaded and (not isinstance(info.loaded_source, str) or not info.loaded_source)):
             raise ValueError("Imported loaded exposure requires a source identity")
         if not start <= end <= time_s or exposure - loaded > end - start + 1e-9:
             raise ValueError("Imported round exposure is outside its laboratory interval")
@@ -115,6 +144,7 @@ def load_history(experiment, time_s, rounds, snapshots, history):
         if not isinstance(item, Snapshot) or item.device not in devices:
             raise ValueError("Imported snapshot belongs to an unknown instrument")
         _positive_int(item.id, "snapshot id")
+        _positive_int(item.acquisition, "snapshot round")
         if item.id in ids:
             raise ValueError("Duplicate imported snapshot id")
         ids.add(item.id)
@@ -125,65 +155,53 @@ def load_history(experiment, time_s, rounds, snapshots, history):
         _number(item.time_s, "snapshot time")
         if item.time_s > time_s or item.exposure_s > info.exposure_s + 1e-9:
             raise ValueError("Imported snapshot exceeds the saved round")
-        channels = devices[item.device].channels
-        if len(item.counts) != channels or any(type(v) is not int or v < 0 for v in item.counts):
+        device = devices[item.device]
+        _check_snapshot_binding(item, device, response=responses[device.input])
+        channels = device.channels
+        signal = signals[device.input]
+        if any(type(v) is not int or v < 0 for v in item.counts):
             raise ValueError("Imported snapshot has invalid cumulative counts")
         totals, exposure, previous = [0] * channels, 0, {}
         segments = []
         for row in item.segments:
-            if (not isinstance(row, Measurement) or row.acquisition != item.acquisition
-                    or row.readings.keys() != {item.device}):
-                raise ValueError("Imported snapshot segment has the wrong instrument or round")
-            start, end = _number(row.start_s, "segment start"), _number(row.end_s, "segment end")
-            origin = row.origin
-            if row.signal is not None and (not isinstance(row.signal, SignalBinding)
-                                          or item.device not in row.signal.consumers):
-                raise ValueError("Imported signal provenance does not include the measured instrument")
-            if origin is not None and (not isinstance(origin, str) or not origin):
-                raise ValueError("Imported measurement origin must be a nonempty source identity")
-            if not previous.get(origin, 0) <= start < end or (origin is None and end > item.time_s):
+            row = _snapshot_part(row, item, device, signal)
+            if row.start_s < previous.get(row.origin, 0):
                 raise ValueError("Imported snapshot segments overlap or exceed the capture time")
-            values = tuple(row.readings[item.device])
-            if len(values) != channels or any(type(v) is not int or v < 0 for v in values):
-                raise ValueError("Imported snapshot has invalid channel counts")
+            values = row.readings[item.device]
             totals = [a + b for a, b in zip(totals, values)]
-            exposure += end - start
-            previous[origin] = end
-            segments.append(Measurement(start, end, _values(row.settings),
-                                        MappingProxyType({item.device: values}), row.acquisition, origin, row.signal))
+            exposure += row.exposure_s
+            previous[row.origin] = row.end_s
+            segments.append(row)
         if tuple(totals) != tuple(item.counts) or not isclose(exposure, item.exposure_s, rel_tol=1e-10, abs_tol=1e-12):
             raise ValueError("Imported snapshot totals or exposure do not match its segments")
         prefix = _number(item.window_prefix_exposure_s, "unknown-window prefix exposure")
         prefix_counts = tuple(item.window_prefix_counts) if prefix else (0,) * channels
-        if (prefix > item.exposure_s or len(prefix_counts) != channels
+        if (prefix > item.exposure_s or (not prefix and item.window_prefix_counts)
+                or len(prefix_counts) != channels
                 or any(type(v) is not int or v < 0 or v > total for v, total in zip(prefix_counts, item.counts))):
             raise ValueError("Imported unknown-window prefix has invalid exposure or counts")
         windows, window_counts, last_exposure = [], list(prefix_counts), prefix
+        deadline = Decimal(str(prefix))
         for number, window in enumerate(item.windows, 1):
             if (not isinstance(window, InstrumentWindow) or window.device != item.device
-                    or window.acquisition != item.acquisition or type(window.number) is not int
-                    or window.number != number or type(window.complete) is not bool):
+                    or type(window.acquisition) is not int or window.acquisition != item.acquisition
+                    or type(window.number) is not int or window.number != number
+                    or (not window.complete and number != len(item.windows))):
                 raise ValueError("Imported instrument window has invalid identity")
             a = _number(window.start_exposure_s, "window start exposure")
             b = _number(window.end_exposure_s, "window end exposure", positive=True)
-            if window.window_s is not None:
-                _number(window.window_s, "instrument window length", positive=True)
-                if b-a > window.window_s + 1e-10:
-                    raise ValueError("Imported window exposure exceeds its configured length")
-            if not isclose(a, last_exposure, abs_tol=1e-10) or not a < b <= item.exposure_s + 1e-10:
+            deadline = _window_deadline(deadline, b, window.window_s, window.complete)
+            if not isclose(a, last_exposure, abs_tol=1e-10):
                 raise ValueError("Imported instrument window exposure is not continuous")
             if len(window.counts) != channels or any(type(v) is not int or v < 0 for v in window.counts):
                 raise ValueError("Imported instrument window has invalid counts")
             part_counts, part_exposure, parts = [0] * channels, 0, []
             for part in window.parts:
-                if part.acquisition != item.acquisition or part.readings.keys() != {item.device}:
-                    raise ValueError("Imported instrument window part has invalid identity")
-                values = tuple(part.readings[item.device])
-                if len(values) != channels or any(type(v) is not int or v < 0 for v in values) or part.end_s <= part.start_s:
-                    raise ValueError("Imported instrument window part has invalid counts or exposure")
+                part = _snapshot_part(part, item, device, signal)
+                values = part.readings[item.device]
                 part_counts = [x+y for x,y in zip(part_counts, values)]
                 part_exposure += part.exposure_s
-                parts.append(replace(part, settings=_values(part.settings), readings=MappingProxyType({item.device: values})))
+                parts.append(part)
             if tuple(part_counts) != tuple(window.counts) or not isclose(part_exposure, b-a, abs_tol=1e-10):
                 raise ValueError("Imported instrument window totals do not match its parts")
             window_counts = [x+y for x,y in zip(window_counts, window.counts)]

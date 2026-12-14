@@ -38,8 +38,7 @@ def act(lab, data):
         snapshots = lab.work.session.snapshot_group(devices, cache=False)
         # Capture the applicable calibration as well as counts and exposure.
         # Unsaved calibrations still do not create records implicitly.
-        calibrations = {d: (lab._live_calibrations.get(d) if d in lab._saved_calibration_devices
-                           else lab.work.lab.calibrations.get(d)) for d in devices}
+        calibrations = {device: lab.live_calibration(device) for device in devices}
         by_device = {s.device: s for s in snapshots}
         lab._pending_snapshot = dict(token=uuid4().hex, component=data['component'], devices=devices,
             acquisitions={d: lab.work.session.instrument(d).acquisition for d in devices},
@@ -55,8 +54,6 @@ def act(lab, data):
     lab.work.session.cache_snapshots(pending['devices'], pending['snapshots'],
         writer=stage_writer(lab, pending['devices'], data['title'], staged,
                             calibrations=pending['calibrations'], calibration_items=pending['calibration_items']))
-    lab.exchange.document = staged[0]
-    lab.work.bind_source(staged[0]['id'])
-    lab._decoded_items.clear()
+    lab.publish_exchange(staged[0])
     lab._pending_snapshot = None
     lab.edits += 1

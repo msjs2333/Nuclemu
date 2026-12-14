@@ -4,7 +4,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from .exchange import (bind_calibration, capture_session, link_measurements,
-                       native_snapshot_id, rename_record, validate_record_name)
+                       native_snapshot_id, rename_record, validate_document, validate_record_name)
 from .web_exchange import WebExchange
 
 
@@ -39,40 +39,39 @@ def validate_action(lab, data):
     return devices
 
 
+def bind_snapshot_calibration(doc, snapshot, calibration, loaded):
+    if calibration is None or not all(calibration.applies_to(segment.settings) for segment in snapshot.segments):
+        return
+    document = calibration.document()
+    candidates = [item for item in reversed(doc['items'])
+                  if item['kind'] == 'calibration' and item['document'] == document]
+    saved = next((item for item in candidates if item['id'] == loaded.get(snapshot.device)),
+                 next(iter(candidates), None))
+    if saved:
+        bind_calibration(doc, native_snapshot_id(doc, snapshot), saved['id'])
+
+
 def stage_writer(lab, devices, title, staged, *, calibrations=None, calibration_items=None):
     def write(snapshots):
         try:
-            if lab.cache_writer is not None:
-                for snapshot in snapshots:
-                    lab.cache_writer(snapshot)
             doc = capture_session(lab.work.session, lab.exchange.document,
                                   definition=lab.info, device=lab.work.device.id,
                                   additional_snapshots=snapshots)
-            exchange = WebExchange(doc)
-            doc = exchange.refresh(lab.work.session, device=lab.work.device.id,
-                definition=lab.info, product=lab.work.product(), analysis=lab.analysis,
-                item_indices=getattr(lab.work.lab.view, 'item_indices', None),
-                preserved_analysis=getattr(lab, 'portable_preserved_analysis', None),
-                identity_analysis=lab.saved_analysis)
+            doc = lab.refresh_exchange(WebExchange(doc))
             identities = [native_snapshot_id(doc, s) for s in snapshots]
             if len(devices) > 1:
                 link_measurements(doc, identities, title, members=devices)
-            else:
+            elif title is not None:
                 rename_record(doc, identities[0], title)
+            loaded = lab._loaded_calibration_items if calibration_items is None else calibration_items
             for snapshot in snapshots:
                 calibration = (calibrations.get(snapshot.device) if calibrations is not None else
-                    lab._live_calibrations.get(snapshot.device)
-                    if snapshot.device in lab._saved_calibration_devices
-                    else lab.work.lab.calibrations.get(snapshot.device))
-                if calibration is None or not all(calibration.applies_to(s.settings) for s in snapshot.segments):
-                    continue
-                candidates = [i for i in reversed(doc['items']) if i['kind'] == 'calibration'
-                              and i['document'] == calibration.document()]
-                loaded = lab._loaded_calibration_items if calibration_items is None else calibration_items
-                saved = next((i for i in candidates if i['id'] == loaded.get(snapshot.device)),
-                             next(iter(candidates), None))
-                if saved:
-                    bind_calibration(doc, native_snapshot_id(doc, snapshot), saved['id'])
+                               lab.live_calibration(snapshot.device))
+                bind_snapshot_calibration(doc, snapshot, calibration, loaded)
+            validate_document(doc)
+            if lab.cache_writer is not None:
+                for snapshot in snapshots:
+                    lab.cache_writer(snapshot)
             staged.append(doc)
         finally:
             lab.sync()
@@ -106,9 +105,7 @@ def act(lab, data):
             if all(session.pending_clear(d) is None for d in devices):
                 lab._group_clear = None
     if staged:
-        lab.exchange.document = staged[0]
-        lab.work.bind_source(staged[0]['id'])
-        lab._decoded_items.clear()
+        lab.publish_exchange(staged[0])
     lab.edits += 1
 
 

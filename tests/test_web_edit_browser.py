@@ -12,12 +12,13 @@ if fixtures.sync_playwright:
 
 
 MULTI = """
-from nuclemu.core import Component, Device, Experiment, Parameter
+from nuclemu.core import Component, Device, Experiment, Parameter, SignalOutput
 EXPERIMENT = Experiment('edit-review', '参数编辑', '',
     (Parameter('gain', '增益', '', 1, 1, 8, True),
      Parameter('threshold', '阈值', '', 1, 1, 8, True)),
-    (Device('counter', 'counter', '计数器'),),
+    (Device('counter', 'counter', '计数器', input='counter'),),
     lambda settings, start, end, rng: {'counter': [round((end-start)*20)]},
+    outputs=(SignalOutput('counter', '计数输入'),),
     components=(Component('controls', 'electronics', '电子学', parameters=('gain', 'threshold')),
                 Component('other', 'electronics', '阈值部件', parameters=('threshold',)),
                 Component('meter', 'instrument', '计数器', device='counter')))
@@ -69,11 +70,8 @@ class WebEditBrowserTests(unittest.TestCase):
         self.assertEqual(pending.value.request.post_data_json['values'], {'gain': 2})
         self.assertEqual(self.state()['settings'], {'gain': 2, 'threshold': 3})
         release()
-        self.exit_dialog(self.page)
-        self.page.locator('#save-exit').click()
-        expect(self.page.locator('#catalog')).to_be_visible()
-        fixtures.open_legacy_archive(self)
-        expect(self.page.locator('#workspace')).to_be_visible()
+        path = fixtures.save_and_exit(self, 'edited.nuclemu')
+        fixtures.open_package(self, path)
         self.assertEqual(self.state()['settings'], {'gain': 2, 'threshold': 3})
 
     def test_local_gain_merges_remote_threshold_before_poll(self):

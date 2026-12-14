@@ -1,4 +1,4 @@
-"""Input and response provenance survives changing containers, never guessed."""
+"""Saved response contracts stay attached to readings across containers."""
 
 from copy import deepcopy
 from dataclasses import replace
@@ -8,13 +8,14 @@ import unittest
 
 from nuclemu.core import Device, Experiment, Session, SignalOutput
 from nuclemu.exchange import (capture_session, decode_measurement, export_item, import_item,
-    load_item, load_package, measurement_response_context, package_bytes, validate_document)
+    load_item, load_package, package_bytes, reopen_session, validate_document)
+from nuclemu.responses import response_id
 
 
-OLD = Experiment('response', 'Response', '', (), (Device('a', 'counter', 'A', input='out'),),
-    lambda settings, start, end, rng: {'out': (round(10*(end-start)),)},
-    outputs=(SignalOutput('out', 'Output', response='old fixed response'),))
-CURRENT = replace(OLD, outputs=(replace(OLD.outputs[0], response='current fixed response'),))
+FORMER = Experiment('response', 'Response', '', (), (Device('a', 'counter', 'A', input='out'),),
+    lambda settings, start, end, rng: {'out': (round(10 * (end - start)),)},
+    outputs=(SignalOutput('out', 'Output', response='former fixed response'),))
+CURRENT = replace(FORMER, outputs=(replace(FORMER.outputs[0], response='current fixed response'),))
 
 
 def saved(course):
@@ -27,50 +28,83 @@ def saved(course):
 
 
 class MeasurementResponseContextTests(unittest.TestCase):
-    def test_old_native_contract_survives_import_and_actual_reexport_files(self):
-        original = saved(OLD)
-        self.assertEqual(original['items'][0]['response_context'], dict(input='out', response='old fixed response'))
-        original['items'][0].pop('response_context')
+    def test_changed_response_is_record_only_and_survives_import_and_reexport(self):
+        original = saved(FORMER)
+        item = original['items'][0]
+        context = dict(input='out', response=response_id(FORMER.outputs[0].response))
+        self.assertEqual(item['response_context'], context)
         with TemporaryDirectory() as folder:
             for fmt in ('json', 'csv', 'nuclemu'):
                 with self.subTest(format=fmt):
-                    raw = package_bytes(original) if fmt == 'nuclemu' else export_item(original, original['items'][0]['id'], fmt)
-                    path = Path(folder) / ('old.' + fmt)
-                    path.write_bytes(raw)
+                    path = Path(folder) / ('former.' + fmt)
+                    path.write_bytes(package_bytes(original) if fmt == 'nuclemu'
+                                     else export_item(original, item['id'], fmt))
                     source = load_package(path) if fmt == 'nuclemu' else load_item(path)
+                    with self.assertRaises(ValueError):
+                        decode_measurement(path, CURRENT, 'a')
+                    record = decode_measurement(path, CURRENT, 'a', purpose='record')
+                    self.assertEqual(record.source, item['source'])
+                    self.assertEqual(record.snapshot.response, context['response'])
+                    with self.assertRaises(ValueError):
+                        Session(CURRENT).load_measurement('a', record.snapshot)
+                    if fmt == 'nuclemu':
+                        with self.assertRaises(ValueError):
+                            reopen_session(source, CURRENT)
                     target = capture_session(Session(CURRENT))
-                    identity = import_item(target, source, source['items'][0]['id'])
+                    identity = import_item(target, source, item['id'])
+                    self.assertEqual(load_package(package_bytes(target))['items'][0]['response_context'], context)
                     for out_fmt in ('json', 'csv'):
-                        path = Path(folder) / ('reexported.' + out_fmt)
-                        path.write_bytes(export_item(target, identity, out_fmt))
-                        item = load_item(path)['items'][0]
-                        self.assertEqual(measurement_response_context(item, target['definition'], target['id']),
-                                         dict(input='out', response='old fixed response'))
+                        reexport = Path(folder) / ('reexported.' + out_fmt)
+                        reexport.write_bytes(export_item(target, identity, out_fmt))
+                        restored = load_item(reexport)['items'][0]
+                        self.assertEqual(restored['source'], item['source'])
+                        self.assertEqual(restored['response_context'], context)
+                        self.assertEqual(restored['document'], item['document'])
+                        with self.assertRaises(ValueError):
+                            decode_measurement(reexport, CURRENT, 'a')
+                        reference = decode_measurement(reexport, CURRENT, 'a', purpose='record')
+                        self.assertEqual((reference.snapshot.counts, reference.snapshot.exposure_s), ((10,), 1))
 
-    def test_foreign_unknown_and_mixed_loaded_prefix_never_infer_current_response(self):
-        source = saved(OLD)
-        source['items'][0].pop('response_context')
+    def test_missing_or_conflicting_response_is_never_inferred_for_continuation(self):
+        source = saved(FORMER)
         target = capture_session(Session(CURRENT))
-        target['items'] = deepcopy(source['items'])
-        item = target['items'][0]
-        self.assertIsNone(measurement_response_context(item, target['definition'], target['id']))
-        for fmt in ('json', 'csv'):
-            self.assertNotIn('response_context', load_item(export_item(target, item['id'], fmt))['items'][0])
-        s = Session(CURRENT)
-        s.load_measurement('a', decode_measurement(source, CURRENT, 'a').snapshot)
-        s.set_output('out', True)
-        s.start(device='a')
-        s.advance(1)
-        s.snapshot('a')
-        self.assertNotIn('response_context', capture_session(s)['items'][0])
+        identity = import_item(target, source, source['items'][0]['id'])
+        del target['items'][0]['response_context']
+        with self.assertRaises(ValueError):
+            decode_measurement(target, CURRENT, 'a', identity)
+
+        forged = deepcopy(source)
+        forged['items'][0]['response_context']['response'] = response_id(CURRENT.outputs[0].response)
+        with self.assertRaises(ValueError):
+            decode_measurement(forged, CURRENT, 'a')
 
     def test_malformed_context_is_rejected_at_file_boundary(self):
-        for context in (None, {}, {'input': 'out', 'response': 1}, {'input': '', 'response': 'known'}):
+        for context in (None, {}, {'input': 'out', 'response': 1},
+                        {'input': '', 'response': response_id('known')},
+                        {'input': 'out', 'response': CURRENT.outputs[0].response}):
             with self.subTest(context=context):
-                doc = saved(OLD)
+                doc = saved(CURRENT)
                 doc['items'][0]['response_context'] = context
-                with self.assertRaisesRegex(ValueError, 'response context'):
+                with self.assertRaisesRegex(ValueError, 'response'):
                     validate_document(doc)
+
+    def test_plaintext_response_in_a_current_format_is_rejected(self):
+        doc = saved(FORMER)
+        item = doc['items'][0]
+        plaintext = FORMER.outputs[0].response
+        identifier = response_id(plaintext).encode('utf-8')
+        for fmt in ('json', 'csv'):
+            payload = export_item(doc, item['id'], fmt)
+            self.assertEqual(payload.count(identifier), 2)
+            before, between, after = payload.split(identifier)
+            raw = plaintext.encode('utf-8')
+            for invalid in (before + raw + between + identifier + after,
+                            before + identifier + between + raw + after):
+                with self.subTest(format=fmt), self.assertRaisesRegex(ValueError, 'signal output|response'):
+                    load_item(invalid)
+        doc['definition']['outputs'][0]['response'] = plaintext
+        with self.assertRaisesRegex(ValueError, 'signal output|response'):
+            package_bytes(doc)
 
 
 if __name__ == '__main__':

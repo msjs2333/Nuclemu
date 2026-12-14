@@ -50,7 +50,7 @@ class ExitTransactionTests(unittest.TestCase):
         token = self.call('freeze')['confirmation_id']
         lab = self.app.lab
         document = deepcopy(lab.exchange.document)
-        with patch.object(lab.exchange, 'download_package', side_effect=OSError('download failed')):
+        with patch('nuclemu.web_exchange.package_download', side_effect=OSError('download failed')):
             with self.assertRaises(OSError):
                 self.app.request('/api/download', dict(session=lab.id, scope='experiment'))
         self.assertEqual(lab.exchange.document['items'], document['items'])

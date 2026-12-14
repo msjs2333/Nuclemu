@@ -32,10 +32,9 @@ dpkg -i "$artifacts/nuclemu_0.0.1-0_amd64.deb"
 test "$(dpkg-query -W -f='${Version}' nuclemu)" = 0.0.1-0
 headless /usr/bin/nuclemu "$evidence/installed-candidate0"
 student sh -c 'mkdir -p "$HOME/.nuclemu" "$HOME/Documents/Lab files"; printf "%s\n" "{\"port\":18861,\"open_browser\":false}" > "$HOME/.nuclemu/launcher.json"'
-student cp "$samples/AEL.nuclemu" '/home/student/Documents/Lab files/AEL.nuclemu'
-student cp "$samples/BABS.nuclemu" '/home/student/Documents/Lab files/BABS.nuclemu'
-student cp "$evidence/installed-candidate0/COMP.nuclemu" '/home/student/Documents/Lab files/COMP.nuclemu'
-student cp "$evidence/installed-candidate0/RUTH.nuclemu" '/home/student/Documents/Lab files/RUTH.nuclemu'
+for name in AEL BABS RCS COMP RUTH; do
+    student cp "$samples/$name.nuclemu" "/home/student/Documents/Lab files/$name.nuclemu"
+done
 sha256sum /home/student/.nuclemu/launcher.json /home/student/Documents/'Lab files'/*.nuclemu > "$evidence/user-before.sha256"
 
 dpkg -i "$artifacts/nuclemu_0.0.1-1_amd64.deb"

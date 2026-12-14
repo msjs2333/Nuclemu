@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from copy import deepcopy
+import json
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -108,6 +109,26 @@ class MeasurementConfirmationTests(unittest.TestCase):
         self.assertEqual(self.session.settings['rate'], 20)
         with self.assertRaisesRegex(ValueError, '过期'):
             self.load(pending, overwrite=True)
+
+    def test_version_one_item_rejection_keeps_existing_confirmation_and_measurements(self):
+        original = self.raw
+        pending = self.inspect()
+        old = json.loads(original)
+        old["format"] = "nuclemu.item/1"
+        for device in old["definition"]["devices"]:
+            device.pop("axis")
+        for item in old["items"]:
+            item["document"]["format"] = "nuclemu.measurement/1"
+            for device in item["document"]["devices"].values():
+                for key in ("axis", "unit", "time_unit"):
+                    device.pop(key)
+        before = self.current()
+        self.raw = json.dumps(old).encode()
+        with self.assertRaisesRegex(ValueError, "format"):
+            self.inspect()
+        self.assertEqual(self.current(), before)
+        self.load(pending)
+        self.assertEqual(self.session.instrument("a").readable_exposure_s, 2)
 
     def test_empty_target_confirmation_cannot_replace_started_round(self):
         pending = self.inspect()

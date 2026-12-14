@@ -92,7 +92,7 @@ class AcquisitionReviewTests(unittest.TestCase):
         w.advance(1)
         saved = w.snapshot()
         before = w.session.records.copy(), w.session._rng.getstate(), w.lab.selected
-        cal = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6)
+        cal = Calibration("alpha", "mca", 1024, 0, 0, 1000, 6, quantity="energy", unit="MeV")
         result = w.readout_snapshot(saved, 850, 900, calibration=cal)
         self.assertEqual((result["counts"], result["exposure_s"]), (221, 3))
         self.assertEqual([sum(p.readings["mca"]) for p in saved.segments], [153, 68])
@@ -173,7 +173,8 @@ class AcquisitionReviewTests(unittest.TestCase):
         self.assertEqual(second.random_stream["generation"], 2)
         legacy = deepcopy(doc)
         legacy.pop("random_stream")
-        self.assertEqual(reopen_session(legacy, s.experiment).random_stream["generation"], 1)
+        with self.assertRaisesRegex(ValueError, "random stream"):
+            reopen_session(legacy, s.experiment)
 
     def test_clear_cancel_and_failed_writer_at_five_point_five_export_and_reopen(self):
         for failure in (False, True):

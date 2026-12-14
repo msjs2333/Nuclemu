@@ -1,24 +1,12 @@
-"""Independent repeats retain Poisson statistics and strict historical modes."""
+"""Independent repeats retain Poisson statistics and explicit bindings."""
 
-from copy import deepcopy
 from random import Random
 from statistics import mean, variance, correlation
 import unittest
 
 from examples.beta_window_rows import acquire, rows
-from nuclemu.catalog import describe
 from nuclemu.core import Session
-from nuclemu.exchange import capture_session, reopen_session
 from nuclemu.experiments import beta
-
-
-def shared_info():
-    info = describe(beta.EXPERIMENT)
-    info['outputs'] = info['outputs'][:1]
-    info['outputs'][0]['response'] = beta.LEGACY_SHARED_RESPONSE
-    for device in info['devices']:
-        device['input'] = beta.DETECTOR_OUTPUT
-    return info
 
 
 class IndependentBetaTests(unittest.TestCase):
@@ -51,36 +39,13 @@ class IndependentBetaTests(unittest.TestCase):
             self.assertEqual(s.instrument(device).exposure_s, 3)
             self.assertEqual(s.instrument_windows(device)[-1].counts, (0,))
 
-    def test_historical_selector_does_not_accept_unknown_physical_response(self):
-        info = shared_info()
-        old = beta.restore_definition(info)
-        self.assertIsNone(old.restore_definition)
-        self.assertEqual(len(old.outputs), 1)
-        for key, value in (('response', 'Different physical response'), ('channels', 2), ('unit', 'keV')):
-            bad = deepcopy(info)
-            bad['outputs'][0][key] = value
-            self.assertIs(beta.restore_definition(bad), NotImplemented)
-            s = Session(old, seed=187)
-            doc = capture_session(s)
-            doc['definition'] = bad
-            with self.assertRaises(ValueError):
-                reopen_session(doc, beta.EXPERIMENT)
-
-    def test_historical_single_window_without_foil_spec_uses_original_thickness(self):
-        info = shared_info()
-        info['devices'] = info['devices'][:1]
-        info['parameters'] = [p for p in info['parameters'] if p['key'] != 'foil_spec_um']
-        old = beta.restore_definition(info)
-        self.assertIsNot(old, beta.EXPERIMENT)
-        self.assertEqual([d.id for d in old.devices], ['counter'])
+    def test_beta_model_uses_the_declared_foil_specification(self):
         settings = dict(source_present=1, foil_count=4)
-        self.assertEqual(beta.expected_rates(settings), beta.expected_rates(dict(settings, foil_spec_um=100)))
-        s = Session(old)
-        s.set_output(beta.DETECTOR_OUTPUT, True)
-        s.start(1)
-        s.advance(1)
-        restored = reopen_session(capture_session(s), beta.EXPERIMENT)
-        self.assertEqual(len(restored.experiment.devices), 1)
+        thin = beta.expected_rates(dict(settings, foil_spec_um=50))
+        thick = beta.expected_rates(dict(settings, foil_spec_um=100))
+        self.assertAlmostEqual(thin["areal_density_g_cm2"], .054)
+        self.assertAlmostEqual(thick["areal_density_g_cm2"], .108)
+        self.assertGreater(thin["detector_cps"], thick["detector_cps"])
 
 
 if __name__ == '__main__':

@@ -6,13 +6,14 @@ from io import StringIO
 import json
 import math
 from random import Random
-from tempfile import TemporaryDirectory
 import unittest
 
 from examples.beta_windows import background_comparison, counts, dual_windows
 from nuclemu.catalog import describe
-from nuclemu.core import Device, Parameter, Session
-from nuclemu.experiments.beta import DETECTOR_OUTPUT, DETECTOR_OUTPUT_B, EXPERIMENT, LEGACY_SHARED_RESPONSE, expected_rates, particle_flow, sample_counts, restore_definition
+from nuclemu.core import Session
+from nuclemu.experiments.beta import (
+    DETECTOR_OUTPUT, DETECTOR_OUTPUT_B, EXPERIMENT, expected_rates, particle_flow, sample_counts,
+)
 from nuclemu.physics import AluminumFoil
 from nuclemu.results import MeasurementView, write_product
 
@@ -50,13 +51,13 @@ class BetaAcquisitionTests(unittest.TestCase):
 
     def test_known_input_and_offset_gates_explain_each_reading(self):
         # A dedicated ideal input checks routing, not random equality in class.
-        info = describe(EXPERIMENT)
-        info['outputs'] = info['outputs'][:1]
-        info['outputs'][0]['response'] = LEGACY_SHARED_RESPONSE
-        for device in info['devices']:
-            device['input'] = DETECTOR_OUTPUT
-        experiment = replace(restore_definition(info), model=lambda settings, start, end, rng:
-                             {DETECTOR_OUTPUT: (round(10 * (end - start)),)})
+        experiment = replace(
+            EXPERIMENT,
+            devices=tuple(replace(device, input=DETECTOR_OUTPUT) for device in EXPERIMENT.devices),
+            outputs=(replace(EXPERIMENT.outputs[0], response="Periodic test pulses"),),
+            components=(), connections=(),
+            model=lambda settings, start, end, rng: {DETECTOR_OUTPUT: (round(10 * (end - start)),)},
+        )
         s = Session(experiment, seed=42)
         s.set_output(DETECTOR_OUTPUT, True)
         s.start(5, device='counter')
@@ -145,35 +146,6 @@ class BetaAcquisitionTests(unittest.TestCase):
             self.assertAlmostEqual(reading['uncertainty'], math.sqrt(10571 / 7.25**2 + nb / tb**2))
         self.assertEqual(result['product'], product)
         self.assertEqual([s['counts'][0] for s in result['saved_windows']], [988, 10571, 448])
-
-    def test_legacy_beta_archive_reads_its_own_settings_and_single_instrument(self):
-        from nuclemu.web_session import WebLab
-        from nuclemu.web_store import ArchiveStore
-        old = replace(EXPERIMENT,
-            parameters=(Parameter('source_present', '测量模式', '', 1, 0, 1, True),
-                        Parameter('foil_count', '铝箔片数', '片', 0, 0, 24, True)),
-            devices=(Device('counter', 'counter', 'β 计数器'),),
-            outputs=(), components=(), connections=(),
-            model=lambda settings, start, end, rng:
-                {'counter': sample_counts(settings, start, end, rng)[DETECTOR_OUTPUT]})
-        info = describe(old)
-        info.pop('outputs', None)
-        info['devices'][0].pop('input', None)
-        with TemporaryDirectory() as folder:
-            store = ArchiveStore(folder)
-            lab = WebLab(old, info, 42, store, lambda: 0)
-            lab.work.configure({'foil_count': 4})
-            lab.work.start(1.25); lab.work.advance(1.25)
-            document = deepcopy(lab.document())
-            store.write('legacy-beta', 'archive', document)
-            restored = WebLab.read('legacy-beta', store, lambda: 100)
-            state = restored.state()
-            self.assertTrue(state['readonly'])
-            self.assertEqual(state['product'], document['product'])
-            self.assertEqual(state['settings'], {'source_present': 1, 'foil_count': 4})
-            self.assertNotIn('foil_spec_um', state['settings'])
-            self.assertEqual([d.id for d in restored.work.session.experiment.devices], ['counter'])
-            self.assertEqual(state['output_enabled'], {})
 
     def test_refresh_chunking_does_not_change_the_same_gate_timeline(self):
         def run(chunk):

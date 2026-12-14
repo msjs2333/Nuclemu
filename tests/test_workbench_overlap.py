@@ -241,6 +241,67 @@ class LoadedBackgroundOverlapTests(unittest.TestCase):
         self.assertEqual((suffix['net_rate'], suffix['uncertainty']),
                          net_count_rate(suffix['counts'], 1, background.counts[0], 3))
 
+    def saved_background_package(self):
+        session = Session(self.definition, seed=42)
+        session.set_output('beta_detector', True)
+        session.configure({'source_present': 0})
+        session.start(2, device='counter', window_s=.25)
+        session.advance(1.25)
+        background = session.snapshot('counter')
+        session.advance(.75)
+        session.snapshot('counter')
+        session.clear(device='counter')
+        session.configure({'source_present': 1, 'foil_count': 4})
+        session.start(2.5, device='counter')
+        session.advance(2.5)
+        sample = session.snapshot('counter')
+        self.assertEqual((background.exposure_s, sample.exposure_s), (1.25, 2.5))
+        document = capture_session(session)
+        reference, overlapping, selected = (item['id'] for item in document['items'])
+        document['analysis']['counter'] = dict(background=reference, selected=selected)
+        return document, reference, overlapping, selected, background, sample
+
+    def test_reopened_snapshots_use_background_provenance_and_exposure(self):
+        document, reference, overlapping, selected, background, sample = self.saved_background_package()
+        reopened = open_portable(package_bytes(document), {'beta': self.definition}, self.lab.store, lambda: 0)
+
+        def read(identity):
+            snapshot = reopened.saved_measurement(identity).snapshot
+            return reopened.work.readout_snapshot(snapshot)
+
+        self.assertTrue(read(reference)['background_reference'])
+        with self.assertRaisesRegex(ValueError, 'nonoverlapping'):
+            read(overlapping)
+        expected = net_count_rate(sample.counts[0], 2.5, background.counts[0], 1.25)
+        result = read(selected)
+        self.assertEqual((result['counts'], result['exposure_s']), (sample.counts[0], 2.5))
+        self.assertEqual((result['net_rate'], result['uncertainty']), expected)
+
+    def test_unbound_snapshot_cannot_inherit_the_receiving_sessions_identity(self):
+        self.work.set_output('beta_detector', True)
+        self.work.start(3, device='counter')
+        self.work.advance(3)
+        native = self.work.snapshot(device='counter')
+        self.work.set_background(0)
+        self.assertTrue(self.work.readout_snapshot(native)['background_reference'])
+        _, detached = self.source(seed=0)
+        self.assertEqual(detached, native)
+        with self.assertRaisesRegex(ValueError, 'source is unknown'):
+            self.work.readout_snapshot(detached)
+
+    def test_web_restores_net_rate_for_saved_selection_and_rejects_overlap(self):
+        document, reference, overlapping, _, background, sample = self.saved_background_package()
+        reopened = open_portable(package_bytes(document), {'beta': self.definition}, self.lab.store, lambda: 0)
+        readout = reopened.state()['readout']
+        self.assertEqual((readout.get('net_rate'), readout.get('uncertainty')),
+                         net_count_rate(sample.counts[0], 2.5, background.counts[0], 1.25))
+        reopened.act(dict(action='select', device='counter', item_id=overlapping))
+        state = reopened.state()
+        self.assertIsNone(state['readout'])
+        self.assertIn('同一段曝光', state['readout_error'])
+        reopened.act(dict(action='select', device='counter', item_id=reference))
+        self.assertTrue(reopened.state()['readout']['background_reference'])
+
 
 if __name__ == '__main__':
     unittest.main()

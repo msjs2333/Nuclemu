@@ -3,7 +3,9 @@
 from pathlib import Path
 import unittest
 import test_catalog_records_browser as fixtures
-import test_exchange_restore_definition as historical
+from dataclasses import replace
+
+from nuclemu.experiments.beta import EXPERIMENT as BETA
 
 if fixtures.sync_playwright:
     from playwright.sync_api import expect
@@ -47,7 +49,7 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
                 expect(self.page.locator('[data-experiment=' + course + ']')).to_be_visible()
 
     def test_external_course_keeps_connection_list(self):
-        _, course = historical.profiles()
+        course = replace(BETA, id='external-apparatus', connections=BETA.connections[:2])
         self.server.app.definitions[course.id] = course
         self.page.reload()
         self.enter(course.id)

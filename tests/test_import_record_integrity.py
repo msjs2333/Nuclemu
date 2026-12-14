@@ -92,7 +92,7 @@ class ImportRecordIntegrityTests(unittest.TestCase):
                         self.assertEqual(reopened.work.lab.view.item_indices[member], indices)
                         self.assertEqual([reopened.work.product()['segments'][i] for i in indices], items[member]['document']['segments'])
 
-    def test_companion_cannot_be_imported_as_a_legacy_single_but_true_single_can(self):
+    def test_companion_rejects_direct_import_and_standalone_record_can_import(self):
         with TemporaryDirectory() as folder:
             for suffix, raw, identity in self.sources(folder):
                 with self.subTest(format=suffix):
@@ -103,9 +103,17 @@ class ImportRecordIntegrityTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'whole|primary|整机'):
                         import_item(target, source, companion)
                     self.assertEqual(target, before)
-                    legacy = deepcopy(source)
-                    legacy['items'] = [legacy['items'][1]]
-                    imported = import_item(target, legacy, companion)
+                    session = Session(EXPERIMENT)
+                    session.start(1, device='counter_b')
+                    session.advance(1)
+                    session.snapshot('counter_b')
+                    standalone = capture_session(session)
+                    standalone_id = standalone['items'][0]['id']
+                    if suffix == 'nuclemu':
+                        standalone = load_package(package_bytes(standalone))
+                    else:
+                        standalone = load_item(export_item(standalone, standalone_id, suffix))
+                    imported = import_item(target, standalone, standalone_id)
                     self.assertEqual(target['items'][0]['id'], imported)
                     self.assertNotIn('group', target['items'][0])
                     self.assertEqual(target['items'][0]['document']['snapshot']['device'], 'counter_b')
