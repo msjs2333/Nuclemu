@@ -8,8 +8,10 @@ param(
     [Parameter(Mandatory)] [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
-$samples = 'AEL','BABS','RCS','COMP','RUTH'
 if ($env:COMPUTERNAME -ne $ExpectedComputerName) { throw 'Wrong test machine; refusing installation' }
+$recipes = (Get-Content -LiteralPath (Join-Path $FixtureDirectory 'recipes.json') -Raw -Encoding UTF8 |
+    ConvertFrom-Json).samples.PSObject.Properties
+$samples = @($recipes.Name)
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -ErrorAction Stop).FullName
 Start-Transcript -Path "$out/transcript.txt" | Out-Null
 $setupPath = (Resolve-Path -LiteralPath $Setup).Path
@@ -79,7 +81,7 @@ try {
     $preferences = "$env:USERPROFILE/.nuclemu/launcher.json"
     New-Item -ItemType Directory -Force (Split-Path $preferences) | Out-Null
     [IO.File]::WriteAllText($preferences, '{"port":54321,"open_browser":false}', [Text.UTF8Encoding]::new($false))
-    Copy-Item -LiteralPath "$data/AEL.nuclemu" -Destination "$app/student-file.nuclemu"
+    Copy-Item -LiteralPath "$data/$($samples[0]).nuclemu" -Destination "$app/student-file.nuclemu"
     $before = Profile-Hashes
     Check-Fixtures
     Install $setupPath 'upgrade' # Deliberately omit scope and directory.
@@ -96,9 +98,9 @@ try {
         if ($gui.HasExited -or (Get-Date) -gt $deadline) { throw 'Installed Start menu GUI did not become ready' }
         Start-Sleep -Milliseconds 100
     } while ($true)
-    $expectedCourses = @('alpha', 'beta', 'counting', 'compton', 'rutherford')
-    $actualCourses = @($catalog.experiments.id | Sort-Object)
-    if (($actualCourses -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
+    $expectedCourses = $recipes | ForEach-Object { "$($_.Name)=$($_.Value.course)" }
+    $actualCourses = $catalog.experiments | ForEach-Object { "$($_.short_code)=$($_.id)" }
+    if ((($actualCourses | Sort-Object) -join ',') -ne (($expectedCourses | Sort-Object) -join ',')) {
         throw "GUI installed catalog mismatch: $($actualCourses -join ',')"
     }
     $second = Start-Process "$app/nuclemu.exe" -ArgumentList 'serve','--gui' -WindowStyle Hidden -PassThru

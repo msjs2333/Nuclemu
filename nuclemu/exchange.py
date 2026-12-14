@@ -69,6 +69,12 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
     and calibration items stay in that document. Analysis references are item
     UUIDs, never live product indices.
     """
+    return validate_document(_capture_session(session, previous, definition=definition, device=device,
+                                              analysis=analysis, additional_snapshots=additional_snapshots))
+
+
+def _capture_session(session, previous, *, definition, device, additional_snapshots, analysis=None):
+    """Assemble a draft; validate once after resolving any Web analysis references."""
     current = describe(session.experiment)
     if previous is not None:
         _check_experiment_format(previous)
@@ -109,7 +115,6 @@ def capture_session(session, previous=None, *, definition=None, device=None, ana
             source=dict(package=doc["id"], item=identity), response_context=context,
             document=product))
         known.add(identity)
-    validate_document(doc)
     return doc
 
 
@@ -282,6 +287,11 @@ def _window_exposure(window):
     return elapsed or sum(p["end_s"] - p["start_s"] for p in window["parts"])
 
 
+def _channel_totals(parts, device):
+    rows = [part["readings"][device] for part in parts]
+    return rows[0] if len(rows) == 1 else list(map(sum, zip(*rows)))
+
+
 def _check_product(product, signal_input, native_signal=None):
     if not isinstance(product, dict) or product.get("format") != MEASUREMENT_FORMAT:
         raise ValueError("Unsupported Nuclemu measurement format")
@@ -367,13 +377,11 @@ def _check_product(product, signal_input, native_signal=None):
             part_product.pop("window_prefix", None)
             part_product["snapshot"] = dict(snapshot, exposure_s=_window_exposure(window))
             _check_product(part_product, signal_input, native_signal)
-            counts = [sum(p["readings"][snapshot["device"]][i] for p in window["parts"])
-                      for i in range(len(totals))]
+            counts = _channel_totals(window["parts"], device)
             if counts != window["counts"]:
                 raise ValueError("Window totals disagree with measured parts")
             totals = [a+b for a,b in zip(totals, counts)]
-        expected = [sum(p["readings"][snapshot["device"]][i] for p in product["segments"])
-                    for i in range(len(totals))]
+        expected = _channel_totals(product["segments"], device)
         if totals != expected or not isclose(end_exposure, snapshot["exposure_s"], abs_tol=1e-10):
             raise ValueError("Instrument windows disagree with saved measurement")
         remaining, suffix = prefix["exposure_s"], []
@@ -424,7 +432,8 @@ def _coalesce(rows):
     """Compare the two saved views without merging different source timelines."""
     merged = []
     for row in rows:
-        row = _copy(row)
+        # Merging replaces complete count arrays; the original arrays stay read-only.
+        row = dict(row, readings=dict(row["readings"]))
         if row.get("origin") is None:
             row.pop("origin", None)
         previous = merged[-1] if merged else None

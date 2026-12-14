@@ -1,0 +1,7 @@
+# Vite hashes raw source bytes, including the embedded student manuals.
+frontend/** text=auto eol=lf
+docs/student/*.md text eol=lf
+nuclemu/static/index.html text eol=lf
+nuclemu/static/app.js text eol=lf
+nuclemu/static/assets/*.css text eol=lf
+*.sh text eol=lf

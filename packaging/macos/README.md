@@ -27,7 +27,7 @@ Intel 使用 `Nuclemu-0.0.1-macos-x86_64.dmg`，Apple Silicon 使用 `Nuclemu-0.
   --output build/macos-smoke-arm64
 ```
 
-smoke 驱动使用 runner 的 Python 标准库，实验处理调用冻结的 CLI。它挂载 DMG 后将 `.app` 复制到含中文和空格的隔离目录，卸载镜像，再以最小 PATH 和独立 HOME 运行。脚本检查代码签名、Mach-O 动态链接、Tcl、目录和静态资源。五门课均核对固定样本与新采集的道谱或计数，以及 CSV、JSON 和工作台重开读数。SIGINT 退出后检查端口释放。修订 2 替换修订 1 后，应移除过时资源并能读取前一修订保存的新版文件。删除应用后，偏好、本地工作台目录和实验文件应原样保留。 [离线样本与复现命令](../samples/README.md)
+smoke 驱动使用 runner 的 Python 标准库，实验处理调用冻结的 CLI。它挂载 DMG 后将 `.app` 复制到含中文和空格的隔离目录，卸载镜像，再以最小 PATH 和独立 HOME 运行。脚本检查代码签名、Mach-O 动态链接、Tcl、Tk、目录和静态资源。发布验收清单中的每门课均核对固定样本与新采集的逐窗读数，以及 CSV、JSON 和工作台整场重开。SIGINT 退出后检查端口释放。修订 2 替换修订 1 后，应移除过时资源并能读取前一修订保存的新版文件。删除应用后，偏好、本地工作台目录和实验文件应原样保留。 [样本与发布验收清单](../samples/README.md)
 
 smoke 无下载，但不改变 runner 全局网络；真正断网及无开发工具的普通用户、Finder、原生保存、Gatekeeper 仍需独立实测。每次结果以 `report.json` 和构建环境为准，脚本存在不表示已通过。
 

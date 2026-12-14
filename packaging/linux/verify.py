@@ -15,50 +15,58 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 
-def read_recipes(samples):
+def read_manifest(samples):
     return json.loads((samples / 'recipes.json').read_text(encoding='utf-8'))
 
 
-def check_calibration(document):
-    assert document == dict(
-        format='nuclemu.calibration/3', mapping='linear', domain=[0, 1023],
-        experiment='alpha', device='mca', channels=1024, channel1=0, value1=0,
-        channel2=1000, value2=6, quantity='energy', unit='MeV', conditions={},
-    ), document
+def check_catalog(catalog, manifest):
+    courses = catalog['experiments']
+    expected = {name: recipe['course'] for name, recipe in manifest['samples'].items()}
+    assert len(courses) == len(expected) and {
+        row['short_code']: row['id'] for row in courses
+    } == expected, courses
 
 
-def run_sample(invoke, name, recipe, output):
+def calibration_coordinate(calibration, channel):
+    slope = ((calibration['value2'] - calibration['value1'])
+             / (calibration['channel2'] - calibration['channel1']))
+    return calibration['value1'] + slope * (channel - calibration['channel1'])
+
+
+def run_sample(invoke, name, recipe, manifest, output):
     course = recipe['course']
     settings = [value for setting in recipe['settings'] for value in ('--set', setting)]
-    arguments = ['run', course, *settings, '--seed', '187', '--duration', '3']
+    arguments = ['run', course, *settings, '--seed', manifest['seed'], '--duration', manifest['duration_s']]
     for signal in recipe['outputs']:
         arguments.extend(('--enable-output', signal))
-    for device, seconds in recipe['windows'].items():
-        arguments.extend(('--window', f'{device}={seconds}'))
-    if 'points' in recipe:
+    for device, expected in recipe['devices'].items():
+        arguments.extend(('--window', f"{device}={expected['window_s']}"))
+    expected_calibration = recipe.get('calibration')
+    if expected_calibration:
         calibration = output / f'{name}-calibration.json'
-        invoke('calibrate', course, *settings, '--points', *recipe['points'], '--output', calibration)
-        check_calibration(json.loads(calibration.read_text(encoding='utf-8')))
-        arguments.extend(('--calibration', calibration, '--roi', '0:1023'))
+        points = [expected_calibration[key] for key in ('channel1', 'value1', 'channel2', 'value2')]
+        invoke('calibrate', course, *settings, '--device', expected_calibration['device'],
+               '--points', *points, '--output', calibration)
+        assert json.loads(calibration.read_text(encoding='utf-8')) == expected_calibration, name
+        arguments.extend(('--calibration', calibration))
+        if len(recipe['devices']) == 1:
+            arguments.extend(('--roi', ':'.join(map(str, expected_calibration['domain']))))
     path = output / (name + '.nuclemu')
     analysis_json = output / f'{name}-analysis.json'
     analysis_csv = output / f'{name}-analysis.csv'
     message = invoke(*arguments, '--package', path, '--output', analysis_json, '--output', analysis_csv)
-    if 'points' in recipe:
-        assert re.search(r'coordinate=\S+ MeV', message), message
+    if expected_calibration and len(recipe['devices']) == 1:
+        assert re.search(r'coordinate=\S+ ' + re.escape(expected_calibration['unit']), message), message
     analysis = json.loads(analysis_json.read_text(encoding='utf-8'))
-    devices = tuple(recipe['windows']) or ('mca',)
-    check_product(analysis, recipe, devices)
-    calibration = analysis.get('calibration')
-    if 'points' in recipe:
-        check_calibration(calibration)
-    else:
-        assert calibration is None
-    counts = check_csv(analysis_csv, analysis['devices'], calibration, analysis=True)
-    assert counts == {
+    devices = recipe['devices']
+    check_product(analysis, recipe, manifest, devices)
+    assert analysis.get('calibration') == expected_calibration, name
+    counts = check_csv(analysis_csv, devices, expected_calibration, analysis=True)
+    expected_counts = {device: sum(expected['window_counts']) for device, expected in devices.items()}
+    assert counts == expected_counts == {
         device: sum(sum(row['readings'].get(device, [])) for row in analysis['segments'])
         for device in devices
-    }
+    }, name
     return path
 
 
@@ -74,13 +82,13 @@ def check_package(path, course):
     assert database.startswith(b'SQLite format 3\0') and int.from_bytes(database[60:64], 'big') == 2
 
 
-def check_product(product, recipe, devices):
+def check_product(product, recipe, manifest, devices):
     assert product['format'] == 'nuclemu.measurement/2' and product['experiment'] == recipe['course']
-    assert product['seed'] == 187 and product['devices'].keys() == set(devices)
-    axis = None if recipe['windows'] else dict(quantity='energy', unit='MeV')
-    for device in product['devices'].values():
-        assert device['axis'] == axis and device['unit'] == 'count' and device['time_unit'] == 's'
-        assert device['channels'] == (1 if axis is None else 1024)
+    assert product['seed'] == manifest['seed'] and product['devices'].keys() == set(devices)
+    for device, actual in product['devices'].items():
+        expected = recipe['devices'][device]
+        assert actual['unit'] == 'count' and actual['time_unit'] == 's'
+        assert all(actual[field] == expected[field] for field in ('kind', 'channels', 'axis')), device
 
 
 def check_csv(path, devices, calibration, *, analysis=False):
@@ -100,14 +108,28 @@ def check_csv(path, devices, calibration, *, analysis=False):
             axis = devices[device]['axis'] or dict(quantity='', unit='')
             assert row['quantity'] == axis['quantity'] and row['unit'] == axis['unit']
             if calibration and device == calibration['device']:
-                assert isclose(float(row['coordinate']), int(row['channel']) * 6 / 1000, abs_tol=1e-12)
+                assert isclose(float(row['coordinate']),
+                               calibration_coordinate(calibration, int(row['channel'])), abs_tol=1e-12)
             else:
                 assert row['coordinate'] == ''
             counts[device] += int(row['counts'])
     return counts
 
 
-def inspect_sample(invoke, source, name, recipe, output):
+def check_windows(windows, expected, duration, label):
+    counts = [sum(row['counts']) for row in windows]
+    assert counts == expected['window_counts'], (label, counts, expected['window_counts'])
+    preset = expected['window_s']
+    for number, row in enumerate(windows):
+        start = number * preset
+        end = min(start + preset, duration)
+        assert isclose(row['start_exposure_s'], start) and isclose(row['end_exposure_s'], end), (label, row)
+        assert isclose(row['window_s'], preset), (label, row)
+        assert row['complete'] is (start + preset <= duration), (label, row)
+        assert len(row['counts']) == expected['channels'], (label, row)
+
+
+def inspect_sample(invoke, source, name, recipe, manifest, output):
     check_package(source, recipe['course'])
     listing = json.loads(invoke('files', 'inspect', source))
     assert listing['format'] == 'nuclemu.experiment/2' and listing['experiment'] == recipe['course']
@@ -122,64 +144,100 @@ def inspect_sample(invoke, source, name, recipe, output):
     assert json.loads(from_csv.read_text(encoding='utf-8')) == bundle
     assert bundle['format'] == 'nuclemu.item/2' and bundle['definition']['id'] == recipe['course']
     assert bundle['definition']['short_code'] == name
-    axis = None if recipe['windows'] else dict(quantity='energy', unit='MeV')
-    assert all(device['axis'] == axis for device in bundle['definition']['devices'])
+    devices = recipe['devices']
+    assert {device['id']: device['axis'] for device in bundle['definition']['devices']} == {
+        device: expected['axis'] for device, expected in devices.items()
+    }, name
     calibrations = [row['document'] for row in bundle['items'] if row['kind'] == 'calibration']
-    calibration = None
-    if 'points' in recipe:
-        calibration, = calibrations
-        check_calibration(calibration)
-    else:
-        assert not calibrations
+    calibration = recipe.get('calibration')
+    assert calibrations == ([calibration] if calibration else []), name
 
     measurements = [row['document'] for row in bundle['items'] if row['kind'] == 'measurement']
-    devices = tuple(recipe['windows']) or ('mca',)
-    assert tuple(row['snapshot']['device'] for row in measurements) == devices
-    readings, metadata = {}, {}
-    for product, device in zip(measurements, devices):
-        check_product(product, recipe, (device,))
-        metadata.update(product['devices'])
-        assert product['snapshot']['exposure_s'] == 3
+    assert len(measurements) == len(devices) and {row['snapshot']['device'] for row in measurements} == devices.keys(), name
+    readings = {}
+    for product in measurements:
+        device = product['snapshot']['device']
+        check_product(product, recipe, manifest, (device,))
+        assert product['snapshot']['exposure_s'] == manifest['duration_s'], (name, device)
         windows = product['windows']
-        if device in recipe['windows']:
-            preset = recipe['windows'][device]
-            assert [row['complete'] for row in windows] == ([True] * 3 if preset == 1 else [False])
-            assert [row['end_exposure_s'] - row['start_exposure_s'] for row in windows] == [min(preset, 3)] * len(windows)
-        counts = [sum(row['counts'][i] for row in windows) for i in range(metadata[device]['channels'])]
-        assert sum(counts) > 0
-        readings[device] = counts
-    assert check_csv(csv_path, metadata, calibration) == {device: sum(counts) for device, counts in readings.items()}
-    return listing, record, bundle, calibration, readings
+        check_windows(windows, devices[device], manifest['duration_s'], f'{name}/{device}')
+        readings[device] = [sum(channel) for channel in zip(*(row['counts'] for row in windows))]
+    assert check_csv(csv_path, devices, calibration) == {device: sum(counts) for device, counts in readings.items()}, name
+    return listing, record, bundle, readings
 
 
-def reopen_sample(post, source, record, calibration, readings):
+def reopen_sample(post, source, record, recipe, manifest, readings):
     state = post('open_package', file=base64.b64encode(source.read_bytes()).decode())
     session = state['id']
-    assert state['portable_loaded'] and len(state['saved_measurements']) == len(readings)
-    for member in record.get('measurements', [record]):
+    assert state['portable_loaded'] and state['definition']['id'] == recipe['course'], source
+    assert len(state['saved_measurements']) == len(readings), source
+    calibration = recipe.get('calibration')
+    members = record.get('measurements', [record])
+    assert len(members) == len(readings) and {member['device'] for member in members} == readings.keys(), source
+    for member in members:
         device = member['device']
+        expected = recipe['devices'][device]
+        device_calibration = calibration if calibration and calibration['device'] == device else None
+        total = sum(expected['window_counts'])
         post('action', session=session, action='device', device=device)
         selected = post('action', session=session, action='select', device=device, item_id=member['id'])
         observation = selected['selected_observation']
-        assert observation['counts'] == readings[device] and observation['exposure_s'] == 3
-        assert selected['calibration'] == calibration
-        assert selected['calibration_context']['settings'] == {}
+        assert observation['counts'] == readings[device] and sum(observation['counts']) == total
+        assert observation['exposure_s'] == manifest['duration_s']
+        assert selected['calibration'] == device_calibration
+        assert selected['calibration_context']['settings'] == (device_calibration or {}).get('conditions', {})
         assert 'physical_axis' in selected['analysis'] and 'energy_axis' not in selected['analysis']
-        if device == 'mca':
+        if expected['kind'] == 'spectrum':
+            axis = expected['axis']
             readout = selected['readout']
             assert (readout['counts'], readout['quantity'], readout['unit'], readout['coordinate']) == (
-                sum(readings[device]), 'energy', 'MeV', None,
+                total, axis['quantity'], axis['unit'], None,
             )
             result = post('action', session=session, action='calculate_roi', device=device,
-                          roi=[0, 1023], roi_context=selected['roi_context'])['roi_result']
+                          roi=[0, expected['channels'] - 1], roi_context=selected['roi_context'])['roi_result']
             roi = result['readout']
-            assert result['calibration'] == calibration
-            assert (roi['roi_counts'], roi['quantity'], roi['unit']) == (sum(readings[device]), 'energy', 'MeV')
-            if calibration:
-                assert isclose(roi['coordinate'], roi['centroid'] * 0.006)
+            assert result['calibration'] == device_calibration
+            assert (roi['roi_counts'], roi['quantity'], roi['unit']) == (total, axis['quantity'], axis['unit'])
+            if device_calibration:
+                assert isclose(roi['coordinate'], calibration_coordinate(device_calibration, roi['centroid']))
             else:
                 assert roi['coordinate'] is None
     return session
+
+
+def check_samples(invoke, url, samples, manifest, output):
+    def request(route, **data):
+        message = Request(url + 'api/' + route, json.dumps(data).encode(),
+                          {'Content-Type': 'application/json'})
+        with urlopen(message, timeout=15) as response:
+            return response.read()
+
+    def post(route, **data):
+        return json.loads(request(route, **data))
+
+    generated = output / 'measured'
+    generated.mkdir()
+    measurements = {}
+    for name, recipe in manifest['samples'].items():
+        source = samples / (name + '.nuclemu')
+        listing, record, bundle, readings = inspect_sample(invoke, source, name, recipe, manifest, output)
+        fresh = run_sample(invoke, name, recipe, manifest, generated)
+        _, _, _, fresh_readings = inspect_sample(invoke, fresh, name, recipe, manifest, generated)
+        assert fresh_readings == readings, name
+        session = reopen_sample(post, source, record, recipe, manifest, readings)
+        copied = output / (name + '.nuclemu')
+        copied.write_bytes(request('download', session=session, scope='experiment'))
+        check_package(copied, recipe['course'])
+        copied_listing = json.loads(invoke('files', 'inspect', copied))
+        assert copied_listing['items'] == listing['items'], name
+        copied_json = output / (name + '-reopened.json')
+        invoke('files', 'export', copied, '--item', record['id'], '--output', copied_json)
+        assert json.loads(copied_json.read_text(encoding='utf-8'))['items'] == bundle['items'], name
+        measurements[name] = [dict(device=device, exposure_s=manifest['duration_s'], counts=sum(counts))
+                              for device, counts in readings.items()]
+        token = post('action', session=session, action='freeze')['confirmation_id']
+        post('action', session=session, action='discard', confirmation_id=token)
+    return measurements
 
 
 def main():
@@ -190,7 +248,7 @@ def main():
     args = parser.parse_args()
     cli = str(args.cli.resolve())
     samples = args.samples.resolve()
-    recipes = read_recipes(samples)
+    manifest = read_manifest(samples)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
 
@@ -215,15 +273,8 @@ def main():
             raise AssertionError(line + process.stderr.read())
         url, port = match[0], int(match[1])
 
-        def post(route, **data):
-            request = Request(url + 'api/' + route, json.dumps(data).encode(),
-                              {'Content-Type': 'application/json'})
-            with urlopen(request, timeout=10) as response:
-                return json.load(response)
-
         with urlopen(url + 'api/catalog', timeout=10) as response:
-            catalog = json.load(response)
-        assert {r['id'] for r in catalog['experiments']} == {'alpha', 'beta', 'counting', 'compton', 'rutherford'}
+            check_catalog(json.load(response), manifest)
         with urlopen(url, timeout=10) as response:
             html = response.read().decode()
         assets = set(re.findall(r'(?:href|src)="(/[^"]+)"', html))
@@ -231,32 +282,7 @@ def main():
         for asset in assets:
             with urlopen(url.rstrip('/') + asset, timeout=10) as response:
                 assert response.read(), asset
-        measurements = {}
-        generated = args.output / 'measured'
-        generated.mkdir()
-        for name, recipe in recipes.items():
-            source = samples / (name + '.nuclemu')
-            listing, record, bundle, calibration, readings = inspect_sample(invoke, source, name, recipe, args.output)
-            fresh = run_sample(invoke, name, recipe, generated)
-            _, _, _, _, fresh_readings = inspect_sample(invoke, fresh, name, recipe, generated)
-            assert fresh_readings == readings, name
-            session = reopen_sample(post, source, record, calibration, readings)
-            # Re-export all items through this binary's service and reopen with CLI.
-            request = Request(url + 'api/download', json.dumps(dict(session=session, scope='experiment')).encode(),
-                              {'Content-Type': 'application/json'})
-            copied = args.output / (name + '.nuclemu')
-            with urlopen(request, timeout=10) as response:
-                copied.write_bytes(response.read())
-            check_package(copied, recipe['course'])
-            copied_listing = json.loads(invoke('files', 'inspect', copied))
-            assert copied_listing['items'] == listing['items']
-            copied_json = args.output / (name + '-reopened.json')
-            invoke('files', 'export', copied, '--item', record['id'], '--output', copied_json)
-            assert json.loads(copied_json.read_text(encoding='utf-8'))['items'] == bundle['items']
-            measurements[name] = [dict(device=device, exposure_s=3, counts=sum(counts))
-                                  for device, counts in readings.items()]
-            token = post('action', session=session, action='freeze')['confirmation_id']
-            post('action', session=session, action='discard', confirmation_id=token)
+        measurements = check_samples(invoke, url, samples, manifest, args.output)
         process.send_signal(signal.SIGINT)
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, (process.returncode, stderr)

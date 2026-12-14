@@ -73,6 +73,16 @@ class LauncherInstanceTests(unittest.TestCase):
             self.fail(f'Worker exited with {process.returncode} before replying:\n{errors}')
         return line
 
+    def kill_registration_owner(self, process, registration_path):
+        process.kill()
+        process.wait(5)
+        if os.name == 'nt':
+            import msvcrt
+            # Windows can release the registration lock after the process exits.
+            with registration_path.open('r+b') as registration:
+                msvcrt.locking(registration.fileno(), msvcrt.LK_LOCK, 1)
+                msvcrt.locking(registration.fileno(), msvcrt.LK_UNLCK, 1)
+
     @unittest.skipUnless(os.name == 'nt', 'Windows byte-range lock initialization race')
     def test_empty_file_observed_before_other_process_locks_byte_zero(self):
         from nuclemu.launcher_instance import _try_lock, _unlock, _signal
@@ -145,7 +155,7 @@ finally:
 
     def test_startup_becoming_ready_between_samples_still_activates_existing_gui(self):
         first = self.plan()
-        def became_ready(port):
+        def became_ready(root, port):
             first.owner.publish('http://127.0.0.1:54321/', 'listener-identity')
             return False
         with patch('nuclemu.launcher_instance._port_occupied', side_effect=became_ready):
@@ -168,12 +178,12 @@ finally:
             except BaseException as error:
                 outcome.put(error)
         worker = Thread(target=repeated_launch)
-        def blocked_probe(selected):
+        def blocked_probe(root, selected):
             if current_thread() is worker and not probe_entered.is_set():
                 probe_entered.set()
                 if not proceed.wait(5):
                     raise TimeoutError('startup barrier was not released')
-            return _port_occupied(selected)
+            return _port_occupied(root, selected)
         with patch('nuclemu.launcher_instance._port_occupied', side_effect=blocked_probe):
             worker.start()
             try:
@@ -232,7 +242,7 @@ finally:
         self.assertTrue(first.owner.take_activation())
 
     def test_continuously_changing_registry_requests_retry_without_creating_a_gui(self):
-        def changed_during_probe(port):
+        def changed_during_probe(root, port):
             registration = ServiceRegistration(directory=self.root)
             self.resources.append(registration)
             return False
@@ -281,8 +291,7 @@ finally:
         choice.close()
         self.assertEqual(len(discover_services(registry)), 1)
         stale = registry / 'services' / (records[0].registration_id + '.instance')
-        process.kill()
-        process.wait(5)
+        self.kill_registration_owner(process, stale)
         self.assertEqual(discover_services(registry), [])
         self.assertFalse(stale.exists())
 
@@ -311,6 +320,20 @@ finally:
             with self.assertRaisesRegex(OSError, str(port)):
                 self.plan(port=port)
             self.assertNotEqual(foreign.fileno(), -1)
+
+    def test_port_probe_holds_registry_lock_until_socket_closes(self):
+        from nuclemu.launcher_instance import _port_occupied, _registry_lock, _registry_root
+        root = _registry_root(self.root)
+
+        def close_socket(*args):
+            with _registry_lock(root, wait=False) as acquired:
+                self.assertFalse(acquired)
+
+        with patch('socket.socket') as create_socket:
+            listener = create_socket.return_value
+            listener.__exit__.side_effect = close_socket
+            self.assertFalse(_port_occupied(root, 12345))
+            listener.__exit__.assert_called_once()
 
     def test_foreign_listener_on_original_fixed_port_blocks_activation_of_parallel_survivor(self):
         with socket.socket() as available:
@@ -419,10 +442,9 @@ finally:
         self.assertEqual(results.count('start'), 1)
         self.assertEqual(results.count('activated'), 5)
         owner = processes[results.index('start')]
-        owner.kill()
-        owner.wait(5)
         stale = list((self.root / 'services').glob('*.instance'))
         self.assertEqual(len(stale), 1)
+        self.kill_registration_owner(owner, stale[0])
         replacement = plan_start(registry_directory=self.root, port=port)
         self.resources.append(replacement)
         self.assertEqual(replacement.kind, 'start')

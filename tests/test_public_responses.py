@@ -14,6 +14,7 @@ from nuclemu.web_session import Application
 
 
 SAMPLES = Path(__file__).resolve().parents[1] / "packaging" / "samples"
+RELEASE_MANIFEST = json.loads((SAMPLES / "recipes.json").read_text(encoding="utf-8"))
 FORBIDDEN_FIELDS = {
     "incident_rate_s", "transmitted_rate_s", "background_rate_s", "transmission",
     "incident_MeV", "residual_MeV", "scattered_energy_MeV",
@@ -50,10 +51,9 @@ def assert_no_model_text(text, course):
         assert forbidden not in text
 
 
-@pytest.mark.parametrize("code", ("AEL", "BABS", "RCS", "COMP", "RUTH"))
+@pytest.mark.parametrize("code", RELEASE_MANIFEST["samples"])
 def test_built_in_catalog_state_cli_and_archives_keep_only_response_ids(code, tmp_path, capsys):
-    recipes = json.loads((SAMPLES / "recipes.json").read_text(encoding="utf-8"))
-    recipe = recipes[code]
+    recipe = RELEASE_MANIFEST["samples"][code]
     courses = discover()
     course = courses[recipe["course"]]
     expected = {o.id: response_id(o.response) for o in course.outputs}
@@ -62,7 +62,7 @@ def test_built_in_catalog_state_cli_and_archives_keep_only_response_ids(code, tm
 
     app = Application(courses, tmp_path, clock=lambda: 0)
     assert entry in app.catalog()["experiments"]
-    app.open({"experiment": course.id, "seed": 187})
+    app.open({"experiment": course.id, "seed": RELEASE_MANIFEST["seed"]})
     fields = (setting.split("=", 1) for setting in recipe["settings"])
     state = app.request("/api/action", dict(session=app.lab.id, action="configure",
                                            values={key: int(value) for key, value in fields}))
@@ -80,16 +80,20 @@ def test_built_in_catalog_state_cli_and_archives_keep_only_response_ids(code, tm
     saved_path = SAMPLES / f"{code}.nuclemu"
     package_path = tmp_path / f"{code}.nuclemu"
     analysis_paths = [tmp_path / "analysis.csv", tmp_path / "analysis.json"]
-    arguments = ["run", course.id, "--seed", "187", "--duration", "3", "--package", str(package_path)]
+    arguments = ["run", course.id, "--seed", str(RELEASE_MANIFEST["seed"]),
+                 "--duration", str(RELEASE_MANIFEST["duration_s"]), "--package", str(package_path)]
+    windows = [f"{device}={spec['window_s']}" for device, spec in recipe["devices"].items()]
     for option, values in (("--set", recipe["settings"]), ("--enable-output", recipe["outputs"]),
-                           ("--window", [f"{d}={s}" for d, s in recipe["windows"].items()]),
+                           ("--window", windows),
                            ("--output", map(str, analysis_paths))):
         for value in values:
             arguments.extend((option, value))
-    if "points" in recipe:
+    if expected_calibration := recipe.get("calibration"):
         calibration = tmp_path / "calibration.json"
-        assert main(["calibrate", course.id, "--set", "source_present=1", "--points",
-                     *map(str, recipe["points"]), "--output", str(calibration)], definitions=courses) == 0
+        settings = [value for setting in recipe["settings"] for value in ("--set", setting)]
+        points = [str(expected_calibration[key]) for key in ("channel1", "value1", "channel2", "value2")]
+        assert main(["calibrate", course.id, *settings, "--device", expected_calibration["device"],
+                     "--points", *points, "--output", str(calibration)], definitions=courses) == 0
         arguments.extend(("--calibration", str(calibration)))
     assert main(arguments, definitions=courses) == 0
     assert_no_model_text(capsys.readouterr().out, course)
