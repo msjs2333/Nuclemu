@@ -18,18 +18,18 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 
 当前源码内置这五门课。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
-## 下载 0.0.1 预发布
+## 下载 0.1.0
 
-预发布安装包和发布说明见 [v0.0.1-pre.1 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.0.1-pre.1)。v0.0.1-pre.1 安装包提供 α 能损和 β 吸收实验。放射性计数统计、康普顿散射与卢瑟福散射可从当前源码运行，将随之后的安装包提供。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.1.0 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0)。v0.1.0 安装包内置上述全部五门实验（α 能损、β 吸收、放射性计数统计、康普顿散射与卢瑟福散射），支持教师自定义外部课程，并采用新版 v2/v3 文件格式（不兼容 v0.0.1-pre.1 旧档）。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
-| Windows x64 | [Nuclemu-0.0.1-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.0.1-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.0.1-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/Nuclemu-0.0.1-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.0.1-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/nuclemu_0.0.1-1_amd64.deb) 或 [nuclemu-0.0.1-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/nuclemu-0.0.1-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.1.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.1.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.1.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.1.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu_0.1.0-1_amd64.deb) 或 [nuclemu-0.1.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu-0.1.0-1-linux-amd64.tar.gz) |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.0.1-pre.1/SHA256SUMS.txt) 核对文件。
+下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/SHA256SUMS.txt) 核对文件。
 
 包内已有 Python 和工作台资源，课机需有可用浏览器。Linux 还需备齐说明中列出的系统库。Windows 包未作发布者签名，macOS 包使用 ad-hoc 签名且尚未公证。安装步骤、已测系统、平台待验项、升级和卸载见[安装与启动](docs/guides/installation.zh-CN.md)。
 
