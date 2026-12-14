@@ -39,6 +39,6 @@ runuser -u student -- timeout --signal=INT --kill-after=5 3 "$cli" serve --no-gu
 code=$?
 set -e
 test "$code" = 124
-grep -q 'http://127.0.1.0:' "$output/service.out"
+grep -q 'http://127.0.0.1:' "$output/service.out"
 test ! -s "$output/service.err"
 printf 'PASS: declared libraries only, no Python/Node/display/network, bundled CLI and headless service.\n' | tee "$output/passed"

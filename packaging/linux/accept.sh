@@ -64,7 +64,7 @@ from verify import check_catalog, read_manifest
 manifest = read_manifest(Path(sys.argv[1]))
 for attempt in range(100):
     try:
-        with urllib.request.urlopen('http://127.0.1.0:18861/api/catalog',timeout=.5) as response:
+        with urllib.request.urlopen('http://127.0.0.1:18861/api/catalog',timeout=.5) as response:
             check_catalog(json.load(response), manifest)
         break
     except OSError:
@@ -93,7 +93,7 @@ python3 - <<'PY'
 import socket,time
 for attempt in range(100):
     try:
-        with socket.create_connection(('127.0.1.0',18861),timeout=.1): pass
+        with socket.create_connection(('127.0.0.1',18861),timeout=.1): pass
     except OSError: break
     time.sleep(.1)
 else: raise AssertionError('Desktop listener survived idle close')
