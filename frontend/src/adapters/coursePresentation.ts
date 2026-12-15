@@ -84,7 +84,7 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
         statuses: {
           source: selectedOption(context, 'source_mode'),
           magnet: `${field} mT · R = ${radius} cm`,
-          detector: mode === 2 ? '刻度直达' : mode === 1 ? '选动量束' : '本底',
+          detector: 'Al 窗 · ' + (mode === 2 ? '刻度直达' : mode === 1 ? '选动量束' : '本底'),
         },
         scene: magnetic(mode, radius, field),
         note: '路径示意，非按比例',

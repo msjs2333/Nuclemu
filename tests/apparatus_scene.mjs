@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import {bench, magnetic, rotary} from '../frontend/src/adapters/scene.ts'
 import {ParticlePool} from '../frontend/src/adapters/particleDiagrams.ts'
@@ -10,6 +11,51 @@ function randomStream() {
 function near(a, b) {
   assert.ok(Math.abs(a - b) < 1e-7, `${a} ≠ ${b}`)
 }
+
+test('native cutout ports, feet and clear slot register in scene coordinates', () => {
+  const index = JSON.parse(readFileSync(new URL('../nuclemu/static/art-assets.json', import.meta.url), 'utf8'))
+  const assets = new Map(index.assets.map(a => ['/' + a.id + '.webp', a]))
+  for (const scene of [bench('alpha', 0, 0), bench('alpha', 1, 40), bench('gamma', 1, 20),
+                       bench('gamma', 2, 12), rotary(false, 0, null, 135), rotary(true, 1, 'Au', 40),
+                       magnetic(1, 6, 80), magnetic(2, 4, 80)]) {
+    const {plane, parts} = scene
+    for (const [id, body] of Object.entries(parts)) {
+      if (!body.image) continue
+      const asset = assets.get(body.image)
+      const [w, h] = asset.size_px
+      const scale = body.width / w
+      near(body.height, h * scale)
+      const angle = -body.angle * Math.PI / 180
+      function checkPort([x, y], point) {
+        const dx = (x - w / 2) * scale, dy = (y - h / 2) * scale
+        near(body.x + dx * Math.cos(angle) - dy * Math.sin(angle), point.x)
+        near(body.y + dx * Math.sin(angle) + dy * Math.cos(angle), point.y)
+      }
+      if (id === 'source') checkPort(asset.beam_port_px, scene.window)
+      if (id === 'detector') {
+        checkPort(asset.beam_port_px, scene.entrance)
+        checkPort(asset.cable_port_px, scene.outlet)
+        near(scale, parts.source.width / assets.get(parts.source.image).size_px[0])
+      }
+      if (plane.kind !== 'linear-bench') continue
+      near(scene.window.y, scene.entrance.y)
+      const foot = body.y + (asset.ground_y_px - h / 2) * scale
+      if (asset.slot_box_px) {
+        const [left, top, right, bottom] = asset.slot_box_px
+        const sheet = plane.sheet
+        checkPort([(left + right) / 2, (top + bottom) / 2], sheet.center)
+        near(sheet.height, (bottom - top) * scale)
+        assert.ok(sheet.width <= (right - left) * scale)
+        if (scene.direct) {
+          assert.ok(foot < scene.window.y)
+          continue
+        }
+        near(sheet.center.y, scene.window.y)
+      }
+      near(foot, id === 'detector' ? plane.saddle : plane.rail)
+    }
+  }
+})
 
 test('probe axis passes through the pivot at every permitted angle', () => {
   for (const chamber of [false, true]) {

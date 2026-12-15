@@ -1,11 +1,13 @@
 export interface Point {x: number; y: number}
 export type Particle = 'alpha' | 'electron' | 'gamma' | 'pulse'
-export type Body = Point & {width: number; height: number; angle: number; caption: Point}
+export type Body = Point & {width: number; height: number; angle: number; caption: Point; image?: string}
 export type Readout = 'mca' | 'counter' | 'counter-dual'
 
 interface Bench {
   kind: 'linear-bench'
-  sheet?: {material: 'Al' | 'Pb'; count: number; width: number}
+  rail: number
+  saddle: number
+  sheet?: {material: 'Al' | 'Pb'; count: number; center: Point; width: number; height: number}
 }
 export interface Rotary {
   kind: 'rotary-plane'

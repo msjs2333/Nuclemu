@@ -21,6 +21,29 @@ class ApparatusGeometryBrowserTests(unittest.TestCase):
     def state(self):
         return self.page.request.get(self.url + '/api/state').json()
 
+    def test_all_cutouts_load_on_the_bench_and_rotary_arm(self):
+        page = self.page
+        self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})
+        for course, view in [('beta', 'side'), ('rutherford', 'top')]:
+            self.enter(course)
+            page.locator('.flow-note input').uncheck()
+            for loaded in (False, True):
+                if loaded:
+                    page.locator('[name=source_present]').select_option('1')
+                    page.locator('#component form button').click()
+                    expect(page.locator('[data-loaded]')).to_have_attribute('data-loaded', 'true')
+                names = [f'source{"" if loaded else "-empty"}-{view}', f'detector-{view}']
+                if view == 'side':
+                    names.append('holder-side')
+                for name in names:
+                    image = page.locator(f'#apparatus img[src="/part-{name}.webp"]')
+                    expect(image).to_be_visible()
+                    image.evaluate('i => i.decode()')
+                    self.assertGreater(image.evaluate('i => i.naturalWidth'), 0, name)
+            for selector in ('#menu-file', '#leave', '#discard'):
+                page.locator(selector).click()
+            expect(page.locator('#catalog')).to_be_visible()
+
     def test_all_planes_are_centered_and_keyboard_accessible(self):
         for course in ('alpha', 'beta', 'counting', 'compton', 'rutherford',
                        'relativistic', 'scintillation'):
@@ -72,8 +95,14 @@ class ApparatusGeometryBrowserTests(unittest.TestCase):
         expect(self.page.locator('#apparatus [data-kind=instrument]')).to_have_count(1)
         expect(self.page.locator('#component [name=source_present]')).to_be_visible()
         expect(self.page.get_by_role('switch', name='β 探测器输出')).not_to_be_checked()
-        centers = self.page.locator('[data-part]:not([data-kind=instrument])').evaluate_all(
-            'nodes => nodes.map(n => {const r=n.getBoundingClientRect(); return r.y + r.height/2})')
+        assets = json.loads(Path('nuclemu/static/art-assets.json').read_text(encoding='utf-8'))['assets']
+        ports = {'/' + Path(a['path']).name: a['beam_port'][1] for a in assets if a['id'].startswith('part-')}
+        centers = self.page.locator('#apparatus img[src^="/part-"]').evaluate_all(
+            """(nodes, ports) => nodes.map(n => {
+                const r = n.getBoundingClientRect()
+                return r.y + r.height * ports[n.getAttribute('src')]
+            })""", ports)
+        self.assertEqual(len(centers), 3)
         self.assertLess(max(centers) - min(centers), 1)
         self.screenshot('apparatus-beta-empty-1366')
 

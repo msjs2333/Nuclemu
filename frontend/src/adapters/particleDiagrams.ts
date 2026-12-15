@@ -61,10 +61,11 @@ export class ParticlePool {
       if (plane.target) track.event = 'impact'
       else { track.remaining += plane.track; track.fade = true }
     } else {
-      track.direction = (this.random() - .5) * (scene.particle === 'gamma' ? .24 : .39)
+      // Fan out across the visible window, leaving room for deflection in the foil.
+      const spread = scene.particle === 'electron' && plane.sheet?.count ? 10 : 17
+      track.direction = Math.atan2((2 * this.random() - 1) * spread - jitter, track.remaining)
       if (plane.sheet?.count) {
-        const rack = scene.parts.foil ?? scene.parts.absorber
-        track.remaining = rack.x - window.x - plane.sheet.width / 2
+        track.remaining = plane.sheet.center.x - window.x - plane.sheet.width / 2
         track.event = 'sheet'
       }
       track.remaining /= Math.cos(track.direction)
@@ -101,7 +102,7 @@ export class ParticlePool {
         t.remaining = width * (.3 + .65 * this.random())
         t.fade = true
       } else {
-        if (scene.particle === 'electron') t.direction += (this.random() - .5) * .16
+        if (scene.particle === 'electron') t.direction += (this.random() - .5) * .09
         t.remaining = (entrance.x - t.x) / Math.cos(t.direction)
       }
     } else if (plane.kind === 'magnetic-plane') {
@@ -165,7 +166,7 @@ export class ParticlePool {
       const length = plane.kind === 'magnetic-plane' && !scene.direct
         ? Math.PI * plane.radius + scene.window.y + scene.entrance.y - 2 * plane.center.y
         : plane.kind === 'rotary-plane' && !scene.direct
-          ? plane.center.x - scene.window.x + (plane.target ? plane.track - scene.parts.detector.width / 2 : plane.track)
+          ? plane.center.x - scene.window.x + (plane.target ? Math.hypot(scene.entrance.x - plane.center.x, scene.entrance.y - plane.center.y) : plane.track)
           : scene.entrance.x - scene.window.x
       for (const fraction of [.07, .19, .34, .42, .58, .71, .84, .96]) {
         const t = pool.emit(scene)

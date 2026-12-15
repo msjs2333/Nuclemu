@@ -81,7 +81,9 @@ function hit(body: Body) {
           @click="emit('select', p)">
           <span class="part-caption" :style="caption(drawing.parts[p.id])">{{ label(p) }}<small>{{ status(p) }}</small></span>
           <span class="hit" :style="{transform: `rotate(${-drawing.parts[p.id].angle}deg)`}">
-            <img v-if="instruments[p.id]" :src="'/rig-' + instruments[p.id].asset + '.webp'"
+            <img v-if="drawing.parts[p.id].image" :src="drawing.parts[p.id].image"
+              :data-loaded="p.id === 'source' ? scene.loaded : undefined" alt="" draggable="false">
+            <img v-else-if="instruments[p.id]" :src="'/rig-' + instruments[p.id].asset + '.webp'"
               :data-asset="instruments[p.id].asset" :data-in-x="instruments[p.id].port.inX"
               :data-beam-y="instruments[p.id].port.beamY" alt="" draggable="false">
           </span>
@@ -122,7 +124,7 @@ function hit(body: Body) {
 /* Exclude the transparent margins from the instrument focus ring. */
 [data-kind=instrument] .hit::after { inset: 11% 1% 12%; }
 [data-plane=rotary-plane] [data-part=detector] .hit::after { inset: -7% 0; }
-.hit img { display: block; width: 100%; height: 100%; }
+.hit img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .entry { margin-top: clamp(48px, 5.5cqw, 68px); }
 .part-select:hover .part-caption, .part-select[aria-pressed=true] .part-caption {
   color: var(--accent); background: #e7effb; box-shadow: inset 0 -2px #7396ca;

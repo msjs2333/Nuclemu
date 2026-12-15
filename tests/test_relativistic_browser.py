@@ -67,7 +67,7 @@ class RelativisticBrowserTests(unittest.TestCase):
         expect(flow).to_have_attribute('aria-label', 'β 电子经磁谱仪偏转，弯转半径 4 cm')
         arc = page.locator('[data-radius]')
         expect(arc).to_have_attribute('data-radius', '124')
-        expect(page.locator('[data-probe] text')).to_have_text('Al')
+        expect(page.locator('[data-part=detector] .part-caption')).to_contain_text('Al 窗 · 选动量束')
         four_cm = flow.evaluate('canvas => canvas.toDataURL()')
         self.configure(bend_radius_cm=5)
         expect(arc).to_have_attribute('data-radius', '155')
