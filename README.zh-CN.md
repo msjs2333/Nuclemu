@@ -54,6 +54,10 @@ python -m nuclemu serve --gui
 
 仅运行终端服务可用 `python -m nuclemu serve --no-gui`，再访问打印的本机地址。原有 `python -m nuclemu gui` 仍可从终端启动服务并打开浏览器。终端服务用 Ctrl+C 停止，停止前请先下载数据。终端中断不会代为保存实验。
 
+### 检查更新
+
+当前源码可运行 `python -m nuclemu update --check --json`，也可在启动器点“检查更新”。启动时自动检查默认关闭。支持更新功能的打包版本可用 `nuclemu update --download` 下载并校验本机安装包，再手动安装。[更新选项](docs/guides/cli.md#检查更新)
+
 ## 命令行测量
 
 CLI 与工作台共用仿真时钟、仪器模型和测量结果。例如先列出实验，再测 10 秒本底和有源、4 片铝箔下的 20 秒 β 计数。最后一个选项以第一段为本底计算净率。

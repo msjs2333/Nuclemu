@@ -214,7 +214,9 @@ function New-Sample($name, $recipe, $directory) {
     if ($expectedCalibration) {
         $calibration = Join-Path $directory "$name-calibration.json"
         $points = @($expectedCalibration.channel1, $expectedCalibration.value1,
-                    $expectedCalibration.channel2, $expectedCalibration.value2)
+                    $expectedCalibration.channel2, $expectedCalibration.value2) | ForEach-Object {
+            ([double]$_).ToString('R', [Globalization.CultureInfo]::InvariantCulture)
+        }
         Invoke-Lab calibrate $recipe.course @settings --device $expectedCalibration.device --points @points --output $calibration
         $actual = Get-Content -LiteralPath $calibration -Raw -Encoding UTF8 | ConvertFrom-Json
         Assert-JsonEqual $actual $expectedCalibration "Unexpected calibration: $name"
@@ -328,6 +330,8 @@ function Read-SampleRecord($path, $name, $recipe, $directory, $record, $stem) {
 Push-Location $out
 try {
     Invoke-Lab validate
+    $trust = Invoke-Lab update --check-tls --json | ConvertFrom-Json
+    if ($trust.ca_count -lt 1) { throw 'No TLS CA certificates loaded' }
     $measured = (New-Item -ItemType Directory -Path (Join-Path $out measured)).FullName
     foreach ($entry in $recipes) { New-Sample $entry.Name $entry.Value $measured }
 

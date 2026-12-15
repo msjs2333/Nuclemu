@@ -31,7 +31,24 @@ python -m nuclemu serve --no-gui
 
 macOS 应用菜单、Dock 和常规退出快捷键也进入上述关闭确认；确认或文件选择器已打开时再次退出，沿用本次确认，不直接结束活动实验。
 
-桌面启动器将两项偏好保存在当前用户的 `~/.nuclemu/launcher.json`：`port` 为 `0` 表示自动分配，也可指定 `1–65535` 的整数；`open_browser` 默认 `false`，开启后新启动的桌面服务首次就绪时自动打开浏览器。设置只作用于桌面入口。文件不存在时使用自动端口、关闭自动打开，不创建设置文件；文件无效或无法读取时显示原因，可在设置窗口填写有效值并明确保存以恢复，取消不会改写文件。保存采用相邻临时文件替换，失败保留原文件并报告错误。保存不改变当前服务、实验或实际链接；新端口供下一次启动尝试使用，启动失败后可以修改设置并重试。设置不进入实验文件。
+桌面启动器将偏好保存在当前用户的 `~/.nuclemu/launcher.json`。`port` 为 `0` 表示自动分配，也可指定 `1–65535` 的整数。`open_browser` 默认 `false`，开启后新启动的桌面服务首次就绪时自动打开浏览器。文件不存在时使用默认值，不创建设置文件。文件无效或无法读取时显示原因，可在设置窗口填写有效值并明确保存以恢复。保存采用相邻临时文件替换，失败保留原文件并报告错误。保存不改变当前服务、实验或实际链接。新端口供下一次启动尝试使用，启动失败后可以修改设置并重试。设置不进入实验文件。
+
+## 检查更新
+
+在支持更新的版本中，启动器的“检查更新”按钮可手动查看当前和最新版本。独立桌面入口的“启动时检查更新”（`check_updates`）默认关闭。开启后在服务就绪时后台检查，尝试时间写入 `last_update_check_utc`（Unix 秒）。24 小时内不再自动检查。发现新版只改变按钮文字，断网或限流不弹窗。设置环境变量 `NUCLEMU_DISABLE_UPDATE_CHECK=1` 可禁用自动检查。所有 CLI 入口（包括 `serve --gui`）均不自动检查。
+
+```powershell
+python -m nuclemu update --check --json
+python -m nuclemu update --check --prerelease
+python -m nuclemu update --check-tls --json
+.\nuclemu.exe update --download --dir .\downloads
+```
+
+`update` 默认只检查稳定版。`--prerelease` 包含预发布。`--check-tls` 仅检查本地证书加载。`--download` 在指定目录或 `~/.nuclemu/updates` 的新子目录中保存校验通过的包，输出完整路径，不运行安装器。源码、pip 和可编辑安装仅提供升级指引。检查或下载成功返回 0，失败返回 1（含无更高版本可下载），参数错误返回 2。`--json` 输出单个对象，版本检查可读取 `current`、`latest`、`update_available`、`target`、`asset`、`release_url` 和 `guidance`，下载成功另有 `path` 与 `sha256`，操作失败含 `error`。
+
+默认连接 GitHub Releases。环境变量 `NUCLEMU_UPDATE_FEED` 可以指定提供相同 JSON 格式的 HTTPS 发布列表或单条发布记录。只使用可信来源，镜像同时提供安装包和校验清单。Linux 联网检查需要系统 CA 证书，Debian 可使用 `ca-certificates`。平台选择和安装行为见[更新设计](../design/auto-update.md)。
+
+## 外部课程目录
 
 额外实验目录通过重复 `--path DIRECTORY` 指定，可放在子命令前或后。目录内非下划线开头的 `.py` 文件须导出公共 `Experiment` 类型的 `EXPERIMENT`。模块会执行 Python 代码，只加载自己信任的目录。重复实验 ID、无效定义及目录不存在均报错。
 

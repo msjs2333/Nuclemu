@@ -89,14 +89,14 @@ class ServeCliTests(unittest.TestCase):
         desktop.launch = Mock()
         with patch.dict(sys.modules, {'nuclemu.desktop': desktop, 'nuclemu.web': None}):
             self.assertEqual(main(['serve', '--gui', '--path', 'course']), 0)
-        desktop.launch.assert_called_once_with(paths=['course'])
+        desktop.launch.assert_called_once_with(paths=['course'], new_instance=False, startup_updates=False)
 
     def test_explicit_new_instance_is_forwarded_only_to_desktop(self):
         desktop = types.ModuleType('nuclemu.desktop')
         desktop.launch = Mock()
         with patch.dict(sys.modules, {'nuclemu.desktop': desktop}):
             self.assertEqual(main(['serve', '--gui', '--new-instance', '--path', 'course']), 0)
-        desktop.launch.assert_called_once_with(paths=['course'], new_instance=True)
+        desktop.launch.assert_called_once_with(paths=['course'], new_instance=True, startup_updates=False)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
             main(['serve', '--no-gui', '--new-instance'])
         self.assertEqual(error.exception.code, 2)

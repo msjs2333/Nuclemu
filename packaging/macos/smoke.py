@@ -77,6 +77,7 @@ def exercise(app, output, home, samples, manifest):
     assert runtime['tcl'] and runtime['tk'], runtime
     assert runtime['resources_present'], runtime
     command('validate')
+    assert json.loads(command('update', '--check-tls', '--json'))['ca_count'] > 0
     process = subprocess.Popen([str(cli), 'serve', '--no-gui'], cwd=output, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines, logs = Queue(), []
