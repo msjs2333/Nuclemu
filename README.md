@@ -18,22 +18,22 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Relativistic electrons | Calibrate a 1,024-channel energy spectrum with γ reference lines, select β electron momentum with a magnetic spectrometer, apply entrance-window energy-loss correction, and compare relativistic vs. classical kinetic energy to estimate m_e c². | [Relativistic electrons](docs/student/relativistic.md) |
 | Gamma scintillation counting | Operate a NaI(Tl) scintillation detector with both an integral counter and a 1,024-channel MCA: scan HV plateau and discrimination threshold, verify HV-bound energy calibration, and measure exponential attenuation of the Cs-137 photopeak in lead. | [Gamma scintillation counting](docs/student/scintillation.md) |
 
-These are the seven built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+These are the seven built-in courses in Nuclemu 0.3.0. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
-## Download 0.1.0
+## Download 0.3.0
 
-See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. The published v0.1.0 packages include the first five courses above, support teacher-defined external courses, and use the v2/v3 file formats (incompatible with v0.0.1-pre.1 files). Relativistic electrons (REL) and gamma scintillation counting (GSC) are available from the current source tree. The planned v0.3.0 release will package all seven courses. Choose the package for your system below.
+See the [v0.3.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.0) for desktop packages and release notes. The v0.3.0 packages include all seven built-in courses above, support teacher-defined external courses, add desktop launcher and CLI update checks with SHA-256 verification, and use the v2/v3 file formats (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
-| Windows x64 | [Nuclemu-0.1.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.1.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.1.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.1.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu_0.1.0-1_amd64.deb) or [nuclemu-0.1.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu-0.1.0-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/nuclemu_0.3.0-1_amd64.deb) or [nuclemu-0.3.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/nuclemu-0.3.0-1-linux-amd64.tar.gz) |
 
-Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/SHA256SUMS.txt) to verify the downloaded files.
+Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/SHA256SUMS.txt) to verify the downloaded files.
 
 The packages include Python and the workbench resources. Target machines need a suitable browser, and Linux also needs the listed system libraries. Windows packages have no publisher signature. macOS packages use ad-hoc signing without notarization. Read [installation and startup](docs/guides/installation.md) for installation steps, tested systems, remaining platform checks, upgrades and removal.
 
@@ -58,7 +58,7 @@ For a terminal-only service, use `python -m nuclemu serve --no-gui` and open the
 
 ### Check for updates
 
-In this source tree, run `python -m nuclemu update --check --json` or choose **检查更新** in the launcher. Startup checks are off by default. In builds with update support, `nuclemu update --download` saves a SHA-256 verified package for your platform. Installation is a separate step. [Update options](docs/guides/cli.md#检查更新)
+Run `nuclemu update --check --json` (or `python -m nuclemu update --check --json` from source) or choose **检查更新** in the launcher. Startup checks are off by default. On packaged builds, `nuclemu update --download` saves a SHA-256 verified package for your platform; installation is a separate step. [Update options](docs/guides/cli.md#检查更新)
 
 ## Command-line measurements
 
