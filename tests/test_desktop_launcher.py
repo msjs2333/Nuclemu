@@ -196,6 +196,9 @@ class DesktopPreferencesTkTests(unittest.TestCase):
         self.until(lambda: window.url is not None)
         window.show_settings()
         dialog = window.settings_window
+        self.until(lambda: dialog.open_check.winfo_ismapped())
+        labels = [child for child in dialog.body.winfo_children() if child.winfo_class() == 'Label']
+        self.assertEqual(labels, [dialog.heading, dialog.port_label, dialog.error_label])
         self.assertEqual(str(dialog.port_entry['state']), 'disabled')
         self.assertFalse(dialog.entry_shell.winfo_ismapped())
         dialog.radios[1].invoke()
@@ -215,19 +218,35 @@ class DesktopPreferencesTkTests(unittest.TestCase):
         dialog.open_check.invoke()
         self.assertTrue(dialog.open_browser.get())
         self.assertEqual(dialog.open_check['text'], '开启')
-        for dpi in (96, 144, 192, 144, 96):
-            with self.subTest(dpi=dpi), patch('nuclemu.desktop_settings.window_dpi', return_value=dpi):
+
+        def check_bounds(*extra):
+            for control in (*dialog.radios, dialog.port_entry, dialog.open_check, dialog.update_check,
+                            dialog.cancel_button, dialog.save_button, *extra):
+                self.assertTrue(control.winfo_ismapped())
+                right = control.winfo_rootx() - dialog.root.winfo_rootx() + control.winfo_width()
+                bottom = control.winfo_rooty() - dialog.root.winfo_rooty() + control.winfo_height()
+                self.assertLessEqual(right, dialog.root.winfo_width(), str(control))
+                self.assertLessEqual(bottom, dialog.root.winfo_height(), str(control))
+
+        for dpi in (96, 120, 144, 192, 144, 96):
+            with self.subTest(dpi=dpi), patch('nuclemu.desktop_settings.window_dpi', return_value=dpi), \
+                    patch('nuclemu.desktop_settings.work_area', return_value=(1366, 708)), \
+                    patch('nuclemu.desktop_chrome.work_area', return_value=(1366, 708)):
+                dialog.error.set('')
                 dialog._apply_dpi()
                 self.root.update()
                 self.assertEqual(dialog.switch_images[True].width(), round(48 * dpi / 96))
                 self.assertEqual(dialog.fonts['body']['size'], -round(window._body_size * dpi / 96))
                 self.assertFalse(dialog.error_label.winfo_ismapped())
-                for control in (*dialog.radios, dialog.port_entry, dialog.open_check, dialog.update_check,
-                                dialog.cancel_button, dialog.save_button):
-                    right = control.winfo_rootx() - dialog.root.winfo_rootx() + control.winfo_width()
-                    bottom = control.winfo_rooty() - dialog.root.winfo_rooty() + control.winfo_height()
-                    self.assertLessEqual(right, dialog.root.winfo_width(), str(control))
-                    self.assertLessEqual(bottom, dialog.root.winfo_height(), str(control))
+                check_bounds()
+                dialog.port.set('0')
+                dialog.save_button.invoke()
+                self.root.update()
+                self.assertTrue(dialog.error_label.winfo_ismapped())
+                self.assertEqual(dialog.error_label['foreground'], '#9b2c21')
+                self.assertIn('1–65535', dialog.error.get())
+                self.assertLessEqual(dialog.root.winfo_reqheight(), dialog.root.winfo_height())
+                check_bounds(dialog.error_label)
         self.assertTrue(dialog.radios[0].bind('<Right>'))
         self.assertTrue(dialog.radios[1].bind('<Left>'))
         self.assertTrue(dialog.open_check.bind('<Return>'))

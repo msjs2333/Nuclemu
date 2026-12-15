@@ -1,6 +1,61 @@
-"""Blend Windows non-client chrome into the light launcher surface."""
+"""Size and decorate launcher windows before their first visible frame."""
 
 import sys
+
+from .desktop_dpi import work_area
+
+
+def fit_dialog(dialog, minimum_width, *, initial):
+    root, parent = dialog.root, dialog.launcher.root
+    root.update_idletasks()
+    area_width, area_height = work_area(parent if initial else root)
+    width = min(max(minimum_width, root.winfo_reqwidth()), area_width)
+    height = min(root.winfo_reqheight(), area_height)
+    geometry = f'{width}x{height}'
+    if initial:
+        x = parent.winfo_x() + (parent.winfo_width() - width) // 2
+        y = parent.winfo_y() + (parent.winfo_height() - height) // 2
+        if parent.winfo_y() >= 0:
+            y = max(0, y)
+        geometry += f'+{x}+{y}'
+    if initial or (width, height) != (root.winfo_width(), root.winfo_height()):
+        root.geometry(geometry)
+
+
+def show_window(root):
+    # Create the final native wrapper while withdrawn.
+    root.update_idletasks()
+    blended = blend_windows_caption(root)
+    root.deiconify()
+    root.update_idletasks()
+    return blended
+
+
+def _defer_first_frame(root, hwnd, dwm):
+    """Let Tk map and paint the children before DWM presents the window."""
+    import ctypes
+    from ctypes import wintypes
+
+    def cloak(enabled):
+        value = wintypes.BOOL(enabled)
+        return dwm(hwnd, 13, ctypes.byref(value), ctypes.sizeof(value))  # DWMWA_CLOAK
+
+    def reveal():
+        if root.winfo_exists():
+            try:
+                root.update_idletasks()
+            finally:
+                cloak(False)
+
+    def mapped(event):
+        if event.widget == root:
+            root.unbind('<Map>', binding)
+            # Configure follows Map. Let it run without a nested update()
+            # that could re-enter a launcher command during construction.
+            (root.master or root).after_idle(reveal)
+
+    if cloak(True) == 0:
+        binding = root.bind('<Map>', mapped, add='+')
 
 
 def blend_windows_caption(root):
@@ -49,4 +104,6 @@ def blend_windows_caption(root):
             icon = None
 
     root.bind('<Destroy>', release, add='+')
+    if root.state() == 'withdrawn':
+        _defer_first_frame(root, hwnd, dwm)
     return result == 0

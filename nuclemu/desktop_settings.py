@@ -1,5 +1,6 @@
 """A small, non-modal editor for the next desktop startup attempt."""
 
+from .desktop_chrome import fit_dialog, show_window
 from .desktop_dpi import window_dpi, work_area
 
 
@@ -9,10 +10,11 @@ class SettingsWindow:
         from tkinter import font
         from pathlib import Path
         import sys
-        from .desktop import INK, MUTED, EDGE, ACCENT, FOCUS
+        from .desktop import INK, EDGE, ACCENT, FOCUS
 
         self.launcher = launcher
         self.root = tk.Toplevel(launcher.root, background='white')
+        self.root.withdraw()
         self.root.title('Nuclemu 设置')
         if sys.platform == 'win32':
             self.root.iconbitmap(str(Path(__file__).with_name('static') / 'nuclemu.ico'))
@@ -67,37 +69,26 @@ class SettingsWindow:
         self.port_entry.pack(fill='both', expand=True)
         self.port_entry.bind('<FocusIn>', lambda event: self.entry_shell.configure(background=FOCUS))
         self.port_entry.bind('<FocusOut>', lambda event: self.entry_shell.configure(background=EDGE))
-        self.help = tk.Label(self.body,
-            font=self.fonts['body'], foreground=MUTED, background='white', anchor='w', justify='left')
-        self.help.grid(row=3, sticky='ew')
         self.open_browser = tk.BooleanVar(value=launcher.settings.open_browser)
         self.check_updates = tk.BooleanVar(value=launcher.settings.check_updates)
-        self.browser_row, self.open_check = self._switch(4, '启动时在浏览器中打开工作台', self.open_browser)
-        self.update_row, self.update_check = self._switch(5, '启动时检查更新', self.check_updates)
+        self.browser_row, self.open_check = self._switch(3, '启动时在浏览器中打开工作台', self.open_browser)
+        self.update_row, self.update_check = self._switch(4, '启动时检查更新', self.check_updates)
         self.automatic.trace_add('write', self._port_mode)
-        self.explanation = tk.Label(self.body, text='仅独立桌面入口自动检查更新，每 24 小时至多一次。',
-            font=self.fonts['body'], foreground=MUTED, background='white', justify='left', anchor='w')
-        self.explanation.grid(row=6, sticky='ew')
         self.error = tk.StringVar(value=launcher.settings_error or '')
         self.error_label = tk.Label(self.body, textvariable=self.error, font=self.fonts['body'],
             foreground='#9b2c21', background='white', justify='left', anchor='w')
-        self.error_label.grid(row=7, sticky='ew')
+        self.error_label.grid(row=5, sticky='ew')
         self.actions = tk.Frame(self.body, background='white')
-        self.actions.grid(row=8, sticky='e')
+        self.actions.grid(row=6, sticky='e')
         self.cancel_button = launcher.button(self.actions, '取消', self.cancel)
         self.cancel_button.shell.grid(row=0, column=0)
         self.save_button = launcher.button(self.actions, '保存', self.save, primary=True)
         self.save_button.shell.grid(row=0, column=1)
         for button in (self.cancel_button, self.save_button):
             button.configure(font=self.fonts['body'])
-        self._port_mode()
         self._apply_dpi()
-        self.root.geometry(f'+{launcher.root.winfo_rootx() + (launcher.root.winfo_width() - self.root.winfo_width()) // 2}'
-                           f'+{launcher.root.winfo_rooty() + launcher.px(24)}')
+        self.blended_caption = show_window(self.root)
         self.root.bind('<Configure>', self._configured, add='+')
-        from .desktop_chrome import blend_windows_caption
-        self.root.update_idletasks()
-        self.blended_caption = blend_windows_caption(self.root)
 
     def _select_port(self, automatic):
         self.automatic.set(automatic)
@@ -115,7 +106,6 @@ class SettingsWindow:
             self.entry_shell.grid_remove()
         else:
             self.entry_shell.grid()
-        self.help.configure(text='由系统分配可用端口。' if self.automatic.get() else '端口范围：1–65535。')
 
     def _switch(self, row, label, variable):
         import tkinter as tk
@@ -168,20 +158,21 @@ class SettingsWindow:
             self._apply_dpi()
 
     def _apply_dpi(self):
-        self.dpi = window_dpi(self.root)
+        initial = self.dpi is None
+        monitor = self.launcher.root if initial else self.root
+        self.dpi = window_dpi(monitor)
         px = lambda value: max(1, round(value * self.dpi / 96))
+        compact = work_area(monitor)[1] < px(440)
         for name, factor in (('body', 1), ('brand', 1.4)):
             self.fonts[name].configure(size=-px(self.launcher._body_size * factor))
-        self.body.pack_configure(padx=px(24), pady=px(22))
-        self.heading.grid_configure(pady=(0, px(20)))
-        self.port_label.grid_configure(pady=(0, px(8)))
-        self.help.grid_configure(pady=(px(6), px(20)))
-        self.browser_row.grid_configure(pady=(0, px(12)))
-        self.update_row.grid_configure(pady=(0, px(12)))
-        self.explanation.configure(wraplength=px(432))
-        self.explanation.grid_configure(pady=(0, px(16)))
+        self.body.pack_configure(padx=px(24), pady=px(8 if compact else 22))
+        self.heading.grid_configure(pady=(0, px(8 if compact else 20)))
+        self.port_label.grid_configure(pady=(0, px(4 if compact else 8)))
+        self.port_row.grid_configure(pady=(0, px(10 if compact else 18)))
+        self.browser_row.grid_configure(pady=(0, px(6 if compact else 12)))
+        self.update_row.grid_configure(pady=(0, px(10 if compact else 20)))
         self.error_label.configure(wraplength=px(440))
-        self.error_label.grid_configure(pady=(0, px(16)))
+        self.error_label.grid_configure(pady=(0, px(8 if compact else 16)))
         if not self.error.get():
             self.error_label.grid_remove()
         for column, radio in enumerate(self.radios):
@@ -200,13 +191,11 @@ class SettingsWindow:
         for button in (self.cancel_button, self.save_button):
             button.configure(padx=px(16), pady=px(8))
             button.pack_configure(padx=px(1), pady=px(1))
-        self.root.update_idletasks()
-        area_width, area_height = work_area(self.root)
-        self.root.geometry(f'{min(max(px(480), self.root.winfo_reqwidth()), area_width)}x'
-                           f'{min(self.root.winfo_reqheight(), area_height)}')
+        fit_dialog(self, px(480), initial=initial)
 
     def activate(self):
-        self.root.deiconify()
+        if self.root.state() != 'normal':
+            self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
 
@@ -225,7 +214,7 @@ class SettingsWindow:
         except (ValueError, OSError) as error:
             self.error.set(str(error))
             self.error_label.grid()
-            self._apply_dpi()
+            fit_dialog(self, round(480 * self.dpi / 96), initial=False)
             return
         self.cancel()
 
