@@ -184,7 +184,7 @@ class Updates:
             return
         if self.saved is None:
             self._start('download', self.release)
-            self._show('正在读取校验清单…')
+            self._show('正在准备下载…')
         elif self.release.target == 'windows-x64':
             self.launcher.pending_installer = self.saved
             self.launcher.request_close()
@@ -237,7 +237,7 @@ class Updates:
         text = f'{status}（当前 {result.current}，最新 {result.latest}）'
         if result.name:
             size = f' · {result.size / 1048576:.1f} MiB' if result.size else ''
-            self._show(f'{text}\n{result.name}{size}', '下载并校验')
+            self._show(f'{text}\n{result.name}{size}', '下载更新')
         else:
             self._show(f'{text}\n{result.guidance}'.strip())
 
@@ -249,4 +249,4 @@ class Updates:
             text, button = '打开映像后，退出应用并将新版拖入应用程序文件夹。', '打开磁盘映像'
         else:
             text, button = '退出后请按原安装方式升级。', '打开所在文件夹'
-        self._show(f'已通过 SHA-256 校验。{text}\n{self.saved.path}', button)
+        self._show(text, button)

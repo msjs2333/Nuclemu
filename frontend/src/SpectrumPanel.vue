@@ -232,14 +232,13 @@ function load(e: Event) {
       <label>止道 <input id="last" v-model.number="last" type="number" min="0" :max="device.channels - 1" required step="1"></label>
       <button>计算 ROI 重心</button>
     </form>
-    <output id="roi-result" aria-live="polite">
+    <output v-show="roiResult" id="roi-result" aria-live="polite">
       <template v-if="roiResult">
         <strong>ROI {{ roiResult.roi[0] }}–{{ roiResult.roi[1] }} 道 · 截止曝光 {{ fmt(roiResult.exposure_s) }} s</strong>
         <span>选区计数 {{ fmt(roiResult.readout.roi_counts ?? 0) }} 次</span>
         <span>重心 {{ roiResult.readout.centroid == null ? '无计数' : fmt(roiResult.readout.centroid) + ' 道' }}</span>
         <span v-if="roiResult.readout.coordinate != null && roiResult.readout.quantity">{{ quantityLabel(roiResult.readout.quantity) }} {{ Number(roiResult.readout.coordinate.toPrecision(7)) }} {{ roiResult.readout.unit }}</span>
       </template>
-      <span v-else>选择道界后点击计算 ROI 重心。</span>
     </output>
     <details v-if="device.axis" class="calibration-tools"><summary>两点{{ quantityLabel(device.axis.quantity) }}刻度</summary>
       <p v-if="calibrationContext.settings === null" class="notice">这份读数包含不同刻度工况。请选择工况一致的读数进行刻度。</p>

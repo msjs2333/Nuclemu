@@ -94,6 +94,9 @@ class UpdateTkTests(unittest.TestCase):
         self.assertIn("发现新版本", self.updates.label["text"])
         self.updates.next.invoke()
         self.until(lambda: self.updates.saved is not None)
+        self.assertEqual(self.updates.label["text"], "安装前请保存实验并关闭其他工作台。")
+        self.assertNotIn("SHA-256", self.updates.label["text"])
+        self.assertNotIn(str(self.updates.saved.path), self.updates.label["text"])
         self.assertIn("退出并启动", self.updates.next["text"])
         self.install.assert_not_called()
 

@@ -54,7 +54,6 @@ function apply() {
   <dialog ref="dialog" id="import-choice" aria-labelledby="import-title">
     <h2 id="import-title">选择一份记录导入</h2>
     <label>记录 <select id="import-selection" v-model="selected"><option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choiceLabel(choice) }}</option></select></label>
-    <p>导入只添加实验记录，不会替换仪器当前测量。</p>
     <div class="dialog-actions"><button id="cancel-import" @click="dialog?.close()">取消</button><button id="confirm-import" class="primary" :disabled="!selected" @click="apply">导入所选记录</button></div>
   </dialog>
 </template>
