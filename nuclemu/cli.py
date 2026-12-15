@@ -123,7 +123,47 @@ def parser():
     batch.add_argument("source")
     batch.add_argument("--item", action="append", required=True, metavar="UUID:FORMAT")
     batch.add_argument("--output", required=True)
+    update = commands.add_parser("update", help="check for a release or download a verified package")
+    action = update.add_mutually_exclusive_group()
+    action.add_argument("--check", action="store_true", help="check only (default)")
+    action.add_argument("--download", action="store_true", help="download without installing")
+    action.add_argument("--check-tls", action="store_true", help="inspect local TLS trust without connecting")
+    update.add_argument("--dir", type=Path, metavar="DIRECTORY", help="parent directory for the download")
+    update.add_argument("--prerelease", action="store_true", help="include pre-release versions")
+    update.add_argument("--json", action="store_true", help="write one JSON object")
     return root
+
+
+def _update(args):
+    from . import __version__
+    report = dict(current=__version__)
+    try:
+        from . import updater
+        if args.check_tls:
+            count = updater.tls_context().cert_store_stats()['x509_ca']
+            report.update(ca_count=count)
+            message = f"TLS CA certificates loaded: {count}"
+        else:
+            release = updater.check(prerelease=args.prerelease)
+            report.update(current=release.current, latest=release.latest, update_available=release.available,
+                          target=release.target, release_url=release.page, asset=release.name,
+                          guidance=release.guidance)
+            status = '发现新版本' if release.available else '已是最新版本'
+            message = f"{status}（当前 {release.current}，最新 {release.latest}）\n{release.page}"
+            if release.guidance:
+                message += f"\n{release.guidance}"
+            if args.download:
+                saved = updater.download(release, args.dir)
+                report.update(path=str(saved.path), sha256=saved.digest)
+                message += f"\n已通过 SHA-256 校验：{saved.path}"
+    except (ValueError, OSError, ImportError) as error:
+        report.update(error=str(error))
+        message = f"更新失败：{error}"
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False))
+    else:
+        print(message, file=sys.stderr if "error" in report else sys.stdout)
+    return int("error" in report)
 
 
 def _describe(experiment):
@@ -355,7 +395,7 @@ def _files(args):
         print(f"imported {identity}; saved {args.output}")
 
 
-def main(argv=None, *, definitions=None):
+def main(argv=None, *, definitions=None, desktop_entry=False):
     """Run the CLI. Python hosts may supply explicit definitions for experiment commands."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -365,6 +405,12 @@ def main(argv=None, *, definitions=None):
     if args.command == 'serve' and args.new_instance and not args.gui:
         command_parser.error('--new-instance requires --gui')
     paths = args.root_paths + getattr(args, "paths", [])
+    if args.command == 'update':
+        if args.dir is not None and not args.download:
+            command_parser.error('--dir requires --download')
+        if args.check_tls and args.prerelease:
+            command_parser.error('--prerelease cannot be used with --check-tls')
+        return _update(args)
     try:
         if args.command == "files":
             _files(args)
@@ -377,7 +423,7 @@ def main(argv=None, *, definitions=None):
             try:
                 if args.gui:
                     from .desktop import launch
-                    launch(paths=paths, **({'new_instance': True} if args.new_instance else {}))
+                    launch(paths=paths, new_instance=args.new_instance, startup_updates=desktop_entry)
                 else:
                     from .web import launch
                     launch(paths=paths, open_browser=False)

@@ -45,7 +45,7 @@ def main():
         '--workpath', str(work / 'freeze'), '--distpath', str(work / 'bundle'),
         str(root / 'packaging/linux/nuclemu.spec'))
     bundle = work / 'bundle/Nuclemu'
-    write(bundle / 'nuclemu-desktop', '#!/bin/sh\nAPP=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$APP/nuclemu" serve --gui "$@"\n', 0o755)
+    write(bundle / 'nuclemu-desktop', '#!/bin/sh\nAPP=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$APP/nuclemu" --desktop-entry "$@"\n', 0o755)
     # Resolve only shipped shared libraries to their Debian package notices.
     notices = bundle / 'licenses/Debian-notices'
     packages = set()
@@ -97,7 +97,7 @@ def main():
         f'Architecture: amd64\nMaintainer: Nuclemu contributors\nInstalled-Size: {size}\n'
         'Section: education\nPriority: optional\n'
         'Depends: libc6 (>= 2.36), libx11-6, libxext6, libxft2, libxrender1, libfontconfig1, libfreetype6, libexpat1, zlib1g\n'
-        'Recommends: xdg-utils, fonts-noto-cjk\n'
+        'Recommends: xdg-utils, fonts-noto-cjk, ca-certificates\n'
         'Description: A Virtual Nuclear Physics Lab\n Offline laboratory workbench with bundled Python and Tk runtime.\n')
     deb = output / f'nuclemu_{version}-{args.revision}_amd64.deb'
     run('dpkg-deb', '--root-owner-group', '--build', str(stage), str(deb))
