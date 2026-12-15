@@ -231,7 +231,13 @@ function New-Sample($name, $recipe, $directory) {
     }
     $analysis = Get-Content -LiteralPath $analysisJson -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-Product $analysis $recipe $devices
-    Assert-JsonEqual $analysis.calibration $expectedCalibration "Unexpected analysis calibration: $name"
+    if ($expectedCalibration -and @($expectedCalibration.conditions.PSObject.Properties).Count -gt 0) {
+        Assert-JsonEqual $analysis.conditional_calibration $expectedCalibration "Unexpected conditional analysis calibration: $name"
+        if ($null -ne $analysis.calibration) { throw "Unexpected unconditional analysis calibration: $name" }
+    } else {
+        Assert-JsonEqual $analysis.calibration $expectedCalibration "Unexpected analysis calibration: $name"
+        if ($null -ne $analysis.conditional_calibration) { throw "Unexpected conditional analysis calibration: $name" }
+    }
     $totals = Read-CountsCsv $analysisCsv $recipe $true
     foreach ($device in $devices) {
         $expectedCount = ($recipe.devices.$device.window_counts | Measure-Object -Sum).Sum
@@ -248,11 +254,29 @@ function Read-Sample($path, $name, $recipe, $directory) {
         throw "Unexpected experiment: $name"
     }
     $records = @($listing.records | Where-Object kind -eq measurement)
-    if ($records.Count -ne 1) { throw "Unexpected measurement record count: $name" }
-    $record = $records[0]
-    $jsonPath = Join-Path $directory "$name.json"
-    $csvPath = Join-Path $directory "$name.csv"
-    $fromCsv = Join-Path $directory "$name-from-csv.json"
+    $readings = @{}
+    $bundleTrees = @{}
+    for ($index = 0; $index -lt $records.Count; $index++) {
+        $record = $records[$index]
+        $stem = if ($records.Count -eq 1) { $name } else { "$name-$($index + 1)" }
+        $verified = Read-SampleRecord $path $name $recipe $directory $record $stem
+        $bundleTrees[$record.id] = $verified.bundleTree
+        foreach ($device in $verified.readings.Keys) {
+            if ($readings.ContainsKey($device)) { throw "Duplicate measurement: $name/$device" }
+            $readings[$device] = $verified.readings[$device]
+        }
+    }
+    $devices = @($recipe.devices.PSObject.Properties.Name)
+    if ((($readings.Keys | Sort-Object) -join ',') -ne (($devices | Sort-Object) -join ',')) {
+        throw "Unexpected measurements: $name"
+    }
+    return @{records=$records; readings=$readings; listing=$listing; bundleTrees=$bundleTrees}
+}
+
+function Read-SampleRecord($path, $name, $recipe, $directory, $record, $stem) {
+    $jsonPath = Join-Path $directory "$stem.json"
+    $csvPath = Join-Path $directory "$stem.csv"
+    $fromCsv = Join-Path $directory "$stem-from-csv.json"
     $null = Invoke-Lab files export $path --item $record.id --output $jsonPath
     $null = Invoke-Lab files export $path --item $record.id --output $csvPath
     $null = Invoke-Lab files export $csvPath --item $record.id --output $fromCsv
@@ -270,7 +294,9 @@ function Read-Sample($path, $name, $recipe, $directory) {
         throw "Unexpected definition devices: $name"
     }
     foreach ($device in $bundle.definition.devices) { Assert-Axis $device $recipe.devices.($device.id).axis }
-    $expectedCalibration = $recipe.calibration
+    $members = @(if ($record.measurements) { $record.measurements } else { $record })
+    $recordDevices = @($members.device | Sort-Object)
+    $expectedCalibration = if ($recipe.calibration.device -in $recordDevices) { $recipe.calibration }
     $calibrations = @($bundle.items | Where-Object kind -eq calibration)
     if ($expectedCalibration) {
         if ($calibrations.Count -ne 1) { throw "Missing bundled calibration: $name" }
@@ -278,8 +304,9 @@ function Read-Sample($path, $name, $recipe, $directory) {
     } elseif ($calibrations.Count) { throw "Unexpected bundled calibration: $name" }
     $totals = Read-CountsCsv $csvPath $recipe $false
     $products = @($bundle.items | Where-Object kind -eq measurement | ForEach-Object { $_.document })
-    if ((($products.snapshot.device | Sort-Object) -join ',') -ne (($devices | Sort-Object) -join ',')) {
-        throw "Unexpected measurements: $name"
+    if ((($products.snapshot.device | Sort-Object) -join ',') -ne ($recordDevices -join ',') -or
+        (($totals.Keys | Sort-Object) -join ',') -ne ($recordDevices -join ',')) {
+        throw "Unexpected measurements: $stem"
     }
     $readings = @{}
     foreach ($product in $products) {
@@ -295,7 +322,7 @@ function Read-Sample($path, $name, $recipe, $directory) {
         if ($sum -ne $totals[$device]) { throw "CSV and measurement counts differ: $name/$device" }
         $readings[$device] = $channels
     }
-    return @{record=$record; readings=$readings; listing=$listing; bundleTree=$bundleTree}
+    return @{readings=$readings; bundleTree=$bundleTree}
 }
 
 Push-Location $out
@@ -334,7 +361,9 @@ try {
         $state = Post-Lab 'api/open_package' @{file=[Convert]::ToBase64String([IO.File]::ReadAllBytes($file))}
         if (!$state.portable_loaded -or $null -eq $state.id -or $state.definition.id -ne $recipe.course -or
             $state.saved_measurements.Count -ne $retained.readings.Count) { throw "Reopen failed: $sample" }
-        $members = @(if ($retained.record.measurements) { $retained.record.measurements } else { $retained.record })
+        $members = @(foreach ($record in $retained.records) {
+            if ($record.measurements) { $record.measurements } else { $record }
+        })
         if ((($members.device | Sort-Object) -join ',') -ne (($retained.readings.Keys | Sort-Object) -join ',')) {
             throw "Unexpected grouped records: $sample"
         }
@@ -378,11 +407,17 @@ try {
         Assert-Package $copied $recipe.course
         $copiedListing = Invoke-Lab files inspect $copied | Out-String | ConvertFrom-Json
         Assert-JsonEqual $copiedListing.items $retained.listing.items "Reopened manifest items differ: $sample"
-        $copiedJson = Join-Path $out "$sample-reopened.json"
-        $null = Invoke-Lab files export $copied --item $retained.record.id --output $copiedJson
-        $copiedBundle = Read-JsonTree (Get-Content -LiteralPath $copiedJson -Raw -Encoding UTF8)
-        if (!(Test-JsonEqual (Get-JsonMembers $copiedBundle)['_items'] (Get-JsonMembers $retained.bundleTree)['_items'])) {
-            throw "Reopened measurement bundle differs: $sample"
+        Assert-JsonEqual $copiedListing.records $retained.listing.records "Reopened manifest records differ: $sample"
+        for ($index = 0; $index -lt $retained.records.Count; $index++) {
+            $record = $retained.records[$index]
+            $stem = if ($retained.records.Count -eq 1) { $sample } else { "$sample-$($index + 1)" }
+            $copiedJson = Join-Path $out "$stem-reopened.json"
+            $null = Invoke-Lab files export $copied --item $record.id --output $copiedJson
+            $copiedBundle = Read-JsonTree (Get-Content -LiteralPath $copiedJson -Raw -Encoding UTF8)
+            $retainedBundle = $retained.bundleTrees[$record.id]
+            if (!(Test-JsonEqual (Get-JsonMembers $copiedBundle)['_items'] (Get-JsonMembers $retainedBundle)['_items'])) {
+                throw "Reopened measurement bundle differs: $stem"
+            }
         }
         $confirmation = Post-Lab 'api/action' @{session=$state.id; action='freeze'}
         $null = Post-Lab 'api/action' @{session=$state.id; action='discard'; confirmation_id=$confirmation.confirmation_id}
