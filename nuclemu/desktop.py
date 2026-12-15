@@ -7,7 +7,7 @@ import sys
 import webbrowser
 
 from .desktop_dpi import enable_windows_dpi_awareness, window_dpi, work_area
-from .desktop_chrome import blend_windows_caption
+from .desktop_chrome import show_window
 
 INK, MUTED, EDGE = '#101010', '#46525b', '#c8d1d6'
 ACCENT, HOVER, PLANE, FOCUS = '#2956a1', '#204984', '#f7f9fa', '#376cc2'
@@ -17,6 +17,8 @@ class _Launcher:
     def __init__(self, root, service, *, settings=None, settings_path=None,
                  settings_error=None, service_factory=None, instance=None, startup=None,
                  startup_updates=True):
+        if root.state() != 'withdrawn':
+            root.withdraw()
         import tkinter as tk
         from tkinter import font
         from .launcher_settings import LauncherSettings
@@ -43,7 +45,8 @@ class _Launcher:
         self.messages = SimpleQueue()
         self.url = None
         self._jobs = set()
-        self._fit_pending = self._fitting = False
+        self._fit_pending = False
+        self._fitting = True
         self._logical_width = 500
         self.dpi = window_dpi(root)
         self.scale = self.dpi / 96
@@ -116,21 +119,23 @@ class _Launcher:
         if sys.platform == 'win32':
             self.close_button.shell.grid_remove()
         self.message.trace_add('write', self._message_changed)
-        self._message_changed()
+        if self.settings_error:
+            self._notice(self.settings_error, error=True)
+        else:
+            self._message_changed()
         self._apply_dpi(self.dpi)
         self._load_icon()
-        root.update_idletasks()
-        self.blended_caption = blend_windows_caption(root)
-        root.bind('<Configure>', self._configured, add='+')
+        self._fitting = False
+        self._fit(initial=True)
         root.bind('<Destroy>', self._destroyed, add='+')
         root.protocol('WM_DELETE_WINDOW', self.request_close)
         if root.tk.call('tk', 'windowingsystem') == 'aqua':
             root.createcommand('::tk::mac::Quit', self.request_close)
+        self.blended_caption = show_window(root)
+        root.bind('<Configure>', self._configured, add='+')
         self._later(0, self.start)
         self._later(50, self.poll)
         self._later(250, self._check_dpi)
-        if self.settings_error:
-            self._notice(self.settings_error, error=True)
 
     def _later(self, delay, callback):
         def run():
@@ -223,8 +228,6 @@ class _Launcher:
         for button in (self.copy_button, self.open_button, self.retry_button, self.settings_button, self.close_button):
             button.configure(padx=self.px(16), pady=self.px(8))
             button.pack_configure(padx=self.px(1), pady=self.px(1))
-        self.root.minsize(1, 1)
-        self.root.geometry(f'{round(self._logical_width * self.scale)}x{self.root.winfo_height()}')
         self._schedule_fit()
 
     def _configured(self, event):
@@ -255,7 +258,7 @@ class _Launcher:
         self._schedule_fit()
 
     def _schedule_fit(self):
-        if not self._fit_pending and not self.closed:
+        if not self._fit_pending and not self._fitting and not self.closed:
             self._fit_pending = True
             self._later(None, self._fit)
 
@@ -269,7 +272,7 @@ class _Launcher:
         if self.updates.panel.winfo_manager():
             self.updates.panel.grid_configure(pady=(gap, 0))
 
-    def _fit(self):
+    def _fit(self, *, initial=False):
         self._fit_pending = False
         if self.closed or self._fitting:
             return
@@ -278,9 +281,18 @@ class _Launcher:
             area_width, area_height = work_area(self.root)
             minimum = min(self.px(460), area_width - self.px(32))
             width = min(max(minimum, round(self._logical_width * self.scale)), area_width - self.px(32))
-            self.root.geometry(f'{width}x{self.root.winfo_height()}')
+            resizing = initial or width != self.root.winfo_width()
+            if resizing:
+                # The native wrapper may still have its old width (200 pixels
+                # on first show). Give wrapped text the target column width.
+                self.root.columnconfigure(0, minsize=width)
             self._vertical_spacing()
             self.root.update_idletasks()
+            # The startup notice occupies the space of the pending address
+            # panel, so a fast service start doesn't resize the first frame.
+            pending = self.ready.winfo_reqheight() if not self.url else 0
+            self.body.rowconfigure(1, minsize=0 if self.settings_error else pending)
+            self.body.rowconfigure(2, minsize=pending if self.settings_error else 0)
             lines = (self.message_text.count('1.0', 'end-1c', 'displaylines') or (0,))[0] + 1
             maximum = max(2, min(8, int(area_height * .4 / self.fonts['body'].metrics('linespace'))))
             self.message_text.configure(height=min(lines, maximum))
@@ -296,7 +308,15 @@ class _Launcher:
             height = min(self.root.winfo_reqheight(), limit)
             self.root.minsize(minimum, height)
             self.root.maxsize(area_width, area_height)
-            self.root.geometry(f'{width}x{height}')
+            if initial:
+                x = (area_width - width) // 2
+                y = (area_height - height - self.px(48)) // 2  # Leave room for the native frame.
+                self.root.geometry(f'{width}x{height}+{x}+{y}')
+            elif (width, height) != (self.root.winfo_width(), self.root.winfo_height()):
+                self.root.geometry(f'{width}x{height}')
+            if resizing:
+                self.root.update_idletasks()
+                self.root.columnconfigure(0, minsize=0)
         finally:
             self._fitting = False
 
@@ -621,6 +641,7 @@ def _launch_owned(paths, *, port, directory, settings_path, instance_directory, 
     try:
         import tkinter as tk
         root = tk.Tk()
+        root.withdraw()
     except ImportError as error:
         raise ImportError('无法加载桌面窗口，请使用 nuclemu serve --no-gui。') from error
     except tk.TclError as error:
@@ -644,7 +665,6 @@ def _launch_owned(paths, *, port, directory, settings_path, instance_directory, 
         window = _Launcher(root, initial,
             settings=settings, settings_path=settings_path, settings_error=settings_error,
             service_factory=factory, startup=prepare, startup_updates=startup_updates)
-        root.update_idletasks()
     except Exception:
         root.destroy()
         raise
