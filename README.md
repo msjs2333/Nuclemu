@@ -23,7 +23,7 @@ The workbench interface and most experiment guides are currently in Chinese. Thi
 
 ## Download 0.1.0
 
-See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. The v0.1.0 packages include all five built-in experiments above (alpha energy loss, beta absorption, radioactive counting statistics, Compton scattering and Rutherford scattering), support teacher-defined external courses, and use the current v2/v3 file format (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
+See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. The v0.1.0 packages include the first five built-in experiments above (alpha energy loss, beta absorption, radioactive counting statistics, Compton scattering and Rutherford scattering; relativistic electrons is currently available from source), support teacher-defined external courses, and use the current v2/v3 file format (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
 
 | Your system | Download |
 |---|---|

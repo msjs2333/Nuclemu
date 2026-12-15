@@ -86,7 +86,7 @@
 
 ## 公开参考
 
-- [Marvel, R. E., & Vineyard, M. F. (2011). *Relativistic kinematics of beta-decay electrons*, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
+- [Marvel, R. E., & Vineyard, M. F. (2011). *Relativistic Electron Experiment for the Undergraduate Laboratory*, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
 - [NIST ESTAR: Stopping-Power & Range Tables for Electrons](https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html)（真实实验铝电子碰撞阻止本领参考数据库；本课入口铝窗有效阻止本领简表参考其量级构建）
 - [NIST CODATA Fundamental Physical Constants](https://physics.nist.gov/cuu/Constants/)（$m_e c^2$、$c$）
 - [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)（$^{90}\text{Y}$ β 端点及 $^{22}\text{Na}$、$^{60}\text{Co}$、$^{88}\text{Y}$ 参考 γ 射线能量）

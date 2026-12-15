@@ -392,7 +392,7 @@ p c = e c B R = 0.00299792458 × B(mT) × R(cm)        （MeV）
 
 该关系由电磁学与真空光速定义直接给出，与选用经典力学还是狭义相对论无关，因此磁谱仪提供了**独立于能量探测器的动量测量**。改变 B 与 R 但保持乘积 B·R 不变时，选出的电子动量 p c 相同。
 
-已知电子静止能量 m_e c² = 0.5110 MeV（精确值 0.51099895 MeV）。在给定动量 p c 下，经典力学与狭义相对论预言的电子动能分别为：
+已知电子静止能量常用近似值 m_e c² = 0.5110 MeV（CODATA 推荐值 0.51099895 MeV）。在给定动量 p c 下，经典力学与狭义相对论预言的电子动能分别为：
 
 \`\`\`text
 T_class = (p c)² / (2 m_e c²)                         （经典动能，MeV）
@@ -503,7 +503,7 @@ E(c) = E₁ + b × (c − c₁)
 
 ## 公开参考
 
-- [Marvel, R. E., & Vineyard, M. F. (2011). Relativistic kinematics of beta-decay electrons, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
+- [Marvel, R. E., & Vineyard, M. F. (2011). Relativistic Electron Experiment for the Undergraduate Laboratory, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
 - [NIST ESTAR: Stopping-Power & Range Tables for Electrons](https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html)（真实实验铝电子碰撞阻止本领参考数据库；本课简表参考其量级构建）
 - [NIST CODATA Fundamental Physical Constants](https://physics.nist.gov/cuu/Constants/)（电子静止能量 m_e c²、光速 c）
 - [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)（Y-90 β 衰变端点及 Na-22、Co-60、Y-88 参考 γ 射线能量）

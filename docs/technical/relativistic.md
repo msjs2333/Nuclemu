@@ -176,7 +176,7 @@ python -B -m pytest -q tests/test_relativistic.py tests/test_relativistic_browse
 
 ## 公开参考
 
-- [Marvel, R. E., & Vineyard, M. F. (2011). *Relativistic kinematics of beta-decay electrons*, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
+- [Marvel, R. E., & Vineyard, M. F. (2011). *Relativistic Electron Experiment for the Undergraduate Laboratory*, arXiv:1108.5977](https://arxiv.org/abs/1108.5977)
 - [NIST ESTAR: Stopping-Power & Range Tables for Electrons](https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html)
 - [NIST CODATA Fundamental Physical Constants](https://physics.nist.gov/cuu/Constants/)
 - [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)

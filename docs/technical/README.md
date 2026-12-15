@@ -11,7 +11,7 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 3. [放射性计数统计](counting.md)：固定工况的泊松模型、双窗输入与数据复验。
 4. [康普顿散射](compton.md)：Klein-Nishina 有效散射模型、效率曲线、冻结输出响应与多道谱复验。
 5. [卢瑟福散射](rutherford.md)：薄靶单次库仑散射方程、2.0° 等立体角有限接收角积分、单窗设备绑定与数据复验。
-6. [相对论电子的动量与动能](relativistic.md)：磁刚度选动量与相对论动能方程、NIST ESTAR 25 mg/cm² 等效铝窗能损表、冻结输出响应与多道谱复验。
+6. [相对论电子的动量与动能](relativistic.md)：磁刚度选动量与相对论动能方程、课程有效阻止本领简表（25 mg/cm² 等效铝窗）、冻结输出响应与多道谱复验。
 7. [公共架构与课程接口](../design/architecture.md)。
 8. [采集与保存语义](measurement-workflow.md)。
 9. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
