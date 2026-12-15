@@ -1,6 +1,6 @@
 import type {Course, State} from '../types'
 import type {FlowDiagram} from './flowTypes'
-import {comptonFlow, particleBeam} from './particleDiagrams'
+import {comptonFlow, particleBeam, scintillationFlow} from './particleDiagrams'
 import {rigImage} from './rigAssets'
 import type {RigImage} from './rigAssets'
 
@@ -38,6 +38,8 @@ const betaFigures = {source, foil, detector: rigImage('beta-probe'), counter: do
 const countingFigures = {source, detector: rigImage('beta-probe'), counter: singleCounter}
 const comptonFigures = {source, target: foil, detector: silicon, mca: spectrum}
 const rutherfordFigures = {source, target: rigImage('foil'), detector: silicon, counter: singleCounter}
+const lead = rigImage('foil', {material: 'Pb'})
+const scintillationFigures = {source, absorber: lead, detector: silicon, mca: spectrum, counter: singleCounter}
 
 function sourceStatus(present: boolean) {
   return present ? '已装源' : '空源座'
@@ -127,6 +129,23 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
         },
         flow: particleBeam({sourcePresent: present, spectrum: false, scatteringAngle: angle, scattering: particleFlow?.scattering}),
         note: '散射路径示意，非按比例',
+      }
+    },
+  }],
+  ['scintillation', {
+    figures: scintillationFigures,
+    setup: context => {
+      const {settings, particleFlow} = context
+      const flow = particleFlow?.kind === 'scintillation' ? particleFlow : undefined
+      const path = flow?.path ?? (settings.source_mode === 1 ? ['source', 'absorber', 'detector']
+        : settings.source_mode === 2 ? ['source', 'detector'] : [])
+      const absorberPresent = flow?.absorber_present ?? settings.lead_mm > 0
+      return {
+        figures: {...scintillationFigures, source: path.length ? source : emptySource,
+          absorber: absorberPresent ? lead : emptyFoil},
+        statuses: {source: selectedOption(context, 'source_mode'),
+          absorber: absorberPresent ? `铅片 · ${settings.lead_mm} mm` : '空片架'},
+        flow: scintillationFlow(path, absorberPresent),
       }
     },
   }],

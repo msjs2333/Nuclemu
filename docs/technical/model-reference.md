@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射和卢瑟福散射五项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)与 [卢瑟福散射](../student/rutherford.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射和闪烁探测器的 γ 射线测量六项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)与 [闪烁探测器的 γ 射线测量](../student/scintillation.md)。
 
-α 能损与康普顿散射输出 1024 道原始计数，谱仪物理轴均为能量（MeV）。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角或箔厚等自变量取自测点工况。
+α 能损、康普顿散射与闪烁探测器的 γ 射线测量输出 1024 道原始计数，谱仪物理轴均为能量（MeV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚或工作高压等自变量取自测点工况。
 
 <a id="alpha"></a>
 
@@ -93,3 +93,22 @@ R(θ₀) = 0.2 + I_0 · (n_t t) · ΔΩ · ⟨dσ_R / dΩ⟩(θ₀)    (s⁻¹)
 ```
 
 仅当 `source_present = 1` 且 `target ∈ {1, 2}` 时包含散射项；单窗计数器在各有效曝光区间内按 `Poisson(R · Δt)` 独立抽样。同角度下 Au/Al 期望净率比等于 `(79/13)² × (n_Au t / n_Al t) ≈ 36.20`。模型明确不模拟箔内能损、Molière 多次小角散射、核反冲修正（Al 在 `10°–20°` 区间 `< 2%`）、电子屏蔽与探测器死时间。详见 [卢瑟福散射技术参考](rutherford.md) 与 [教师用书](../teacher/rutherford.md)。
+
+<a id="scintillation"></a>
+
+## 闪烁探测器的 γ 射线测量有效模型
+
+当前课程（ID `scintillation`，短码 `GSC`）模拟配接光电倍增管（PMT）的 NaI(Tl) 闪烁探测器，开放源座 `source_mode ∈ {0, 1, 2}`（空源座 / Cs-137 γ 源 / γ 刻度参考源）、铅吸收片厚度 `lead_mm ∈ [0, 20]`（整数 mm）、工作高压 `high_voltage_v ∈ [500, 1000]`（整数 V，默认 `800 V`）与积分甄别阈值 `threshold_ch ∈ [20, 500]`（整数道，默认 `80 道`）。PMT 相对增益与道址映射为：
+
+```text
+G(V) = (V / 800.0)^6
+c(E, V) = E × G(V) / 0.002,   ch = floor(c + 0.5)
+```
+
+每次 `measure` 在同一曝光区间内抽样同一批物理脉冲并同步投影至双路输出：`0 <= ch < 1024` 计入 `gsc_spectrum[ch]`（多道谱仪），`ch >= threshold_ch`（含 `ch >= 1024` 超量程上溢脉冲）计入 `gsc_counter[0]`（积分计数器）。多道谱仪能量刻度声明 `calibration_parameters=("high_voltage_v",)`，仅在同一工作高压下适用。
+
+- **Cs-137 γ 源（`source_mode = 1`）**：受铅吸收片窄束指数衰减 $T(x) = \exp(-0.12485 \, x)$（$\rho_{\text{Pb}} = 11.35\text{ g/cm}^3$，$\mu/\rho = 0.110\text{ cm}^2/\text{g}$，$\text{HVL} \approx 5.552\text{ mm}$）。全能峰 $E_0 = 0.6617\text{ MeV}$、$\sigma_0 = 0.022\text{ MeV}$、无铅率 `120.0 s⁻¹`；晶体内康普顿连续台在 $[0, 0.4774\text{ MeV}]$ 均匀分布、无铅率 `180.0 s⁻¹`。
+- **γ 刻度参考源（`source_mode = 2`，不受 `lead_mm` 影响）**：Co-57（`0.1221 MeV`）、Cs-137（`0.6617 MeV`）、Co-60（`1.3325 MeV`）三条孤立单色线，每线期望率 `40.0 s⁻¹`，$\sigma(E) = 0.022\sqrt{E / 0.6617}\text{ MeV}$。
+- **PMT 暗噪声与环境本底（所有 `source_mode` 均存在）**：暗噪声总率 $R_{\text{noise}}(V) = 120(V/800)^4 + \mathbf{1}_{V>900}\cdot 30(\exp((V-900)/28) - 1)\text{ s}^{-1}$，单脉冲道高服从均值 $14.0 \, G(V)$ 道的指数分布并向下取整 `floor(h)`；环境 γ 本底总率 `6.0 s⁻¹`，等效沉积能量服从均值 `0.50 MeV` 的指数分布并按 `floor(c + 0.5)` 量化。
+
+模型明确不模拟反散射峰、碘逃逸峰、铅特征 X 射线、单/双逃逸峰、宽束积聚因子（buildup）、死时间、脉冲堆积、余脉冲、放大器非线性与温度漂移。冻结 `SignalOutput.response` 字符串、双路绑定与复验入口见 [闪烁探测器技术参考](scintillation.md)、[教师用书](../teacher/scintillation.md) 与 [设计稿](../design/gamma-scintillation.md)。公开物理依据见 [NIST XCOM](https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。

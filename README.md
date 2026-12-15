@@ -15,14 +15,15 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Radioactive counting statistics | Record repeated counts at fixed conditions, compare sample mean and variance, and study how exposure changes relative fluctuations. | [Counting statistics](docs/student/counting.md) |
 | Compton scattering | Calibrate a 1,024-channel gamma spectrum with reference lines, acquire target-out background and multi-angle scattered spectra, estimate m_e c², and test the Klein-Nishina angular distribution after efficiency correction. | [Compton scattering](docs/student/compton.md) |
 | Rutherford scattering | Scan scattered alpha counts across 10°–45° on thin Au and Al foils, test the sin⁻⁴(θ/2) law, finite circular aperture effects, and Z² scaling. | [Rutherford scattering](docs/student/rutherford.md) |
+| Gamma scintillation counting | Operate a NaI(Tl) scintillation detector with both an integral counter and a 1,024-channel MCA: scan HV plateau and discrimination threshold, verify HV-bound energy calibration, and measure exponential attenuation of the Cs-137 photopeak in lead. | [Gamma scintillation counting](docs/student/scintillation.md) |
 
-These are the five built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+These are the six built-in courses in the current source tree. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
 ## Download 0.1.0
 
-See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. The v0.1.0 packages include all five built-in experiments above (alpha energy loss, beta absorption, radioactive counting statistics, Compton scattering and Rutherford scattering), support teacher-defined external courses, and use the current v2/v3 file format (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
+See the [v0.1.0 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0) for desktop packages and release notes. While the current source tree includes all six courses above (adding gamma scintillation counting, `GSC`), the prebuilt v0.1.0 packages include the five courses listed at that release (alpha energy loss, beta absorption, radioactive counting statistics, Compton scattering and Rutherford scattering), support teacher-defined external courses, and use the current v2/v3 file format (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
@@ -42,7 +43,7 @@ The packages include Python and the workbench resources. Target machines need a 
 3. Choose an experiment from the catalogue. In the apparatus view, set the source and, where available, the foil. Switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
 4. Use **保存** (save) on the instrument to keep readings in the current experiment. In **实验记录** (experiment records), download the selected readings or the whole `.nuclemu` file to take your work away.
 
-The two spectrum courses use energy in MeV. Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
+The three spectrum courses use energy in MeV. Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
 
 ### Run from source
 
@@ -82,8 +83,8 @@ Course modules execute Python code. Load only directories you trust. The [techni
 
 | Reader or task | Entry points |
 |---|---|
-| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Workbench operations](docs/student/gui.md) |
-| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) |
+| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Gamma scintillation](docs/student/scintillation.md) · [Workbench operations](docs/student/gui.md) |
+| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) · [Gamma scintillation](docs/teacher/scintillation.md) |
 | Course authors and maintainers | [Technical reference](docs/technical/README.md) · [Architecture and interfaces](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | Scope and future experiments | [Delivery plan](docs/design/plan.md) · [Experiment catalogue](docs/design/experiments.md) |
 | Artwork contributors | [Contribution guide](docs/art/art-contributing.md) · [Asset notes](docs/art/art-assets.md) (English) |
