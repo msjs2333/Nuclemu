@@ -98,8 +98,8 @@ class WebOperationsBrowserTests(unittest.TestCase):
         self.enter('beta')
         expect(self.page.locator('#apparatus [aria-pressed=true]')).to_have_count(0)
         # New experiments start with an empty source holder.
-        expect(self.page.locator('[data-part=source] img')).to_have_attribute('src', '/rig-source-empty.webp')
-        expect(self.page.locator('[data-part=foil] img')).to_have_attribute('src', '/rig-foil-empty.webp')
+        expect(self.page.locator('[data-loaded]')).to_have_attribute('data-loaded', 'false')
+        expect(self.page.locator('[data-sheet]')).to_have_attribute('data-sheet', '0')
         self.detector()
         self.screenshot_sizes('beta-apparatus')
         self.open_instrument('counter')

@@ -80,16 +80,21 @@ class ScintillationBrowserTests(unittest.TestCase):
         source = apparatus.locator('[data-part=source]')
         absorber = apparatus.locator('[data-part=absorber]')
         beam = apparatus.locator('.particle-flow')
-        expect(source.locator('img')).to_have_attribute('data-asset', 'source-empty')
-        expect(absorber.locator('img')).to_have_attribute('data-asset', 'foil-empty')
+        expect(apparatus.locator('[data-loaded]')).to_have_attribute('data-loaded', 'false')
+        expect(apparatus.locator('[data-sheet]')).to_have_attribute('data-sheet', '0')
+        expect(apparatus.locator('[data-wire][data-powered=false]')).to_have_count(2)
         expect(beam).to_have_attribute('aria-label', '空源座')
         expect(apparatus.locator('[data-part=mca]')).to_be_visible()
         expect(apparatus.locator('[data-part=counter]')).to_be_visible()
 
-        cs = self.configure(source_mode=1, lead_mm=20)
+        self.configure(source_mode=1, lead_mm=3)
+        lead = apparatus.locator('[data-material=Pb] rect')
+        thin = lead.bounding_box()['width']
+        cs = self.configure(lead_mm=20)
         expect(source).to_contain_text('Cs-137 γ 源')
         expect(absorber).to_contain_text('20 mm')
-        expect(absorber.locator('.foil-material')).to_have_text('Pb')
+        self.assertGreater(lead.bounding_box()['width'], thin)
+        self.assertLess(absorber.bounding_box()['y'], source.bounding_box()['y'])
         expect(beam).to_have_attribute('aria-label', 'Cs-137 γ 源经铅吸收片架照射 NaI(Tl) 探测器')
         cs_diagram = beam.evaluate('canvas => canvas.toDataURL()')
         self.assertEqual(cs['particle_flow'], {
@@ -102,6 +107,15 @@ class ScintillationBrowserTests(unittest.TestCase):
         expect(beam).to_have_attribute('aria-label', 'γ 刻度参考源直达 NaI(Tl) 探测器')
         self.assertNotEqual(beam.evaluate('canvas => canvas.toDataURL()'), cs_diagram)
         self.assertEqual(reference['particle_flow']['path'], ['source', 'detector'])
+        self.assertLess(absorber.bounding_box()['y'] + absorber.bounding_box()['height'],
+                        source.bounding_box()['y'])
+        self.assertTrue(beam.evaluate('''c => {
+            const data = c.getContext('2d').getImageData(0,0,c.width,c.height).data
+            const rows = new Set()
+            for (let i=0; i<data.length; i+=4)
+                if (data[i+3]>120 && data[i]>data[i+2]*2) rows.add(Math.floor(i/4/c.width))
+            return rows.size > 0 && Math.max(...rows)-Math.min(...rows) < c.height*.04
+        }'''))
         self.screenshot('gsc-apparatus-reference')
 
         page.locator('#show-connections').click()
@@ -132,6 +146,7 @@ class ScintillationBrowserTests(unittest.TestCase):
         opened = self.action('output', page.locator('#output-gsc_spectrum').check)
         self.assertEqual(opened['output_enabled'], {'gsc_spectrum': True, 'gsc_counter': True})
 
+        expect(page.locator('[data-wire][data-powered=true]')).to_have_count(2)
         mca_only = self.start_timed('mca', 120)
         self.assertEqual(mca_only['gates'], {'mca': True, 'counter': False})
         simultaneous = self.start_timed('counter', 2)

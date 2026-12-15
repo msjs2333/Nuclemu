@@ -66,6 +66,9 @@ class CourseAdaptersBrowserTests(unittest.TestCase):
         expect(page.locator("#apparatus img[data-illustration=source]")).to_have_count(1)
         expect(page.locator("#apparatus img[data-illustration=silicon]")).to_have_count(1)
         expect(page.locator("#apparatus .part-select")).to_have_count(len(course.components))
+        bounds = page.locator("#apparatus").bounding_box()
+        button = page.locator("[data-part=source]").bounding_box()
+        self.assertAlmostEqual(bounds["y"] + bounds["height"]/2, button["y"] + button["height"]/2, delta=1)
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 1366)
         page.wait_for_function("""() => {
             const canvas = document.querySelector('#apparatus .wiring')

@@ -23,6 +23,8 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         self.page.reload()
         cards = self.page.locator('.course')
         expect(cards).to_have_count(2)
+        expect(self.page.locator('.course-caption')).to_have_count(0)
+        self.assertNotIn('跨尺度定性示意，非按比例', self.page.locator('#catalog').inner_text())
         widths = cards.evaluate_all('nodes => nodes.map(n => n.getBoundingClientRect().width)')
         self.assertAlmostEqual(widths[0], widths[1], delta=1)
         self.assertLess(widths[0], 330)
