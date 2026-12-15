@@ -17,6 +17,28 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
     enter = fixtures.CatalogRecordsBrowserTests.enter
     screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
+    def test_seven_physics_covers_are_complete_and_uncropped(self):
+        page = self.page
+        self.server.app.definitions = discover()
+        page.reload()
+        self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})
+        covers = page.locator('.course .illustration > img')
+        expect(covers).to_have_count(7)
+        expect(page.locator('.course-caption')).to_have_count(0)
+        self.assertNotIn('跨尺度定性示意，非按比例', page.locator('#catalog').inner_text())
+        for course, topic in [('alpha', 'alpha-energy-loss'), ('beta', 'beta-absorption')]:
+            card = page.locator('.course').filter(has=page.locator(f'[data-experiment={course}]'))
+            expect(card.locator('.illustration > img')).to_have_attribute('src', f'/cover-{topic}.webp')
+        covers.evaluate_all('images => Promise.all(images.map(image => image.decode()))')
+        for cover in covers.all():
+            cover.scroll_into_view_if_needed()
+            expect(cover).to_be_in_viewport(ratio=1)
+            self.assertTrue(cover.evaluate("""img => img.complete && img.naturalWidth === 960 &&
+                img.naturalHeight === 600 && img.alt.trim().length > 0 && getComputedStyle(img).objectFit === 'contain'
+            """), cover.get_attribute('src'))
+            box = cover.bounding_box()
+            self.assertAlmostEqual(box['width'], box['height'] * 1.6, delta=1)
+
     def test_two_and_twelve_courses_keep_four_slots_and_keyboard_entry(self):
         definitions = discover()
         self.server.app.definitions = {course: definitions[course] for course in ('alpha', 'beta')}
@@ -37,7 +59,6 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
             box = card.bounding_box()
             self.assertAlmostEqual(button['width'], box['width'] - 2, delta=1)
             self.assertAlmostEqual(button['y'] + button['height'], box['y'] + box['height'] - 1, delta=1)
-            self.assertTrue(card.locator('img').evaluate('(n) => n.complete && n.naturalWidth === 960'))
         self.screenshot('catalog-two-1366')
         definition = self.server.app.definitions['alpha']
         self.server.app.definitions = {

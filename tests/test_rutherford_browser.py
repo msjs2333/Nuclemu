@@ -39,8 +39,7 @@ class RutherfordBrowserTests(unittest.TestCase):
         card = page.locator('article').filter(has=page.locator('[data-experiment=rutherford]'))
         expect(card.locator('h3')).to_have_text('卢瑟福散射')
         expect(card.locator('.course-intro')).to_contain_text('真空散射室')
-        expect(card.locator('.rig-figure img')).to_have_count(4)
-        expect(card.locator('.foil-material')).to_have_count(0)
+        expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-rutherford-scattering.webp')
         self.enter('rutherford')
         page.locator('#show-connections').click()
         dialog = page.get_by_role('dialog', name='装置与接线')
@@ -78,15 +77,11 @@ class RutherfordBrowserTests(unittest.TestCase):
         self.enter('rutherford')
         page = self.page
         page.locator('.flow-note input').uncheck()
-        source = page.locator('[data-part=source] img')
-        target = page.locator('[data-part=target]')
-        foil = target.locator('img')
-        material = target.locator('.foil-material')
+        source = page.locator('[data-loaded]')
+        foil = page.locator('[data-target]')
         detector = page.locator('[data-part=detector]')
-        detector_img = detector.locator('img')
-        expect(source).to_have_attribute('data-asset', 'source-empty')
-        expect(foil).to_have_attribute('data-asset', 'foil-empty')
-        expect(material).to_have_count(0)
+        expect(source).to_have_attribute('data-loaded', 'false')
+        expect(foil).to_have_attribute('data-target', 'empty')
         expect(detector).to_contain_text('15° · 探测关闭')
         self.assertEqual(self.state()['particle_flow'], {
             'scattering_angle_deg': 15, 'target': None, 'scattering': False,
@@ -98,8 +93,8 @@ class RutherfordBrowserTests(unittest.TestCase):
             let direct = 0, scattered = 0;
             for (let i = 0; i < pixels.length; i += 4) {
                 if (pixels[i+3] < 100 || pixels[i] < 160 || pixels[i+2] > 85) continue;
-                if (pixels[i+1] < 115) direct++;
-                if (pixels[i+1] > 120) scattered++;
+                if (Math.abs(Math.floor(i/4/canvas.width) - canvas.height/2) < canvas.height*.015) direct++;
+                else scattered++;
             }
             return {direct, scattered};
         }'''
@@ -108,25 +103,32 @@ class RutherfordBrowserTests(unittest.TestCase):
         self.assertEqual(self.apply(source=1), {
             'scattering_angle_deg': 15, 'target': None, 'scattering': False,
         })
-        expect(source).to_have_attribute('data-asset', 'source')
+        expect(source).to_have_attribute('data-loaded', 'true')
         page.wait_for_function(f'({colors})().direct > 0')
         self.assertEqual(page.evaluate(colors)['scattered'], 0)
         self.assertEqual(self.apply(target=1, angle=10), {
             'scattering_angle_deg': 10, 'target': 'Au', 'scattering': True,
         })
-        expect(foil).to_have_attribute('data-asset', 'foil')
-        expect(material).to_have_text('Au')
+        expect(foil).to_have_attribute('data-target', 'Au')
         expect(detector).to_contain_text('10°')
         page.wait_for_function(f'({colors})().scattered > 0')
-        # The input port moves up as the nominal scattering angle increases.
-        port_y = 'i => i.getBoundingClientRect().top + i.height * Number(i.dataset.beamY)'
-        y10 = detector_img.evaluate(port_y)
+
+        def check_track(degrees):
+            expect(page.locator('[data-angle]')).to_have_attribute('data-angle', str(degrees))
+            return detector.evaluate("""button => {
+                const r = button.querySelector('.hit').getBoundingClientRect()
+                const slider = document.querySelector('[data-angle] g').getScreenCTM()
+                if (Math.hypot(r.x + r.width/2 - slider.e, r.y + r.height/2 - slider.f) > 1)
+                    throw Error("probe is off its slider")
+                return slider.f
+            }""")
+
+        y10 = check_track(10)
         self.assertEqual(self.apply(target=2, angle=45), {
             'scattering_angle_deg': 45, 'target': 'Al', 'scattering': True,
         })
-        expect(material).to_have_text('Al')
-        expect(detector_img).to_have_attribute('data-scattering-angle', '45')
-        page.wait_for_function(f'y => ({port_y})(document.querySelector("[data-part=detector] img")) < y - 8', arg=y10)
+        expect(foil).to_have_attribute('data-target', 'Al')
+        self.assertLess(check_track(45), y10 - 8)
         self.action('output', page.locator('#output-rutherford_detector').check)
         expect(detector).to_contain_text('45° · 探测开启')
         self.screenshot('rutherford-apparatus-aluminum')
@@ -135,8 +137,7 @@ class RutherfordBrowserTests(unittest.TestCase):
         })
         page.wait_for_function(f'({colors})().direct === 0 && ({colors})().scattered === 0')
         self.apply(target=0)
-        expect(foil).to_have_attribute('data-asset', 'foil-empty')
-        expect(material).to_have_count(0)
+        expect(foil).to_have_attribute('data-target', 'empty')
 
     def test_single_counter_pause_resume_export_and_reopen(self):
         self.enter('rutherford')

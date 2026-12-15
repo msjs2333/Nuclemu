@@ -1,70 +1,61 @@
 <script setup lang="ts">
 import {onBeforeUnmount, onMounted, ref, watch} from 'vue'
-import type {FlowDiagram} from './adapters/flowTypes'
+import {drawParticles, ParticlePool} from './adapters/particleDiagrams'
+import type {Scene} from './adapters/flowTypes'
 
-const props = defineProps<{diagram: FlowDiagram; enabled: boolean}>()
+const props = defineProps<{scene: Scene; enabled: boolean}>()
 const canvas = ref<HTMLCanvasElement>()
-let frame = 0
-let width = 0, height = 0, ratio = 1, visible = false
-let draw: ReturnType<FlowDiagram['prepare']> | undefined
+let frame = 0, last = 0, visible = false
+let pool: ParticlePool
 let resize: ResizeObserver, visibility: IntersectionObserver
 
-function geometry() {
-  const surface = canvas.value
-  if (!surface) return
-  const bounds = surface.getBoundingClientRect()
-  width = bounds.width
-  height = bounds.height
-  ratio = window.devicePixelRatio || 1
-  const pixelsWide = Math.round(width * ratio), pixelsHigh = Math.round(height * ratio)
-  if (surface.width !== pixelsWide) surface.width = pixelsWide
-  if (surface.height !== pixelsHigh) surface.height = pixelsHigh
-  draw = props.diagram.prepare(surface.parentElement!, bounds)
-  restart()
-}
-
 function paint(now: number) {
-  const context = canvas.value?.getContext('2d')
-  if (!context) return
-  context.setTransform(ratio, 0, 0, ratio, 0, 0)
-  context.clearRect(0, 0, width, height)
-  draw?.(context, props.enabled ? now / 2300 : .38)
-  frame = props.enabled && visible && !document.hidden ? requestAnimationFrame(paint) : 0
+  const surface = canvas.value!
+  const g = surface.getContext('2d')!
+  if (props.enabled && last) pool.advance(props.scene, (now - last) / 1000)
+  last = now
+  g.setTransform(surface.width / 1000, 0, 0, surface.height / 580, 0, 0)
+  g.clearRect(0, 0, 1000, 580)
+  drawParticles(g, props.scene, pool)
+  if (props.enabled && visible && !document.hidden) frame = requestAnimationFrame(paint)
 }
 function restart() {
   cancelAnimationFrame(frame)
-  frame = 0
-  paint(performance.now())
+  last = 0
+  paint(0)
 }
-watch(() => props.diagram, geometry, {flush: 'post'})
-watch(() => props.enabled, restart)
+function reset() {
+  pool = props.enabled ? new ParticlePool() : ParticlePool.reference(props.scene)
+  restart()
+}
+watch([() => props.scene, () => props.enabled], reset, {flush: 'post'})
 onMounted(() => {
   const surface = canvas.value!
-  resize = new ResizeObserver(geometry)
+  reset()
+  resize = new ResizeObserver(([entry]) => {
+    const {width, height} = entry.contentRect
+    if (!width || !height) return
+    surface.width = Math.round(width * window.devicePixelRatio)
+    surface.height = Math.round(height * window.devicePixelRatio)
+    restart()
+  })
   resize.observe(surface)
-  visibility = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; geometry() })
+  visibility = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    restart()
+  })
   visibility.observe(surface)
-  surface.parentElement!.addEventListener('load', geometry, true)
-  surface.parentElement!.addEventListener('apparatus-layout', geometry)
   document.addEventListener('visibilitychange', restart)
-  geometry()
 })
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   resize.disconnect()
   visibility.disconnect()
-  canvas.value?.parentElement?.removeEventListener('load', geometry, true)
-  canvas.value?.parentElement?.removeEventListener('apparatus-layout', geometry)
   document.removeEventListener('visibilitychange', restart)
 })
 </script>
 
 <template>
-  <canvas ref="canvas" class="particle-flow" :class="{'flow-inset': diagram.placement === 'below'}"
-    :role="diagram.label ? 'img' : undefined" :aria-label="diagram.label" :aria-hidden="!diagram.label"></canvas>
+  <canvas ref="canvas" class="particle-flow" :role="scene.label ? 'img' : undefined"
+    :aria-label="scene.label" :aria-hidden="!scene.label"></canvas>
 </template>
-
-<style scoped>
-.particle-flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-.flow-inset { top: auto; height: 180px; border-top: 1px solid #d9e1e8; }
-</style>
