@@ -38,7 +38,6 @@ defineExpose({focusExperiment})
           <img v-if="adapter?.cover" :src="adapter.cover.src" :alt="adapter.cover.alt">
           <ApparatusFigure v-else :parts="course.components" :edges="course.connections" :figures="adapter?.figures"/>
         </div>
-        <p v-if="adapter?.cover" class="course-caption">跨尺度定性示意，非按比例</p>
         <div class="course-body"><h3>{{ course.title }}</h3><p class="course-question course-intro">{{ intro || course.question }}</p></div>
         <div class="course-actions"><button ref="entryButtons" class="primary" :data-experiment="course.id" @click="emit('open', {experiment: course.id})">进入实验</button></div>
       </article>

@@ -28,16 +28,14 @@ function joinLayout(root: HTMLElement, figure: HTMLElement) {
 }
 function layout(root: HTMLElement) {
   const images = Array.from(root.querySelectorAll<HTMLImageElement>('.rig-cell img'))
-  const scatteringRig = images.some(image => image.dataset.scatteringAngle !== undefined)
   const metrics = images.map(image => {
     const cell = image.parentElement!
     const [width,height,left,top,right,foot] = image.dataset.bounds!.split(',').map(Number)
     const cellWidth = cell.clientWidth, cellHeight = cell.clientHeight
     const physical = image.dataset.alignBeam === 'true'
-    const scale = Math.min(cellWidth * .90 / (right-left), cellHeight * (scatteringRig && physical ? .62 : .82) / (foot-top))
+    const scale = Math.min(cellWidth * .90 / (right-left), cellHeight * .82 / (foot-top))
     return {image,cellWidth,cellHeight,width,height,left,top,right,foot,scale,physical,
-      beam: foot-height*Number(image.dataset.beamY),
-      scatteringAngle: image.dataset.scatteringAngle}
+      beam: foot-height*Number(image.dataset.beamY)}
   })
   const physical = metrics.filter(m => m.physical)
   const beamHeight = physical.length ? Math.min(...physical.map(m => m.beam*m.scale)) : 0
@@ -45,17 +43,8 @@ function layout(root: HTMLElement) {
     symbol, height: symbol.parentElement!.clientHeight,
   }))
   for (const m of metrics) {
-    let scale = m.physical ? beamHeight/m.beam : m.scale
-    let top = m.cellHeight*.90-m.foot*scale
-    if (m.scatteringAngle !== undefined) {
-      // Leave headroom for the raised detector and compress its travel to fit the scene.
-      scale *= .8
-      const detectorBeam = m.foot - m.beam
-      const directBeamY = m.cellHeight*.90 - beamHeight
-      const availableLift = Math.max(0, directBeamY - (detectorBeam - m.top)*scale - m.cellHeight*.04)
-      const lift = availableLift * Math.tan(Number(m.scatteringAngle) * Math.PI / 180)
-      top = directBeamY - detectorBeam*scale - lift
-    }
+    const scale = m.physical ? beamHeight/m.beam : m.scale
+    const top = m.cellHeight*.90-m.foot*scale
     // All physical feet sit on the same plane, including instruments whose
     // transparent canvases have very different bottom padding.
     Object.assign(m.image.style, {
@@ -77,7 +66,6 @@ function layout(root: HTMLElement) {
   if (outer) outer.dispatchEvent(new Event('rig-layout'))
   const inner = root.querySelector<HTMLCanvasElement>('canvas.rig-lines')
   if (inner) inner.dispatchEvent(new Event('rig-layout'))
-  root.dispatchEvent(new Event('apparatus-layout'))
 }
 </script>
 
@@ -116,7 +104,7 @@ watch(() => props.edges, edges => {
       <img v-if="image" :data-node="part.id" :data-illustration="image.illustration" :data-asset="image.asset"
         :data-in-x="image.port.inX" :data-out-x="image.port.outX" :data-beam-y="image.port.beamY" :data-out-y="image.port.outY"
         :data-bounds="image.bounds.join(',')" :data-align-beam="image.alignBeam"
-        :data-scattering-angle="image.angle" :src="'/rig-' + image.asset + '.webp'" alt="" draggable="false">
+        :src="'/rig-' + image.asset + '.webp'" alt="" draggable="false">
       <div v-else class="rig-symbol" :data-node="part.id">{{ labels?.get(part.id) ?? part.label }}</div>
       <span v-if="image?.material" class="foil-material">{{ image.material }}</span>
     </div>

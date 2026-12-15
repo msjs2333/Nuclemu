@@ -18,16 +18,13 @@ export type Illustration = keyof typeof assets
 export function hasIllustration(name?: string | null): name is Illustration {
   return typeof name === 'string' && Object.hasOwn(assets, name)
 }
-type Variant = Illustration | 'source-empty' | 'foil-empty'
 export interface RigImage extends Asset {
   illustration: Illustration
-  asset: Variant
+  asset: Illustration
   material?: string
-  angle?: number
 }
 
-export function rigImage(illustration: Illustration, options: {asset?: Variant; material?: string; angle?: number} = {}): RigImage {
+export function rigImage(illustration: Illustration, options: {asset?: Illustration; material?: string} = {}): RigImage {
   const asset = options.asset ?? illustration
-  const variant = asset === 'source-empty' || asset === 'foil-empty' ? illustration : asset
-  return {...assets[variant], ...options, illustration, asset}
+  return {...assets[asset], ...options, illustration, asset}
 }

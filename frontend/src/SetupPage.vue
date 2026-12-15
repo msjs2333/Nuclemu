@@ -2,7 +2,7 @@
 import {computed, nextTick, onMounted, onBeforeUnmount, ref, watch} from 'vue'
 import {drawConnections} from '/draw.js'
 import ApparatusFigure from './ApparatusFigure.vue'
-import ParticleFlow from './ParticleFlow.vue'
+import ApparatusScene from './ApparatusScene.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import {apparatusOverview} from './apparatusOverview'
 import {courseAdapter} from './adapters/coursePresentation'
@@ -12,7 +12,12 @@ import type {Act, Course, InstrumentBinding, Parameter, Part, State, SwitchBindi
 
 const props = defineProps<{course: Course; settings: Record<string, number>; act: Act;
   outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; particleFlow?: State['particle_flow']}>()
-const animate = ref(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const reduced = ref(motion.matches)
+const animate = ref(true)
+function motionChanged() { reduced.value = motion.matches }
+onMounted(() => motion.addEventListener('change', motionChanged))
+onBeforeUnmount(() => motion.removeEventListener('change', motionChanged))
 const emit = defineEmits<{device: [id: string]; notice: [message: string]}>()
 const selection = ref<string | null>(null)
 const overview = computed(() => apparatusOverview(props.course))
@@ -57,12 +62,11 @@ const controls = computed(() => {
   if (unbound.length) groups.push({part: null, parameters: unbound})
   return groups
 })
-const connections = computed(() => props.course.connections
-  .filter(edge => !adapter.value || edge.kind !== 'particle')
-  .map(edge => {
-    const outputs = outputsByPart.value.get(edge.source)
-    return {...edge, active: edge.kind === 'particle' || !outputs?.length || outputs.some(id => props.outputEnabled[id])}
-  }))
+const powered = computed(() => outputsByPart.value.get('detector')?.some(id => props.outputEnabled[id]) ?? false)
+const connections = computed(() => props.course.connections.map(edge => {
+  const outputs = outputsByPart.value.get(edge.source)
+  return {...edge, active: edge.kind === 'particle' || !outputs?.length || outputs.some(id => props.outputEnabled[id])}
+}))
 function label(p: Part) { return labels.value.get(p.id) ?? p.label }
 function instrumentLabel(binding: InstrumentBinding, p?: Part) {
   if (p && instruments.value.get(p.id)?.length === 1 && binding.label === p.label) return label(p)
@@ -71,9 +75,12 @@ function instrumentLabel(binding: InstrumentBinding, p?: Part) {
 }
 function status(p: Part) {
   const special = presentation.value?.statuses[p.id]
-  if (special !== undefined) return special
   const outputs = outputsByPart.value.get(p.id)
-  if (outputs?.length) return outputs.some(id => props.outputEnabled[id]) ? '探测开启' : '探测关闭'
+  if (outputs?.length) {
+    const output = outputs.some(id => props.outputEnabled[id]) ? '探测开启' : '探测关闭'
+    return special ? special + ' · ' + output : output
+  }
+  if (special !== undefined) return special
   const bindings = instruments.value.get(p.id)
   if (bindings?.length) return bindings.some(binding => binding.devices.some(id => props.gates[id])) ? '采集中' : '待机'
   return ''
@@ -88,12 +95,17 @@ const error = ref('')
 const diagram = ref<HTMLElement>()
 const wiring = ref<HTMLCanvasElement>()
 const help = ref<HTMLDialogElement>()
-let observer: ResizeObserver
+let observer: ResizeObserver | undefined
 function paint() {
   if (wiring.value?.clientWidth) drawConnections(wiring.value, connections.value)
 }
-onMounted(() => { observer = new ResizeObserver(paint); observer.observe(diagram.value!); paint() })
-onBeforeUnmount(() => observer.disconnect())
+onMounted(() => {
+  if (!diagram.value) return
+  observer = new ResizeObserver(paint)
+  observer.observe(diagram.value)
+  paint()
+})
+onBeforeUnmount(() => observer?.disconnect())
 watch(connections, paint, {flush: 'post'})
 watch(() => props.course.id, () => {
   selection.value = null
@@ -173,23 +185,27 @@ async function apply() {
           <h2>装置示意</h2>
           <button v-if="overview || course.components.length" id="show-connections" type="button" @click="help?.showModal()">装置与接线</button>
         </div>
-        <div :class="adapter ? 'illustrated-scene' : 'schematic-scene'">
-          <div id="apparatus" ref="diagram" class="apparatus"
-            :class="{'inset-apparatus': presentation?.flow.placement === 'below', 'schematic-apparatus': !adapter}"
-            :style="!adapter ? {'--part-count': course.components.length} : undefined" @load.capture="paint">
+        <ApparatusScene v-if="presentation" :scene="presentation.scene" :parts="course.components"
+          :selection="selection" :label="label" :status="status" :powered="powered"
+          :animate="animate && !reduced" @select="choose">
+          <template #entry="{part: p}">
+            <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"
+              type="button" @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding, p) }}</button>
+          </template>
+        </ApparatusScene>
+        <div v-else class="schematic-scene">
+          <div id="apparatus" ref="diagram" class="apparatus schematic-apparatus"
+            :style="{'--part-count': course.components.length}" @load.capture="paint">
             <canvas class="wiring" ref="wiring" aria-hidden="true"></canvas>
-            <ParticleFlow v-if="presentation" :diagram="presentation.flow" :enabled="animate"/>
             <div v-for="p in course.components" :key="p.id" class="apparatus-part">
               <button type="button" class="part-select" :data-part="p.id" :data-kind="p.kind" :aria-pressed="p.id === selection"
-                :aria-label="adapter ? undefined : [label(p), status(p)].filter(Boolean).join(' · ')" @click="choose(p)">
-                <ApparatusFigure :parts="[p]" :figures="presentation?.figures" :labels="labels"/>
-                <span class="part-caption">{{ adapter || hasIllustration(p.illustration) ? label(p) : '' }}<small>{{ status(p) }}</small></span>
+                :aria-label="[label(p), status(p)].filter(Boolean).join(' · ')" @click="choose(p)">
+                <ApparatusFigure :parts="[p]" :labels="labels"/>
+                <span class="part-caption">{{ hasIllustration(p.illustration) ? label(p) : '' }}<small>{{ status(p) }}</small></span>
               </button>
-              <div class="part-entry" v-if="adapter || (p.id === selection && instruments.has(p.id))">
-                <template v-if="p.id === selection">
-                  <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"
-                    type="button" @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding, p) }}</button>
-                </template>
+              <div class="part-entry" v-if="p.id === selection && instruments.has(p.id)">
+                <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"
+                  type="button" @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding, p) }}</button>
               </div>
             </div>
           </div>
@@ -199,7 +215,8 @@ async function apply() {
             @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding) }}</button>
         </div>
         <div v-if="presentation" class="flow-note">
-          <label><input v-model="animate" type="checkbox">动画</label>
+          <label><input type="checkbox" :checked="animate && !reduced" :disabled="reduced"
+            @change="animate = !animate">动画</label>
           <span v-if="presentation.note">{{ presentation.note }}</span>
         </div>
       </div>
@@ -260,10 +277,8 @@ async function apply() {
 #setup .rig { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: stretch; min-height: calc(100dvh - 74px); }
 .apparatus-scene { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 #setup .apparatus { flex: 1; height: auto; min-height: 320px; background-image: none; --rig-image-height: clamp(175px, 28vh, 270px); gap: 4px; padding: 12px 8px; }
-#setup .inset-apparatus { align-items: flex-start; padding-bottom: 180px; }
-.illustrated-scene { display: contents; }
-.schematic-scene { overflow-x: auto; }
-#setup .schematic-apparatus { min-width: calc(var(--part-count) * 8.75rem); min-height: 225px; align-items: start; --rig-image-height: 100px; }
+.schematic-scene { display: flex; flex: 1; overflow-x: auto; }
+#setup .schematic-apparatus { min-width: calc(var(--part-count) * 8.75rem); min-height: 225px; align-items: center; --rig-image-height: 100px; }
 #setup .schematic-apparatus .part-select { grid-template-rows: var(--rig-image-height) minmax(44px, auto); }
 .schematic-apparatus :deep(.rig-symbol) { max-height: calc(100% - 8px); overflow: auto; }
 #setup .schematic-apparatus .part-entry { display: grid; height: auto; gap: 4px; margin-top: 4px; justify-content: stretch; }
