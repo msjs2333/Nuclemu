@@ -170,7 +170,229 @@
         "crop": "whole image"
       },
       "review_state": "Independent asset review completed; UI integration pending"
+    },
+    {
+      "id": "cover-counting-statistics",
+      "revision": 1,
+      "path": "nuclemu/static/cover-counting-statistics.webp",
+      "role": "course-cover",
+      "intended_topic": "Radioactive counting statistics",
+      "course_id": "counting",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 417568,
+      "sha256": "1c06ff8c97010e56922ef08577d2fe397841406ed41c9f75750ff543a4f19bdd",
+      "transparent": false,
+      "exported_utc": "2026-12-15T08:42:30Z",
+      "description": "Unevenly spaced pulses approach a circular surface where separate spots light up. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in ImageGen generation and revision using the alpha and beta course covers for style. Pillow lossless export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        }
+      ],
+      "sources": [
+        "https://www.its.caltech.edu/~derose/labs/exp2.html"
+      ],
+      "limitations": [
+        "Spacing suggests irregular timing without specifying event times or rates",
+        "The spots identify neither a particle species nor a detector technology",
+        "A single scene cannot establish independence or a Poisson law"
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-compton-scattering",
+      "revision": 1,
+      "path": "nuclemu/static/cover-compton-scattering.webp",
+      "role": "course-cover",
+      "intended_topic": "Compton scattering",
+      "course_id": "compton",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 401324,
+      "sha256": "c501015056e80cfe5a44476a5a52c863dbe9c08d19b5349430ecfe4b91f3300e",
+      "transparent": false,
+      "exported_utc": "2026-12-15T08:42:30Z",
+      "description": "A gamma photon scatters upwards with a longer wavelength as a single electron recoils downwards. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in ImageGen generation using the alpha and beta course covers for style. Pillow lossless export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        }
+      ],
+      "sources": [
+        "https://www.astro.umd.edu/~mcmiller/teaching/astr406/lecture11.pdf#page=2"
+      ],
+      "limitations": [
+        "The two wave packets show the same photon before and after scattering",
+        "Colour and spacing indicate a qualitative change, with no energy or angle scale",
+        "The wave shape is symbolic and does not trace a photon trajectory"
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-rutherford-scattering",
+      "revision": 1,
+      "path": "nuclemu/static/cover-rutherford-scattering.webp",
+      "role": "course-cover",
+      "intended_topic": "Rutherford scattering in gold",
+      "course_id": "rutherford",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 401388,
+      "sha256": "d264fe3e56db430bd1682ec4d88960a9a61a350eb476262dc8f275a5510a06a7",
+      "transparent": false,
+      "exported_utc": "2026-12-15T08:42:30Z",
+      "description": "Most alpha particles pass between gold nuclei with little deflection. One turns sharply away from a nearby nucleus. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in ImageGen generation and revision using the alpha and beta course covers for style. Pillow lossless export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        }
+      ],
+      "sources": [
+        "https://www.chem.uiuc.edu/rogers/Text4/Tx42/tx42.html",
+        "https://ocw.mit.edu/courses/8-13-14-experimental-physics-i-ii-junior-lab-fall-2016-spring-2017/pages/experiments/rutherford-scattering/"
+      ],
+      "limitations": [
+        "Each pair of four-sphere symbols represents one alpha before and after passage",
+        "Gold nuclei, separations and foil thickness are schematic",
+        "The rare large deflection is emphasised and does not specify a probability, measured angle or detector range"
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-relativistic-electrons",
+      "revision": 1,
+      "path": "nuclemu/static/cover-relativistic-electrons.webp",
+      "role": "course-cover",
+      "intended_topic": "Magnetic deflection of a relativistic electron",
+      "course_id": "relativistic",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 380854,
+      "sha256": "acea97088b121a772b83f808364c93aadc206c32cba872d1e5b51c2160646ee5",
+      "transparent": false,
+      "exported_utc": "2026-12-15T08:42:30Z",
+      "description": "A single coral electron follows a broad circular arc towards a flat detector surface. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in ImageGen generation and revision using the alpha and beta course covers for style. Pillow lossless export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        }
+      ],
+      "sources": [
+        "https://arxiv.org/abs/1108.5977"
+      ],
+      "limitations": [
+        "The arc is schematic and gives no field strength, radius or momentum",
+        "Curvature alone cannot establish the kinetic energy or distinguish relativistic motion",
+        "The disc indicates a sensitive surface without specifying detector geometry"
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-gamma-scintillation",
+      "revision": 1,
+      "path": "nuclemu/static/cover-gamma-scintillation.webp",
+      "role": "course-cover",
+      "intended_topic": "Gamma attenuation and scintillation",
+      "course_id": "scintillation",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 418648,
+      "sha256": "ac6b8fc3800cb413aa861b2035b95da05da55634987b4f227f5555d885cdd0c0",
+      "transparent": false,
+      "exported_utc": "2026-12-15T08:42:30Z",
+      "description": "Fewer gamma waves emerge from a dark lead slab. A transmitted wave reaches a crystal that flashes blue-white inside. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in ImageGen generation using the alpha and beta course covers for style. Pillow lossless export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for particle symbols, lighting, composition and palette"
+        }
+      ],
+      "sources": [
+        "https://physics.nist.gov/PhysRefData/XrayMassCoef/ElemTab/z82.html",
+        "https://assets-mirion.mirion.com/prod-20220822/cms4_mirion/files/capintec/PDF/manuals/absorbed-dose-alert-software-manual.pdf#page=21"
+      ],
+      "limitations": [
+        "The number of waves gives no transmission fraction or absorber thickness",
+        "Uncollided photons retain their energy in the narrow beam",
+        "The flash has no calibrated light yield, pulse height or gain"
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
     }
   ],
-  "updated_utc": "2026-11-14T07:48:27Z"
+  "updated_utc": "2026-12-15T08:42:30Z"
 }
