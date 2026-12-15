@@ -301,6 +301,8 @@ function Read-Sample($path, $name, $recipe, $directory) {
 Push-Location $out
 try {
     Invoke-Lab validate
+    $trust = Invoke-Lab update --check-tls --json | ConvertFrom-Json
+    if ($trust.ca_count -lt 1) { throw 'No TLS CA certificates loaded' }
     $measured = (New-Item -ItemType Directory -Path (Join-Path $out measured)).FullName
     foreach ($entry in $recipes) { New-Sample $entry.Name $entry.Value $measured }
 
