@@ -35,7 +35,7 @@ Suggested accessible description: “Single-electron symbols pass through alumin
 
 ## Radioactive counting statistics
 
-The uneven gaps suggest the unpredictable timing of individual arrivals. With independent events, a constant rate and negligible dead time, counts in equal exposure windows follow a Poisson distribution. See the [Caltech counting statistics lab](https://www.cco.caltech.edu/~derose/labs/exp2.html).
+The uneven gaps suggest the unpredictable timing of individual arrivals. With independent events, a constant rate and negligible dead time, counts in equal exposure windows follow a Poisson distribution. See the [Caltech counting statistics lab](https://www.its.caltech.edu/~derose/labs/exp2.html).
 
 The flashes combine several moments in one scene. Their positions and brightness carry no timing or energy scale. Students need repeated counts to test the distribution. Neither the incoming marks nor the receiving surface specify a particle species or detector type.
 

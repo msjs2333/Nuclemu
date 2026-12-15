@@ -201,7 +201,7 @@
         }
       ],
       "sources": [
-        "https://www.cco.caltech.edu/~derose/labs/exp2.html"
+        "https://www.its.caltech.edu/~derose/labs/exp2.html"
       ],
       "limitations": [
         "Spacing suggests irregular timing without specifying event times or rates",
