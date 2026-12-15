@@ -66,10 +66,10 @@ function hit(body: Body) {
       <svg class="hardware" viewBox="0 0 1000 580" aria-hidden="true">
         <BenchDrawing :scene="drawing"/>
         <g v-for="({path}, id) in instruments" :key="id" :data-wire="id" :data-powered="powered">
-          <path :d="path" fill="none" stroke="#fff" stroke-width="6"/>
-          <path :d="path" fill="none" :stroke="powered ? '#384e65' : '#8c9ca9'" stroke-width="3"
+          <path :d="path" fill="none" stroke="#fff" stroke-width="4"/>
+          <path :d="path" fill="none" :stroke="powered ? '#647e91' : '#a4b2bd'" stroke-width="2.2"
             :stroke-dasharray="powered ? undefined : '8 5'" stroke-linecap="round"/>
-          <circle v-if="powered && animate" r="3.4" fill="#86cfec" stroke="#385673">
+          <circle v-if="powered && animate" r="3" fill="#a4d7ea" stroke="#5d8298">
             <animateMotion dur="2.4s" repeatCount="indefinite" :path="path"/>
           </circle>
         </g>

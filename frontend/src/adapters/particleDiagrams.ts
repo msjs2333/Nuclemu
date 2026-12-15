@@ -77,7 +77,14 @@ export class ParticlePool {
     const event = t.event
     t.distance = 0
     t.event = 'end'
-    if (event === 'impact') {
+    if (event === 'impact' && plane.kind === 'rotary-plane') {
+      // Most illustrated alpha tracks cross the thin foil undeflected.
+      // The split is for visibility only, independent of material and angle.
+      if (plane.chamber && this.random() < .65) {
+        t.remaining = plane.track
+        t.fade = true
+        return
+      }
       t.scattered = true
       if (this.random() < .55) {
         const dx = entrance.x - t.x, dy = entrance.y - t.y
@@ -151,7 +158,7 @@ export class ParticlePool {
 
   static reference(scene: Scene) {
     // A repeatable still, including the detector-directed branch of a collision.
-    let seed = 91
+    let seed = 90
     const pool = new ParticlePool(() => (seed = seed * 16807 % 2147483647) / 2147483647)
     if (scene.loaded) {
       const {plane} = scene

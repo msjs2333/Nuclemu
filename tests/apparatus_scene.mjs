@@ -25,12 +25,12 @@ test('probe axis passes through the pivot at every permitted angle', () => {
 
 test('only arrival at a loaded target scatters the incident track', () => {
   for (const chamber of [false, true]) {
-    for (const target of [null, 'Al']) {
+    for (const target of chamber ? [null, 'Al', 'Au'] : [null, 'Al']) {
       const scene = rotary(chamber, 1, target, chamber ? 10 : 135)
       const pool = new ParticlePool(randomStream())
       const directions = new Set()
-      let through = false, detected = false
-      for (let frame = 0; frame < 600; frame++) {
+      let through = 0, scattered = 0, detected = 0
+      for (let frame = 0; frame < 6000; frame++) {
         const incoming = new Map(pool.tracks.filter(t => !t.scattered).map(t => [t, t.x]))
         pool.advance(scene, 1 / 60)
         for (const t of pool.tracks) {
@@ -38,18 +38,33 @@ test('only arrival at a loaded target scatters the incident track', () => {
             near(t.x - t.distance * Math.cos(t.direction), scene.plane.center.x)
             assert.ok(incoming.get(t) <= scene.plane.center.x)
             assert.ok(incoming.get(t) + t.speed / 60 >= scene.plane.center.x)
+            scattered++
             directions.add(t.direction.toFixed(1))
             if (!t.fade) {
               near(t.x + t.remaining * Math.cos(t.direction), scene.entrance.x)
               near(t.y + t.remaining * Math.sin(t.direction), scene.entrance.y)
-              detected = true
+              detected++
             }
           }
-          if (!t.scattered && t.x > scene.plane.center.x) through = true
+          if (!t.scattered && incoming.get(t) <= scene.plane.center.x && t.x > scene.plane.center.x) {
+            through++
+            near(t.direction, 0)
+            assert.ok(t.fade)
+            near(t.x + t.remaining, scene.plane.center.x + scene.plane.track)
+          }
         }
       }
-      assert.equal(through, !target)
-      assert.equal(detected, !!target)
+      assert.ok(through + scattered > 500)
+      if (chamber && target) {
+        const fraction = through / (through + scattered)
+        assert.ok(fraction >= .60 && fraction <= .70, String(fraction))
+        const still = ParticlePool.reference(scene).tracks
+        assert.ok(still.some(t => !t.scattered && t.x > scene.plane.center.x))
+        assert.ok(still.some(t => t.scattered && !t.fade))
+      } else {
+        assert.equal(through > 0, !target)
+      }
+      assert.equal(detected > 0, !!target)
       assert.ok(target ? directions.size > 5 : directions.size === 0)
     }
   }
