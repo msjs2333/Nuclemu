@@ -1,6 +1,6 @@
 # Scientific artwork assets
 
-This collection supplies seven physical-theme course covers and a transparent equipment variant. They are review-ready assets. Application bindings are delivered and checked separately from the artwork change.
+This collection supplies seven course covers, a dual-window counter and seven transparent apparatus parts. They are review-ready assets. Application bindings are delivered and checked separately from the artwork change.
 
 | File | Role | Dimensions | Transparency |
 |---|---|---|---|
@@ -12,6 +12,13 @@ This collection supplies seven physical-theme course covers and a transparent eq
 | [cover-relativistic-electrons.webp](../../nuclemu/static/cover-relativistic-electrons.webp) | Magnetic deflection of a relativistic electron | 960 × 600 | Opaque |
 | [cover-gamma-scintillation.webp](../../nuclemu/static/cover-gamma-scintillation.webp) | Gamma attenuation and scintillation | 960 × 600 | Opaque |
 | [rig-counter-dual.webp](../../nuclemu/static/rig-counter-dual.webp) | One counter with A/B windows | 426 × 480 | RGBA |
+| [part-source-side.webp](../../nuclemu/static/part-source-side.webp) | Loaded source holder, side | 256 × 232 | RGBA |
+| [part-source-empty-side.webp](../../nuclemu/static/part-source-empty-side.webp) | Empty source holder, side | 256 × 232 | RGBA |
+| [part-source-top.webp](../../nuclemu/static/part-source-top.webp) | Loaded source holder, top | 256 × 160 | RGBA |
+| [part-source-empty-top.webp](../../nuclemu/static/part-source-empty-top.webp) | Empty source holder, top | 256 × 160 | RGBA |
+| [part-detector-side.webp](../../nuclemu/static/part-detector-side.webp) | Detector probe, side | 320 × 136 | RGBA |
+| [part-detector-top.webp](../../nuclemu/static/part-detector-top.webp) | Detector probe, top | 320 × 104 | RGBA |
+| [part-holder-side.webp](../../nuclemu/static/part-holder-side.webp) | Empty foil holder, side | 128 × 320 | RGBA |
 
 Machine-readable dimensions, body bounds, display regions and hashes are in [art-assets.json](../../nuclemu/static/art-assets.json). Follow [the contributor guide](art-contributing.md) when extending the family.
 
@@ -81,18 +88,72 @@ The enclosure, material, corner screws, knobs, vents and shallow top/right camer
 
 Suggested accessible description: “A single light-grey teaching counter with blank A and B display windows.”
 
+## Orthographic apparatus parts
+
+The source points right. An amber insert marks a loaded holder and a recessed grey seat marks an empty one. The outlet stays in place when the state changes. The detector receives particles at the blue-grey window on its left and connects to the cable at the graphite boot on its right. The saddle and rail feet appear only in side views. The foil holder has two clamps and a transparent opening for a material overlay.
+
+These are generic teaching illustrations. The collar indicates occupancy only. The detector housing does not identify the sensitive material, and the frame does not determine foil thickness. The interface supplies labels, material, cables and motion.
+
+### Positioning the parts
+
+Keep each image at its native aspect ratio. In the tables below, names omit `part-` and `.webp`. Rectangles use left, top, right and bottom edges, with right and bottom excluded. Coordinates start at the top left of the full canvas and include transparent padding. The alpha bounds include every nonzero pixel. Body bounds use alpha greater than 180. The baseline is the bottom of that body box for views with feet.
+
+| Part | Alpha bounds (px) | Body bounds (px) | Baseline y (px) |
+|---|---|---|---|
+| source-side | `4, 7, 250, 226` | `7, 10, 248, 223` | `223` |
+| source-empty-side | `4, 7, 250, 226` | `7, 10, 248, 223` | `223` |
+| source-top | `5, 6, 251, 152` | `8, 9, 248, 149` | — |
+| source-empty-top | `5, 6, 251, 152` | `8, 9, 248, 149` | — |
+| detector-side | `5, 7, 314, 128` | `8, 10, 312, 126` | `126` |
+| detector-top | `5, 7, 314, 97` | `8, 10, 312, 94` | — |
+| holder-side | `3, 6, 124, 316` | `6, 8, 122, 313` | `313` |
+
+The JSON fields `beam_port`, `cable_port` and `slot_box` divide each x by the canvas width and each y by its height. The corresponding `_px` fields give exact pixel coordinates. A dash in the table corresponds to JSON `null`. The beam point is the centre of the source outlet, detector entrance or foil opening. For the empty source it is only an alignment point.
+
+| Part | Beam (px) | Beam (normalised) | Cable (px) | Cable (normalised) |
+|---|---|---|---|---|
+| source-side | `248, 80` | `0.96875, 0.34482759` | — | — |
+| source-empty-side | `248, 80` | `0.96875, 0.34482759` | — | — |
+| source-top | `248, 80` | `0.96875, 0.5` | — | — |
+| source-empty-top | `248, 80` | `0.96875, 0.5` | — | — |
+| detector-side | `8, 52` | `0.025, 0.38235294` | `312, 52` | `0.975, 0.38235294` |
+| detector-top | `8, 52` | `0.025, 0.5` | `312, 52` | `0.975, 0.5` |
+| holder-side | `64, 156` | `0.5, 0.4875` | — | — |
+
+Only the foil holder has a `slot_box`. Its clear rectangle is `[20, 45, 108, 267]` px, or `[0.15625, 0.140625, 0.84375, 0.834375]` normalised. Centre the material overlay on the beam point and keep it within this 88 × 222 px area.
+
+For a common beam height above the rail, scale each side view uniformly by the desired height divided by `ground_y_px - beam_port_px[1]`. The source, holder and detector have offsets of 143, 157 and 74 px respectively. For rotating views, apply the same translation, scale and rotation to the image and its anchor points. The detector’s cable and beam points lie on opposite sides of its centreline midpoint.
+
+### Export fingerprints
+
+| Part | Bytes | SHA-256 |
+|---|---:|---|
+| source-side | 29376 | `48c3800bfca42f9fdab8fecc836d0d3645cd4a6ff7cf0033aa3b6db78329386a` |
+| source-empty-side | 29270 | `d57a0868c013c2e40ce10803409cae0bff7a2aca65b1206dbfb358b73404bfab` |
+| source-top | 23676 | `f9d96fdc24c36ee02719e60a8092f58d519dbe57942fe9d3944423db40e6fe3b` |
+| source-empty-top | 23442 | `e4c1ad7de6de43c1490dd0ec14fc998cf3dfa3e5544034f59f9576644ee8d019` |
+| detector-side | 21404 | `c1d927c454e46ddd6ffdca3dac2126f1e5935b31c5a1478b4fe0f516b8307715` |
+| detector-top | 18504 | `26486fe68ebae623ef279e13d6659e76d66901c860e99e3c98a7c8245f9c940b` |
+| holder-side | 14254 | `a371f8dccbe4cf3ec88c73f0c3cea24a8ebe128599de1472297891f6375ae74c` |
+
 ## Creation, sources and license scope
 
 The alpha and beta covers and the counter were made with OpenAI's built-in ImageGen tool in November 2026 and exported as lossless WebP with Pillow. The alpha cover was generated and revised; the beta cover used the alpha cover only as a lighting, material and palette reference. The counter was generated and revised using the existing project counter as its visual input. The five additional covers were made in December 2026 with the same built-in tool and exported with Pillow. Their only visual references were the two project covers, which supplied the palette, lighting, material finish and particle conventions. The tool did not supply an exact public model identifier or reproducible seed, so neither is asserted here.
 
+The apparatus parts were generated and revised in December 2026 with built-in ImageGen. The project’s source, foil holder, probe and readout cutouts guided the finishes. Each top view used its side view as a reference. Pillow exports removed faint background pixels and registered the views. Each empty source uses the generated recess from its own view with the loaded holder’s silhouette. No commercial model or physical dimensions are specified.
+
 The scientific webpages above were consulted for facts, not used as image inputs. No image or diagram from those sources is reproduced in these assets. The counter's only visual input was the already tracked project counter image.
 
-These additions are supplied under the repository's [GNU GPL version 3 license](../../LICENSE). This note does not claim exclusive human authorship or make a determination about the copyright status of AI-generated content. Retain the repository license and this provenance note when redistributing these files. Other repository assets keep their existing notices; these eight files do not establish provenance for the entire asset collection.
+These additions are supplied under the repository's [GNU GPL version 3 license](../../LICENSE). This note does not claim exclusive human authorship or make a determination about the copyright status of AI-generated content. Retain the repository license and this provenance note when redistributing these files. Other repository assets keep their existing notices; these fifteen files do not establish provenance for the entire asset collection.
 
 ## Checks performed
 
-Decoded exports match the sizes above. All seven covers are opaque. The eight WebP files use lossless encoding and match the byte counts and SHA-256 hashes in the index. None contains an EXIF, XMP or ICC chunk. The counter has alpha values from 0 to 255, all four outer image borders fully transparent, and one connected opaque-body component at alpha greater than 180/255. Four-background composites were visually checked for edge halos and background rectangles.
+Decoded exports match the sizes above. All seven covers are opaque. All fifteen WebP files use lossless encoding and match the byte counts and SHA-256 hashes in the index. None contains an EXIF, XMP or ICC chunk. The counter has alpha values from 0 to 255, all four outer image borders fully transparent, and one connected opaque-body component at alpha greater than 180/255. Four-background composites were visually checked for edge halos and background rectangles.
 
 The alpha cover was inspected at 240 × 150, 320 × 200 and 384 × 240; the four-sphere particle remains distinguishable from the material. The beta cover was inspected at 240 × 150, 306 × 191 and 320 × 200; the aluminium sheets, single-particle symbols and sparser transmitted population remain distinguishable. The counter was inspected at 160 × 180 and 213 × 240; both windows and A/B remain distinguishable. A common-baseline comparison with the existing counter, MCA and detector was inspected for material and camera consistency. These are asset checks, not UI-integration acceptance or an independent scientific approval.
 
 All seven covers were compared in four-column contact sheets at 240 × 150 and 320 × 200. The five new covers keep their principal subjects inside an 8% margin. At the smaller size, the individual arrivals, change in wave spacing, deflected four-sphere cluster, single-electron arc and flash inside the crystal remain distinguishable. Keep the complete 16:10 frames visible. Independent review and desktop integration checks remain open for these additions.
+
+The seven parts have alpha values from 0 to 255, fully transparent outer borders and one connected body each at alpha greater than 180. White, light grey (`#f7f9fa`), dark grey and checkerboard composites showed no visible fringe or background rectangle. The complete slot rectangle has zero alpha. The loaded and empty source in each view have identical alpha channels and differ only at the collar.
+
+Side and top views were compared alongside the project MCA, counter, source and silicon detector. A separate layout check aligned the three side views on a common rail and beam axis. The top detector was also inspected at 10°, 45°, 90° and 135°. These checks cover the exported artwork. Independent review and live interface checks remain separate.
