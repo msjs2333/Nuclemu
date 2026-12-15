@@ -26,6 +26,8 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 
 ## 维护工作台与内置资料
 
+启动器和命令行共用[更新机制](../design/auto-update.md)。打包验收使用 `nuclemu update --check-tls --json` 离线检查根证书，手动联网核对版本用 `nuclemu update --check --json`。
+
 课程作者可用 `python -m nuclemu gui --path D:\MyLabs` 加载可信课程模块；Python入口为 `from nuclemu.gui import launch`、`launch(paths=("课程目录",))`。
 
 Vue 3/TypeScript源码位于 `frontend/src/`。修改后在 `frontend/` 使用支持的Node.js版本运行 `npm ci`、`npm run build`，构建会检查类型并写入可离线资源 `nuclemu/static/`；源码和构建产物一起交付。学生机运行时从本机读取资源。学生正文为 `docs/student/alpha.md`、`docs/student/beta.md`、`docs/student/counting.md`、`docs/student/compton.md`、`docs/student/rutherford.md`、`docs/student/relativistic.md`；通用工作台操作为 `docs/student/gui.md`。上述文档由 `frontend/src/studentMaterials.ts` 导入，目录简介读取首节“实验简介与目的”。修改正文后也需重新构建。

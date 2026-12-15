@@ -260,6 +260,7 @@ def main():
         return result.stdout
 
     invoke('validate')
+    assert json.loads(invoke('update', '--check-tls', '--json'))['ca_count'] > 0
     process = subprocess.Popen([cli, 'serve', '--no-gui'], cwd=args.output,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:

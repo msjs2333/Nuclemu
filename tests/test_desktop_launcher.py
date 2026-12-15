@@ -222,7 +222,7 @@ class DesktopPreferencesTkTests(unittest.TestCase):
                 self.assertEqual(dialog.switch_images[True].width(), round(48 * dpi / 96))
                 self.assertEqual(dialog.fonts['body']['size'], -round(window._body_size * dpi / 96))
                 self.assertFalse(dialog.error_label.winfo_ismapped())
-                for control in (*dialog.radios, dialog.port_entry, dialog.open_check,
+                for control in (*dialog.radios, dialog.port_entry, dialog.open_check, dialog.update_check,
                                 dialog.cancel_button, dialog.save_button):
                     right = control.winfo_rootx() - dialog.root.winfo_rootx() + control.winfo_width()
                     bottom = control.winfo_rooty() - dialog.root.winfo_rooty() + control.winfo_height()

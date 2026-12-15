@@ -55,6 +55,10 @@ python -m nuclemu serve --gui
 
 For a terminal-only service, use `python -m nuclemu serve --no-gui` and open the printed local URL. The existing `python -m nuclemu gui` command starts a terminal-managed service and opens a browser. Stop terminal services with Ctrl+C after downloading your work. Interrupting the service does not save it for you.
 
+### Check for updates
+
+In this source tree, run `python -m nuclemu update --check --json` or choose **检查更新** in the launcher. Startup checks are off by default. In builds with update support, `nuclemu update --download` saves a SHA-256 verified package for your platform. Installation is a separate step. [Update options](docs/guides/cli.md#检查更新)
+
 ## Command-line measurements
 
 The CLI and workbench share the simulation clock, instrument models and measured counts. For example, list the courses, then measure 10 seconds of background and 20 seconds with the beta source behind four foils. The final option calculates the net rate using the first measurement as background.
