@@ -62,7 +62,7 @@ jobs:
         shell: powershell
         run: |
           ./packaging/windows/verify-installer.ps1 -ExpectedComputerName $env:COMPUTERNAME -Mode AllUsers `
-            -Setup dist/release/Nuclemu-0.3.0-windows-x64-setup.exe `
+            -Setup dist/release/Nuclemu-0.3.1-windows-x64-setup.exe `
             -PreviousSetup build/previous/Nuclemu-0.0.0-windows-x64-setup.exe `
             -FixtureDirectory packaging/samples -OutputDirectory build/windows-acceptance
       - uses: actions/upload-artifact@v6
