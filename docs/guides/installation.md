@@ -2,13 +2,13 @@
 
 [简体中文](installation.zh-CN.md)
 
-The Windows, macOS and Linux desktop packages described here are for version 0.1.0. Match the package to your operating system and architecture, and read its validation notes and platform limitations before use.
+The Windows, macOS and Linux desktop packages described here are for version 0.3.0. Match the package to your operating system and architecture, and read its validation notes and platform limitations before use.
 
 The desktop package includes the runtime, experiments and workbench resources. You need a desktop browser; Python and Node.js are not required on the target machine. Once installed, the workbench runs locally without an internet connection.
 
 ## Windows
 
-The installer is `Nuclemu-0.1.0-windows-x64-setup.exe`. It has no publisher signature. Run it and choose the installation scope: the current user by default, or all users with administrator permission. Open **Nuclemu** from the Start menu. Its CLI is `nuclemu.exe` in the installation directory.
+The installer is `Nuclemu-0.3.0-windows-x64-setup.exe`. It has no publisher signature. Run it and choose the installation scope: the current user by default, or all users with administrator permission. Open **Nuclemu** from the Start menu. Its CLI is `nuclemu.exe` in the installation directory.
 
 To upgrade, save your experiment, close the launcher and terminal services, then run the new installer in the existing installation scope. To uninstall, use Nuclemu's entry in Windows' installed-apps settings. If prompted to close Nuclemu, finish saving and close it before retrying; the installer does not stop an active experiment for you.
 
@@ -18,7 +18,7 @@ The Windows installer requires Windows 8.1, following the upstream support range
 
 ## macOS
 
-The package filenames are `Nuclemu-0.1.0-macos-x86_64.dmg` for Intel and `Nuclemu-0.1.0-macos-arm64.dmg` for Apple Silicon. Open the matching DMG, drag `Nuclemu.app` to Applications, then start it from Applications. Close the launcher before replacing the app with an upgrade. To uninstall, remove `Nuclemu.app` from Applications; keep your experiment files.
+The package filenames are `Nuclemu-0.3.0-macos-x86_64.dmg` for Intel and `Nuclemu-0.3.0-macos-arm64.dmg` for Apple Silicon. Open the matching DMG, drag `Nuclemu.app` to Applications, then start it from Applications. Close the launcher before replacing the app with an upgrade. To uninstall, remove `Nuclemu.app` from Applications; keep your experiment files.
 
 The app's command-line companion is:
 
@@ -30,12 +30,12 @@ The Intel prerelease passed native runner checks on macOS 15.7.9, and arm64 on m
 
 ## Linux
 
-The release targets Debian 12, amd64, with glibc 2.36. Its package names are `nuclemu_0.1.0-1_amd64.deb` and `nuclemu-0.1.0-1-linux-amd64.tar.gz`. The portable CLI passed a non-root check in a minimal, offline container without system Python or Node.js. A separate offline Debian container with a test driver was used to replace Debian package revision 0 with revision 1, start the menu entry under Xvfb, check that removal retained preferences and experiment files, and reopen the Windows sample experiments after relocating the portable directory. These checks cover Debian 12 amd64; other distributions remain unverified. See the [delivery record](../release/desktop-release-delivery.md).
+The release targets Debian 12, amd64, with glibc 2.36. Its package names are `nuclemu_0.3.0-1_amd64.deb` and `nuclemu-0.3.0-1-linux-amd64.tar.gz`. The portable CLI passed a non-root check in a minimal, offline container without system Python or Node.js. A separate offline Debian container with a test driver was used to replace Debian package revision 0 with revision 1, start the menu entry under Xvfb, check that removal retained preferences and experiment files, and reopen the Windows sample experiments after relocating the portable directory. These checks cover Debian 12 amd64; other distributions remain unverified. See the [delivery record](../release/desktop-release-delivery.md).
 
 For the `.deb`, install or upgrade from the directory containing the file:
 
 ```sh
-sudo dpkg -i ./nuclemu_0.1.0-1_amd64.deb
+sudo dpkg -i ./nuclemu_0.3.0-1_amd64.deb
 ```
 
 Open Nuclemu from the application menu, or use `nuclemu-desktop`. The installed package was also checked in a virtual X11 container with Xvfb and Openbox: starting from the desktop menu automatically opened the workbench in the default Firefox ESR 153.7.0. Physical desktop and Wayland sessions remain unverified. The terminal command is `nuclemu`; for example, `nuclemu serve --no-gui`. The application runtime is installed under `/opt/nuclemu`. Remove the package after closing Nuclemu:
@@ -44,7 +44,7 @@ Open Nuclemu from the application menu, or use `nuclemu-desktop`. The installed 
 sudo dpkg -r nuclemu
 ```
 
-For the tar archive, extract the whole archive into a folder you can write to. In its `nuclemu-0.1.0` directory, run `./nuclemu-desktop` or `./nuclemu serve --no-gui`; keep `_internal` alongside these entries. No administrator account is needed for this directory package. To upgrade, extract to a new folder; to remove it, close the services and remove that application folder.
+For the tar archive, extract the whole archive into a folder you can write to. In its `nuclemu-0.3.0` directory, run `./nuclemu-desktop` or `./nuclemu serve --no-gui`; keep `_internal` alongside these entries. No administrator account is needed for this directory package. To upgrade, extract to a new folder; to remove it, close the services and remove that application folder.
 
 Both formats require these system libraries: `libc6 >= 2.36`, `libx11-6`, `libxext6`, `libxft2`, `libxrender1`, `libfontconfig1`, `libfreetype6`, `libexpat1` and `zlib1g`. Desktop use needs X11 or XWayland, fonts and a browser; `xdg-utils` and Chinese fonts are recommended. For offline deployment, have an administrator prepare these components first. The package includes Python and Tk, but not glibc. See the [Linux package notes](../../packaging/linux/README.md).
 

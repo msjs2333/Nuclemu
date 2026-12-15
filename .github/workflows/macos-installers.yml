@@ -48,13 +48,13 @@ jobs:
         run: |
           /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 \
             packaging/macos/smoke.py \
-            --dmg dist/macos/${{ matrix.arch }}/Nuclemu-0.1.0-macos-${{ matrix.arch }}.dmg \
+            --dmg dist/macos/${{ matrix.arch }}/Nuclemu-0.3.0-macos-${{ matrix.arch }}.dmg \
             --output build/macos-smoke-${{ matrix.arch }}
       - uses: actions/upload-artifact@v6
         with:
           name: Nuclemu-macos-${{ matrix.arch }}
           path: |
-            dist/macos/${{ matrix.arch }}/Nuclemu-0.1.0-macos-${{ matrix.arch }}.dmg
+            dist/macos/${{ matrix.arch }}/Nuclemu-0.3.0-macos-${{ matrix.arch }}.dmg
             dist/macos/${{ matrix.arch }}/SHA256SUMS
             dist/macos/${{ matrix.arch }}/build-info.json
           if-no-files-found: error

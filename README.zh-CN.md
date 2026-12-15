@@ -18,20 +18,20 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 | 相对论电子的动量与动能 | 用三线 γ 参考源建立 1,024 道能量刻度，经磁谱仪选动量并作入口薄铝窗能损修正，检验相对论与经典动能关系并估算电子静止能量 m_e c²。 | [相对论电子实验](docs/student/relativistic.md) |
 | 闪烁探测器的 γ 射线测量 | 同一 NaI(Tl) 探测器联用积分计数器与 1,024 道谱仪，扫描高压坪曲线与甄别阈值，验证高压绑定能量刻度并测量铅对 Cs-137 全能峰的指数衰减。 | [闪烁探测器 γ 测量实验](docs/student/scintillation.md) |
 
-当前源码内置这七门课。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
+Nuclemu 0.3.0 内置这七门课。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
-## 下载 0.1.0
+## 下载 0.3.0
 
-桌面安装包和发布说明见 [v0.1.0 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.1.0)。已发布的 v0.1.0 安装包包含上方前五门课程，支持教师自定义外部课程，并采用 v2/v3 文件格式（不兼容 v0.0.1-pre.1 旧档）。相对论电子的动量与动能（REL）和闪烁探测器的 γ 射线测量（GSC）可从当前源码运行。计划发布的 v0.3.0 将统一打包七门课程。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.3.0 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.0)。v0.3.0 安装包包含上方全部七门内置课程，支持教师自定义外部课程，新增桌面启动器与命令行更新检查及 SHA-256 校验下载，并采用 v2/v3 文件格式（不兼容 v0.0.1-pre.1 旧档）。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
-| Windows x64 | [Nuclemu-0.1.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.1.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.1.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/Nuclemu-0.1.0-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.1.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu_0.1.0-1_amd64.deb) 或 [nuclemu-0.1.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/nuclemu-0.1.0-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/Nuclemu-0.3.0-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/nuclemu_0.3.0-1_amd64.deb) 或 [nuclemu-0.3.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/nuclemu-0.3.0-1-linux-amd64.tar.gz) |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.1.0/SHA256SUMS.txt) 核对文件。
+下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.0/SHA256SUMS.txt) 核对文件。
 
 包内已有 Python 和工作台资源，课机需有可用浏览器。Linux 还需备齐说明中列出的系统库。Windows 包未作发布者签名，macOS 包使用 ad-hoc 签名且尚未公证。安装步骤、已测系统、平台待验项、升级和卸载见[安装与启动](docs/guides/installation.zh-CN.md)。
 
@@ -56,7 +56,7 @@ python -m nuclemu serve --gui
 
 ### 检查更新
 
-当前源码可运行 `python -m nuclemu update --check --json`，也可在启动器点“检查更新”。启动时自动检查默认关闭。支持更新功能的打包版本可用 `nuclemu update --download` 下载并校验本机安装包，再手动安装。[更新选项](docs/guides/cli.md#检查更新)
+可运行 `nuclemu update --check --json`（源码运行为 `python -m nuclemu update --check --json`），或在启动器点“检查更新”。启动时自动检查默认关闭。打包版本可用 `nuclemu update --download` 下载并校验本机安装包，再按提示安装。[更新选项](docs/guides/cli.md#检查更新)
 
 ## 命令行测量
 
