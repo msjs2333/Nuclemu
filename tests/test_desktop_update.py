@@ -1,9 +1,13 @@
 """Use a real launcher and workbench with isolated update and OS callbacks."""
 
+from dataclasses import replace
+from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import sys
+import shutil
 from tempfile import TemporaryDirectory
 from threading import Event, current_thread, main_thread
 import time
@@ -54,6 +58,7 @@ class UpdateTkTests(unittest.TestCase):
         self.errors = []
         self.root.report_callback_exception = lambda *args: self.errors.append(args)
         self.check = self.enterContext(patch.object(updater, "check", return_value=WINDOWS))
+        self.real_download = updater.download
         self.saved = updater.Download(self.path.with_name(WINDOWS.name), "mock")
         self.download = self.enterContext(patch.object(updater, "download", return_value=self.saved))
         self.install = self.enterContext(patch.object(desktop_update, "start_installer"))
@@ -177,6 +182,8 @@ class UpdateTkTests(unittest.TestCase):
     def test_cancel_install_leaves_session_and_does_not_arm_later_exit(self):
         self.launch()
         session = self.open_lab()
+        self.download.return_value = updater.Download(
+            Path.home() / ".nuclemu/updates/nuclemu-12345678" / WINDOWS.name, "mock")
         self.prepare()
         self.updates.next.invoke()
         self.until(lambda: self.window.close_window)
@@ -184,11 +191,64 @@ class UpdateTkTests(unittest.TestCase):
         self.window.close_window.cancel_button.invoke()
         self.until(lambda: not self.window.checking_close)
         self.assertEqual(self.service.active_session(), session)
-        self.assertTrue(self.updates.next.winfo_ismapped())
+        self.assertIn("已取消关闭", self.window.message.get())
+        with patch("nuclemu.desktop.window_dpi", return_value=144), \
+                patch("nuclemu.desktop.work_area", return_value=(1366, 708)):
+            self.window._apply_dpi(144)
+            self.root.update_idletasks()
+            for button in (self.window.copy_button, self.window.open_button, self.window.settings_button,
+                           self.updates.check_button, self.updates.next, self.updates.dismiss):
+                self.assertTrue(button.winfo_ismapped())
+                bottom = button.winfo_rooty() - self.root.winfo_rooty() + button.winfo_height()
+                self.assertLessEqual(bottom, self.root.winfo_height(), button["text"])
         self.window.request_close()
         self.until(lambda: self.window.close_window)
         self.window.close_window.discard_button.invoke()
         self.until(lambda: self.window.closed)
+        self.install.assert_not_called()
+
+    def test_close_waits_for_cancelled_file_copy_without_blocking_tk(self):
+        self.launch()
+        parent = self.path.parent / "updates"
+        payload = b"." * (2 * updater.CHUNK)
+        release = replace(WINDOWS, size=len(payload), url="https://example.org/setup",
+                          sums="https://example.org/SHA256SUMS.txt")
+        manifest = f"{sha256(payload).hexdigest()}  {release.name}\n".encode()
+        entered, resume = Event(), Event()
+        writes = []
+        copy = shutil.copyfileobj
+
+        def response(url):
+            stream = BytesIO(payload if url == release.url else manifest)
+            stream.headers = {}
+            return stream
+
+        def slow_copy(source, output, length):
+            def write(chunk):
+                writes.append(output.write(chunk))
+                entered.set()
+                resume.wait(3)
+            copy(source, Mock(write=write), length)
+
+        self.check.return_value = release
+        self.download.side_effect = lambda data, **kw: self.real_download(data, parent, open_url=response, **kw)
+        self.updates.check_button.invoke()
+        self.until(lambda: self.updates.action is None)
+        with patch.object(shutil, "copyfileobj", slow_copy):
+            self.updates.next.invoke()
+            self.until(entered.is_set)
+            worker = self.updates.download_worker
+            self.assertEqual(len(list(parent.rglob("download.part"))), 1)
+            self.window.request_close()
+            self.until(lambda: self.window.closing and self.service.join(0))
+            self.assertFalse(self.window.closed)
+            self.root.after(50, resume.set)
+            self.until(lambda: self.window.closed)
+            self.assertTrue(resume.is_set())
+            self.assertFalse(worker.is_alive())
+            self.window.shutdown()
+        self.assertEqual(writes, [updater.CHUNK])
+        self.assertEqual(list(parent.iterdir()), [])
         self.install.assert_not_called()
 
     def test_windows_install_follows_save_stop_and_join(self):

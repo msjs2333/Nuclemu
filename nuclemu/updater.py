@@ -125,6 +125,17 @@ def _check_cancel(cancel):
         raise Cancelled('已取消。')
 
 
+class _CopySource:
+    """Check for cancellation between local writes, including the last one."""
+
+    def __init__(self, stream, cancel):
+        self.stream, self.cancel = stream, cancel
+
+    def read(self, size):
+        _check_cancel(self.cancel)
+        return self.stream.read(size)
+
+
 def _read(url, limit, *, cancel, open_url, output=None, progress=None, expected_size=None):
     _check_cancel(cancel)
     deadline = monotonic() + (900 if output else 30)
@@ -142,6 +153,7 @@ def _read(url, limit, *, cancel, open_url, output=None, progress=None, expected_
                 if monotonic() > deadline:
                     raise TimeoutError('读取更新超时。')
                 chunk = response.read1(CHUNK)
+                _check_cancel(cancel)
                 if not chunk:
                     break
                 total += len(chunk)
@@ -292,11 +304,12 @@ def download(release, directory=None, *, cancel=None, progress=None, open_url=No
         if digest != matches[0]:
             raise ValueError('SHA-256 校验失败，已删除下载的文件。')
         stream.seek(0)
+        _check_cancel(cancel)
         folder = Path(tempfile.mkdtemp(prefix='nuclemu-', dir=parent))
         partial = folder / 'download.part'
         try:
             with partial.open('xb') as output:
-                shutil.copyfileobj(stream, output, CHUNK)
+                shutil.copyfileobj(_CopySource(stream, cancel), output, CHUNK)
             _check_cancel(cancel)
             path = partial.rename(folder / name)
             return Download(path, digest)

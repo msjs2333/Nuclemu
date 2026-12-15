@@ -153,6 +153,7 @@ class _Launcher:
         self._startup_cancel.set()
         self.service.stop(force=True)
         self.service.join()
+        self.updates.finish_download(wait=True)
         if self._startup_worker is not None:
             self._startup_worker.join()
         while not self.messages.empty():
@@ -208,17 +209,12 @@ class _Launcher:
         address_width = self.fonts['body'].measure('http://127.0.0.1:65535/')
         copy_width = self.fonts['body'].measure('复制地址')
         self._logical_width = max(500, (address_width + copy_width) / self.scale + 114)
-        self.body.grid_configure(padx=self.px(24), pady=self.px(22))
-        self.header.grid_configure(pady=(0, self.px(16)))
-        self.message_box.grid_configure(pady=(0, self.px(16)))
-        if not self.message.get():
-            self.message_box.grid_remove()
+        self.body.grid_configure(padx=self.px(24))
         self.ready.configure(padx=self.px(12), pady=self.px(10))
         self.address_label.grid_configure(pady=(0, self.px(6)))
         self.address_inner.pack_configure(padx=self.px(1), pady=self.px(1))
         self.address_entry.pack_configure(padx=self.px(8), pady=self.px(8))
         self.copy_button.shell.grid_configure(padx=(self.px(8), 0))
-        self.actions.grid_configure(pady=(self.px(16), 0))
         self.updates.layout()
         self.settings_button.shell.grid_configure(padx=(self.px(12), 0))
         self.close_button.shell.grid_configure(padx=(self.px(12), 0))
@@ -263,6 +259,16 @@ class _Launcher:
             self._fit_pending = True
             self._later(None, self._fit)
 
+    def _vertical_spacing(self, compact=False):
+        gap = self.px(6 if compact else 16)
+        self.body.grid_configure(pady=self.px(8 if compact else 22))
+        self.header.grid_configure(pady=(0, gap))
+        if self.message.get():
+            self.message_box.grid_configure(pady=(0, gap))
+        self.actions.grid_configure(pady=(gap, 0))
+        if self.updates.panel.winfo_manager():
+            self.updates.panel.grid_configure(pady=(gap, 0))
+
     def _fit(self):
         self._fit_pending = False
         if self.closed or self._fitting:
@@ -273,6 +279,7 @@ class _Launcher:
             minimum = min(self.px(460), area_width - self.px(32))
             width = min(max(minimum, round(self._logical_width * self.scale)), area_width - self.px(32))
             self.root.geometry(f'{width}x{self.root.winfo_height()}')
+            self._vertical_spacing()
             self.root.update_idletasks()
             lines = (self.message_text.count('1.0', 'end-1c', 'displaylines') or (0,))[0] + 1
             maximum = max(2, min(8, int(area_height * .4 / self.fonts['body'].metrics('linespace'))))
@@ -282,7 +289,11 @@ class _Launcher:
             else:
                 self.message_scroll.grid_remove()
             self.root.update_idletasks()
-            height = min(self.root.winfo_reqheight(), area_height - self.px(64))
+            limit = area_height - self.px(64)
+            if self.root.winfo_reqheight() > limit and self.updates.panel.winfo_manager():
+                self._vertical_spacing(compact=True)
+                self.root.update_idletasks()
+            height = min(self.root.winfo_reqheight(), limit)
             self.root.minsize(minimum, height)
             self.root.maxsize(area_width, area_height)
             self.root.geometry(f'{width}x{height}')
@@ -557,7 +568,7 @@ class _Launcher:
         state = self.service.status()
         if self.closing:
             if (state.phase in ('stopped', 'failed') and self.service.join(0)
-                    and not self._planning and not self._close_busy):
+                    and not self._planning and not self._close_busy and self.updates.finish_download()):
                 if self.pending_installer is not None:
                     from .desktop_update import start_installer
                     saved, self.pending_installer = self.pending_installer, None

@@ -73,6 +73,7 @@ class Updates:
         from .desktop import PLANE, MUTED
         self.launcher = launcher
         self.queue = self.cancel = self.action = None
+        self.download_worker = self.close_deadline = None
         self.release = self.saved = None
         self.offered = None
         self.check_button = launcher.button(launcher.actions, '检查更新', self.check)
@@ -95,9 +96,6 @@ class Updates:
     def layout(self):
         px = self.launcher.px
         self.check_button.shell.grid_configure(padx=(px(8), 0))
-        self.panel.grid_configure(pady=(px(16), 0))
-        if not self.label['text']:
-            self.panel.grid_remove()
         self.panel.configure(padx=px(12), pady=px(10))
         self.label.configure(wraplength=px(380))
         self.label.grid_configure(pady=(0, px(10)))
@@ -125,8 +123,29 @@ class Updates:
     def _start(self, action, data=None):
         self.queue, self.cancel, self.action = SimpleQueue(), Event(), action
         self.launcher._enable(self.check_button, action == 'automatic')
-        Thread(target=_worker, args=(self.queue, self.cancel, action, data),
-               name='nuclemu-update', daemon=True).start()
+        worker = Thread(target=_worker, args=(self.queue, self.cancel, action, data),
+                        name='nuclemu-update', daemon=True)
+        worker.start()
+        if action == 'download':
+            self.download_worker = worker
+            self.close_deadline = None
+
+    def finish_download(self, *, wait=False):
+        """Poll while Tk is running. Teardown uses the same bounded wait if Tk was lost."""
+        worker = self.download_worker
+        if worker is None:
+            return True
+        if self.action == 'download':
+            self.cancel.set()
+        if self.close_deadline is None:
+            # Allow an outstanding socket read (8 s) to return and release the file.
+            self.close_deadline = monotonic() + 10
+        remaining = max(0, self.close_deadline - monotonic())
+        worker.join(remaining if wait else 0)
+        if not worker.is_alive():
+            self.download_worker = None
+            return True
+        return monotonic() >= self.close_deadline
 
     def ready(self):
         self.launcher._enable(self.check_button, True)
