@@ -1,6 +1,7 @@
 """Choose an existing workbench or a separate service without a nested loop."""
 
-from .desktop_dpi import window_dpi, work_area
+from .desktop_chrome import fit_dialog, show_window
+from .desktop_dpi import window_dpi
 
 
 class StartupWindow:
@@ -10,10 +11,10 @@ class StartupWindow:
         from pathlib import Path
         import sys
         from .desktop import INK, MUTED
-        from .desktop_chrome import blend_windows_caption
 
         self.launcher, self.existing = launcher, existing
         self.root = tk.Toplevel(launcher.root, background='white')
+        self.root.withdraw()
         self.root.title('Nuclemu 已有工作台')
         self.root.transient(launcher.root)
         self.root.resizable(False, False)
@@ -62,10 +63,7 @@ class StartupWindow:
             button.configure(font=self.fonts['body'])
         self._selected()
         self._apply_dpi()
-        self.root.geometry(f'+{launcher.root.winfo_rootx() + (launcher.root.winfo_width() - self.root.winfo_width()) // 2}'
-                           f'+{launcher.root.winfo_rooty() + launcher.px(24)}')
-        self.root.update_idletasks()
-        self.blended_caption = blend_windows_caption(self.root)
+        self.blended_caption = show_window(self.root)
         self.root.bind('<Configure>', self._configured, add='+')
 
     def _selected(self, event=None):
@@ -77,7 +75,8 @@ class StartupWindow:
             self._apply_dpi()
 
     def _apply_dpi(self):
-        self.dpi = window_dpi(self.root)
+        initial = self.dpi is None
+        self.dpi = window_dpi(self.launcher.root if initial else self.root)
         px = lambda value: max(1, round(value * self.dpi / 96))
         for name, factor in (('body', 1), ('brand', 1.4)):
             self.fonts[name].configure(size=-px(self.launcher._body_size * factor))
@@ -96,13 +95,11 @@ class StartupWindow:
         for button in self.buttons:
             button.configure(padx=px(16), pady=px(8))
             button.pack_configure(padx=px(1), pady=px(1))
-        self.root.update_idletasks()
-        width, height = work_area(self.root)
-        self.root.geometry(f'{min(max(px(500), self.root.winfo_reqwidth()), width)}x'
-                           f'{min(self.root.winfo_reqheight(), height)}')
+        fit_dialog(self, px(500), initial=initial)
 
     def activate(self):
-        self.root.deiconify()
+        if self.root.state() != 'normal':
+            self.root.deiconify()
         self.root.lift()
         self.reuse_button.focus_set()
 

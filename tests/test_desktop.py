@@ -43,6 +43,31 @@ class DesktopImportTests(unittest.TestCase):
             self.assertFalse(desktop_chrome.blend_windows_caption(None))
             load.assert_not_called()
 
+    def test_windows_waits_for_first_map_and_idle_paint_only(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        root = Mock(master=None)
+        transitions = []
+        def attribute(hwnd, key, value, size):
+            self.assertEqual((hwnd, key), (123, 13))
+            transitions.append(bool(value._obj.value))
+            return 0
+        desktop_chrome._defer_first_frame(root, 123, attribute)
+        mapped = root.bind.call_args.args[1]
+        mapped(SimpleNamespace(widget=object()))
+        root.after_idle.assert_not_called()
+        mapped(SimpleNamespace(widget=root))
+        root.unbind.assert_called_once_with('<Map>', root.bind.return_value)
+        self.assertEqual(transitions, [True])
+        root.after_idle.call_args.args[0]()
+        self.assertEqual(transitions, [True, False])
+        root.update_idletasks.assert_called_once()
+        root.update.assert_not_called()
+
+        unavailable = Mock()
+        desktop_chrome._defer_first_frame(unavailable, 123, Mock(return_value=-1))
+        unavailable.bind.assert_not_called()
+
     def test_import_does_not_initialize_tk_or_the_web_service(self):
         result = subprocess.run([sys.executable, '-c',
             "import sys; import nuclemu.desktop; "
@@ -120,6 +145,44 @@ class DesktopTkTests(unittest.TestCase):
         window = desktop._Launcher(self.root, self.service)
         self.root.update_idletasks()
         return window
+
+    def test_four_windows_set_final_geometry_and_caption_before_showing(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        from nuclemu.desktop_exit import ExitWindow
+        from nuclemu.desktop_startup import StartupWindow
+
+        calls = []
+        geometry, blend = tk.Wm.geometry, desktop_chrome.blend_windows_caption
+        def resize(root, spec=None):
+            if spec:
+                calls.append((root, 'geometry', root.state()))
+                self.assertRegex(spec, r'^\d+x\d+\+-?\d+\+-?\d+$')
+            return geometry(root, spec)
+        def caption(root):
+            calls.append((root, 'caption', root.state()))
+            self.assertFalse(root.winfo_ismapped())
+            return blend(root)
+        def check(dialog):
+            root = dialog.root
+            self.assertEqual(root.state(), 'normal')
+            self.until(lambda: dialog.actions.winfo_ismapped())
+            self.assertEqual(calls, [(root, 'geometry', 'withdrawn'), (root, 'caption', 'withdrawn')])
+            calls.clear()
+
+        with patch.object(tk.Wm, 'geometry', resize), patch.object(desktop_chrome, 'blend_windows_caption', caption):
+            window = self.window()
+            self.until(lambda: window.url is not None)
+            check(window)
+            window.show_settings()
+            check(window.settings_window)
+            window.settings_window.cancel()
+            closing = ExitWindow(window, SimpleNamespace(has_uncached=True))
+            check(closing)
+            closing.destroy()
+            existing = StartupWindow(window, [SimpleNamespace(paths=(), url=window.url)])
+            check(existing)
+            existing.destroy()
 
     def test_first_frame_then_ready_copy_open_and_idle_close(self):
         with patch.object(self.service, 'start', wraps=self.service.start) as start:
