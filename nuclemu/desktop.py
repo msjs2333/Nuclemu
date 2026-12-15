@@ -74,7 +74,7 @@ class _Launcher:
         self.status = tk.StringVar(value='正在启动…')
         self.status_label = tk.Label(self.header, textvariable=self.status, font=self.fonts['body'], background='white', foreground=MUTED)
         self.status_label.grid(row=0, column=1, sticky='e')
-        self.message = tk.StringVar(value='本机工作台就绪后，可在浏览器中进入实验。')
+        self.message = tk.StringVar()
         self.message_box = tk.Frame(self.body, background='white')
         self.message_box.grid(row=1, sticky='ew')
         self.message_box.columnconfigure(0, weight=1)

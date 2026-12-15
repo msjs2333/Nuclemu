@@ -76,6 +76,7 @@ class RutherfordBrowserTests(unittest.TestCase):
     def test_source_foil_and_detector_angle_drive_the_illustration(self):
         self.enter('rutherford')
         page = self.page
+        expect(page.locator('.flow-note')).to_have_text('动画')
         page.locator('.flow-note input').uncheck()
         source = page.locator('[data-loaded]')
         foil = page.locator('[data-target]')

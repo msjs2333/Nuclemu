@@ -52,6 +52,7 @@ class RelativisticBrowserTests(unittest.TestCase):
         expect(card.locator('.course-intro')).to_contain_text('γ 刻度参考源独立标定')
         expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-relativistic-electrons.webp')
         self.enter('relativistic')
+        expect(page.locator('.flow-note')).to_have_text('动画')
         page.get_by_role('checkbox', name='动画').uncheck()
         source = page.locator('#setup [data-part=source]')
         magnet = page.locator('#setup [data-part=magnet]')

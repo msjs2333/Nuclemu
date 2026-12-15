@@ -55,11 +55,31 @@ class StudentReaderBrowserTests(unittest.TestCase):
         body = self.open_reader()
         chapters = self.page.locator('.student-page-contents button')
         expect(chapters.first).to_have_attribute('aria-current', 'location')
+        before = self.page.evaluate('''() => ({
+            topbar: document.querySelector('.lab-topbar').getBoundingClientRect().top,
+            rail: document.querySelector('.lab-rail').getBoundingClientRect().top,
+            heading: document.querySelector('.student-page-heading').getBoundingClientRect().top,
+            contents: document.querySelector('.student-page-contents').getBoundingClientRect().top,
+        })''')
         chapters.nth(2).click()
         expect(chapters.nth(2)).to_have_attribute('aria-current', 'location')
-        self.page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+        self.page.evaluate('(() => { const s = document.querySelector(".student-page-scroll"); s.scrollTop = s.scrollHeight; })()')
         expect(chapters.last).to_have_attribute('aria-current', 'location')
-        self.page.evaluate('window.scrollTo(0, 0)')
+        after = self.page.evaluate('''() => ({
+            windowY: window.scrollY,
+            scrollTop: document.querySelector('.student-page-scroll').scrollTop,
+            topbar: document.querySelector('.lab-topbar').getBoundingClientRect().top,
+            rail: document.querySelector('.lab-rail').getBoundingClientRect().top,
+            heading: document.querySelector('.student-page-heading').getBoundingClientRect().top,
+            contents: document.querySelector('.student-page-contents').getBoundingClientRect().top,
+        })''')
+        self.assertEqual(after['windowY'], 0)
+        self.assertGreater(after['scrollTop'], 0)
+        self.assertEqual(after['topbar'], 0)
+        self.assertEqual(after['rail'], before['rail'])
+        self.assertEqual(after['heading'], before['heading'])
+        self.assertEqual(after['contents'], before['contents'])
+        self.page.evaluate('document.querySelector(".student-page-scroll").scrollTop = 0')
         expect(chapters.first).to_have_attribute('aria-current', 'location')
         self.assertTrue(body.locator('.reader-table').evaluate_all(
             'tables => tables.every(table => table.clientWidth > 0 && '

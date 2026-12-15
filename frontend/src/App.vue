@@ -103,7 +103,7 @@ function chooseExperiment() { commands.value?.close(); experimentFile.value?.cli
     <p id="error" role="alert" :hidden="!error || confirming">{{ error }}</p>
     <input ref="experimentFile" id="open-package" type="file" accept=".nuclemu" hidden @change="loadExperiment">
     <CatalogPage v-if="catalog && !state" ref="menu" :catalog="catalog" @open="args => report(() => openLab(args))" @load="chooseExperiment"/>
-    <section v-if="state" id="workspace" class="lab-shell" :class="{'spectrum-workspace': page === 'instrument' && kind === 'spectrum', 'instrument-page-open': page === 'instrument'}" :key="state.id">
+    <section v-if="state" id="workspace" class="lab-shell" :class="{'spectrum-workspace': page === 'instrument' && kind === 'spectrum', 'instrument-page-open': page === 'instrument', 'materials-page-open': page === 'materials'}" :key="state.id">
       <header class="lab-topbar">
         <h1 ref="title" id="lab-title" tabindex="-1">{{ state.definition.title }}</h1>
         <CommandBar ref="commands">
@@ -116,7 +116,6 @@ function chooseExperiment() { commands.value?.close(); experimentFile.value?.cli
             <div class="menu-fields clock-settings">
               <label>仿真倍率 <select id="speed" :value="state.speed" @change="report(() => act('speed', {speed: Number(inputValue($event))}))">
                 <option v-for="n in [0.25, 1, 2, 5, 10, 60]" :key="n" :value="n">{{ n }}×</option></select></label>
-              <p>倍率 {{ state.speed }}×：现实 1 秒对应 {{ state.speed }} 仿真秒。探测输出和采集门决定仿真是否推进。</p>
             </div>
           </template>
         </CommandBar>

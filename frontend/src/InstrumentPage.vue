@@ -345,7 +345,6 @@ function finishClear(choice: 'save' | 'discard' | 'cancel') {
         <label v-if="mode === 'count'">目标计数 / 次 <input id="count-limit" v-model.number="countLimit" type="number" min="1" step="1" :disabled="groupRunning" @input="editForm('target')"></label>
         <label v-if="!group">统计窗 / s <input id="window-size" v-model.number="windowSize" type="number" min="0.000001" step="any" @input="editForm('window')"></label>
         <button id="apply-acquisition" :disabled="applyingTarget" @click="configureTarget">应用采集设置</button>
-        <p v-if="mode === 'count'" class="notice">在完整统计窗末判断目标，计数可能超过目标。</p>
         <fieldset class="load-measurement"><legend>载入测量数据</legend>
           <button :disabled="state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'cache')">从本场实验记录选择</button>
           <button :disabled="state.instrument?.clearing" @click="emit('loadMeasurement', instrument.id, 'file')">从文件选择</button>

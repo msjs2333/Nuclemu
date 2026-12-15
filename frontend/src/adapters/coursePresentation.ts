@@ -6,7 +6,6 @@ interface Presentation {
   statuses: Readonly<Record<string, string>>
   summaries?: Readonly<Record<string, readonly {label: string; value: string}[]>>
   scene: Scene
-  note?: string
 }
 interface CourseAdapter {
   cover: {src: string; alt: string}
@@ -87,7 +86,6 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
           detector: 'Al 窗 · ' + (mode === 2 ? '刻度直达' : mode === 1 ? '选动量束' : '本底'),
         },
         scene: magnetic(mode, radius, field),
-        note: '路径示意，非按比例',
       }
     },
   }],
@@ -102,7 +100,6 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
           detector: `${angle}°`,
         },
         scene: rotary(true, source, target === 1 ? 'Au' : target === 2 ? 'Al' : null, angle),
-        note: '散射路径示意，非按比例',
       }
     },
   }],

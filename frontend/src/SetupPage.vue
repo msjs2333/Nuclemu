@@ -217,7 +217,6 @@ async function apply() {
         <div v-if="presentation" class="flow-note">
           <label><input type="checkbox" :checked="animate && !reduced" :disabled="reduced"
             @change="animate = !animate">动画</label>
-          <span v-if="presentation.note">{{ presentation.note }}</span>
         </div>
       </div>
       <aside id="component" class="setup-panel">

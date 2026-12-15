@@ -59,7 +59,6 @@ defineExpose({open})
     <label>测量记录 <select id="measurement-choice" v-model="selected"><option v-for="item in preview?.items" :key="item.id" :value="item.id">{{ item.title }} · {{ exposureLabel(item) }}</option></select></label>
     <p v-if="overwriteRequired" id="measurement-overwrite">载入将覆盖当前测量数据</p>
     <p v-if="chosen?.historical_single">这是历史单窗读数，仅载入文件所记录的一窗，另一窗保持原样。</p>
-    <p v-else>载入作用于整台仪器，已保存的记录保持不变。</p>
     <p v-if="modeNotice" id="measurement-mode">{{ modeNotice }}</p>
     <p v-if="loadError" id="measurement-load-error" role="alert">{{ loadError }}</p>
     <div class="dialog-actions"><button id="measurement-cancel" :disabled="busy" autofocus @click="dialog?.close()">取消</button><button id="measurement-confirm" class="primary" :disabled="busy || !selected" @click="load">{{ overwriteRequired ? '确认覆盖并载入' : '载入' }}</button></div>
