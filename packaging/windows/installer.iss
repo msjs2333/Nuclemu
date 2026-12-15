@@ -6,7 +6,7 @@
   #define ReleaseDir "..\..\dist\release"
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.3.1"
 #endif
 #ifndef OutputName
   #define OutputName "Nuclemu-" + AppVersion + "-windows-x64-setup"

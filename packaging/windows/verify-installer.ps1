@@ -85,7 +85,7 @@ try {
     $before = Profile-Hashes
     Check-Fixtures
     Install $setupPath 'upgrade' # Deliberately omit scope and directory.
-    Assert-Installed '0.3.0'
+    Assert-Installed '0.3.1'
     if (Test-Path "$app/obsolete-runtime.txt") { throw 'Obsolete tracked program file survived upgrade' }
     if (!(Test-Path "$app/student-file.nuclemu")) { throw 'Untracked user file removed during upgrade' }
     if (($before -join '|') -ne ((Profile-Hashes) -join '|')) { throw 'Profile files changed during upgrade' }
@@ -136,7 +136,7 @@ public static class InstallerTestWindow {
     }
     # Reinstall after uninstall and reopen the retained user files and settings.
     Install $setupPath 'reinstall' $true
-    Assert-Installed '0.3.0'
+    Assert-Installed '0.3.1'
     Check-Fixtures
     $p = Start-Process "$app/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 0) { throw 'Final uninstall failed' }
