@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射和相对论电子的动量与动能六项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)与 [相对论电子的动量与动能](../student/relativistic.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能和闪烁探测器的 γ 射线测量七项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)与 [闪烁探测器的 γ 射线测量](../student/scintillation.md)。
 
-α 能损、康普顿散射与相对论电子的动量与动能输出 1024 道原始计数，谱仪物理轴均为能量（MeV）。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚或磁谱仪工况等自变量取自测点工况。
+α 能损、康普顿散射、相对论电子的动量与动能与闪烁探测器的 γ 射线测量输出 1024 道原始计数，谱仪物理轴均为能量（MeV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况或工作高压等自变量取自测点工况。
 
 <a id="alpha"></a>
 
@@ -110,3 +110,22 @@ R_beam(p₀) = 25.0 × (p₀ c)² × (T_max − T(p₀))²                    (s
 其中有效铝碰撞阻止本领 `S(T)`（MeV·cm²/g）采用本课程 9 节点有效阻止本领简表（`0.15–2.50 MeV`，参考 NIST ESTAR 铝电子碰撞阻止本领量级构建，动能 `T` 上分段线性插值、区间外夹持；真实实验可另查 NIST ESTAR 数据库），对应探测器前端 `25.0 mg/cm²`（`0.025 g/cm²`）等效铝窗。仅当 `source_mode = 1`（Sr-90/Y-90 β 源）且 `T(p₀) < T_max`、`E_dep > 0` 时产生透射峰（低动量端如 `B = 20–22 mT, R = 4 cm` 因电子动能 `0.0535–0.0641 MeV` 小于铝窗能损 `0.0654 MeV` 而在入口窗内完全阻停，`E_dep = 0` 无峰；高动量端超端点 `p₀ c ≥ p_max c` 同样无峰）；狭缝动量展宽 `σ_slit = β₀ × 0.025 × p₀ c` 与探测器固有分辨 `σ_det(E) = (0.030 MeV^(1/2)) × sqrt(E)` 平方合成总峰宽 `σ_tot`。`source_mode = 2`（γ 能量刻度参考源）绕开磁谱仪直达探测器（不受 `B, R` 影响），发射 Na-22（`0.5110 MeV`）、Co-60（`1.1732 MeV`）、Y-88（`1.8361 MeV`）三条单色参考线，每线期望计数率 `35.0 s⁻¹`。多道线性量化为 `0.0025 MeV/道`（0–1023 道覆盖 `0–2.5575 MeV`）；所有 `source_mode` 均含总率 `5.0 s⁻¹`、通道权重 `w_k ∝ exp(−k / 320)` 的平滑环境本底。
 
 模型不模拟 ⁹⁰Sr 低能分支（0.546 MeV）次级叠加、磁谱仪边缘漏磁、狭缝散射、探测器电子背散射低能尾、轫致辐射损失、死时间与脉冲堆积。冻结 `SignalOutput.response` 字符串、入口铝窗有效阻止本领简表与复验入口见 [相对论电子技术参考](relativistic.md)、[教师用书](../teacher/relativistic.md) 与 [设计稿](../design/relativistic-electrons.md)。公开物理依据见 [Marvel & Vineyard (arXiv:1108.5977)](https://arxiv.org/abs/1108.5977)、[NIST ESTAR](https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html)、[NIST CODATA](https://physics.nist.gov/cuu/Constants/) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
+
+<a id="scintillation"></a>
+
+## 闪烁探测器的 γ 射线测量有效模型
+
+当前课程（ID `scintillation`，短码 `GSC`）模拟配接光电倍增管（PMT）的 NaI(Tl) 闪烁探测器，开放源座 `source_mode ∈ {0, 1, 2}`（空源座 / Cs-137 γ 源 / γ 刻度参考源）、铅吸收片厚度 `lead_mm ∈ [0, 20]`（整数 mm）、工作高压 `high_voltage_v ∈ [500, 1000]`（整数 V，默认 `800 V`）与积分甄别阈值 `threshold_ch ∈ [20, 500]`（整数道，默认 `80 道`）。PMT 相对增益与道址映射为：
+
+```text
+G(V) = (V / 800.0)^6
+c(E, V) = E × G(V) / 0.002,   ch = floor(c + 0.5)
+```
+
+每次 `measure` 在同一曝光区间内抽样同一批物理脉冲并同步投影至双路输出：`0 <= ch < 1024` 计入 `gsc_spectrum[ch]`（多道谱仪），`ch >= threshold_ch`（含 `ch >= 1024` 超量程上溢脉冲）计入 `gsc_counter[0]`（积分计数器）。多道谱仪能量刻度声明 `calibration_parameters=("high_voltage_v",)`，仅在同一工作高压下适用。
+
+- **Cs-137 γ 源（`source_mode = 1`）**：受铅吸收片窄束指数衰减 $T(x) = \exp(-0.12485 \, x)$（$\rho_{\text{Pb}} = 11.35\text{ g/cm}^3$，$\mu/\rho = 0.110\text{ cm}^2/\text{g}$，$\text{HVL} \approx 5.552\text{ mm}$）。全能峰 $E_0 = 0.6617\text{ MeV}$、$\sigma_0 = 0.022\text{ MeV}$、无铅率 `120.0 s⁻¹`；晶体内康普顿连续台在 $[0, 0.4774\text{ MeV}]$ 均匀分布、无铅率 `180.0 s⁻¹`。
+- **γ 刻度参考源（`source_mode = 2`，不受 `lead_mm` 影响）**：Co-57（`0.1221 MeV`）、Cs-137（`0.6617 MeV`）、Co-60（`1.3325 MeV`）三条孤立单色线，每线期望率 `40.0 s⁻¹`，$\sigma(E) = 0.022\sqrt{E / 0.6617}\text{ MeV}$。
+- **PMT 暗噪声与环境本底（所有 `source_mode` 均存在）**：暗噪声总率 $R_{\text{noise}}(V) = 120(V/800)^4 + \mathbf{1}_{V>900}\cdot 30(\exp((V-900)/28) - 1)\text{ s}^{-1}$，单脉冲道高服从均值 $14.0 \, G(V)$ 道的指数分布并向下取整 `floor(h)`；环境 γ 本底总率 `6.0 s⁻¹`，等效沉积能量服从均值 `0.50 MeV` 的指数分布并按 `floor(c + 0.5)` 量化。
+
+模型明确不模拟反散射峰、碘逃逸峰、铅特征 X 射线、单/双逃逸峰、宽束积聚因子（buildup）、死时间、脉冲堆积、余脉冲、放大器非线性与温度漂移。冻结 `SignalOutput.response` 字符串、双路绑定与复验入口见 [闪烁探测器技术参考](scintillation.md)、[教师用书](../teacher/scintillation.md) 与 [设计稿](../design/gamma-scintillation.md)。公开物理依据见 [NIST XCOM](https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。

@@ -81,6 +81,30 @@
         "unit": "MeV",
         "conditions": {}
       }
+    },
+    "GSC": {
+      "course": "scintillation",
+      "settings": ["source_mode=1", "lead_mm=0", "high_voltage_v=800", "threshold_ch=80"],
+      "outputs": ["gsc_spectrum"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "energy", "unit": "MeV"}, "window_s": 1, "window_counts": [414, 454, 433]},
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 1, "window_counts": [236, 248, 233]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 1023],
+        "experiment": "scintillation",
+        "device": "mca",
+        "channels": 1024,
+        "channel1": 60.6363,
+        "value1": 0.1221,
+        "channel2": 666.238,
+        "value2": 1.3325,
+        "quantity": "energy",
+        "unit": "MeV",
+        "conditions": {"high_voltage_v": 800}
+      }
     }
   }
 }

@@ -17,11 +17,14 @@ export function comptonFlow(diagram: ComptonDiagram): FlowDiagram {
   }
 }
 
-function straightBeam(g: CanvasRenderingContext2D, start: Point, end: Point, color: string, phase: number) {
-  const angle = Math.atan2(end.y - start.y, end.x - start.x)
+function gammaBeam(g: CanvasRenderingContext2D, start: Point, end: Point, color: string, phase: number, bend?: Point) {
+  const tail = bend ?? start
+  const angle = Math.atan2(end.y - tail.y, end.x - tail.x)
   g.strokeStyle = g.fillStyle = color
   g.lineWidth = 1.5
-  g.beginPath(); g.moveTo(start.x, start.y); g.lineTo(end.x, end.y)
+  g.beginPath(); g.moveTo(start.x, start.y)
+  if (bend) g.quadraticCurveTo(bend.x, bend.y, end.x, end.y)
+  else g.lineTo(end.x, end.y)
   for (const offset of [-.5, .5]) {
     g.moveTo(end.x, end.y)
     g.lineTo(end.x - 8 * Math.cos(angle + offset), end.y - 8 * Math.sin(angle + offset))
@@ -29,8 +32,13 @@ function straightBeam(g: CanvasRenderingContext2D, start: Point, end: Point, col
   g.stroke()
   for (let i = 0; i < 3; i++) {
     const fraction = (phase + i / 3) % 1
+    const before = 1 - fraction
+    const point = bend ? {
+      x: before ** 2 * start.x + 2 * before * fraction * bend.x + fraction ** 2 * end.x,
+      y: before ** 2 * start.y + 2 * before * fraction * bend.y + fraction ** 2 * end.y,
+    } : {x: start.x + fraction * (end.x - start.x), y: start.y + fraction * (end.y - start.y)}
     g.beginPath()
-    g.arc(start.x + fraction * (end.x - start.x), start.y + fraction * (end.y - start.y), 2.4, 0, Math.PI * 2)
+    g.arc(point.x, point.y, 2.4, 0, Math.PI * 2)
     g.fill()
   }
 }
@@ -59,10 +67,10 @@ function paintCompton(g: CanvasRenderingContext2D, {sourceMode, targetPresent, a
     g.fillText(`${angleDeg}°`, target.x + (arc + 20) * Math.cos(angle / 2),
       target.y + (arc + 20) * Math.sin(angle / 2) - 4)
   }
-  if (reference) straightBeam(g, origin, probe, '#a95d28', phase)
+  if (reference) gammaBeam(g, origin, probe, '#a95d28', phase)
   if (sourceMode === 1) {
-    straightBeam(g, origin, target, '#a95d28', phase)
-    if (targetPresent) straightBeam(g, target, probe, '#246aab', phase)
+    gammaBeam(g, origin, target, '#a95d28', phase)
+    if (targetPresent) gammaBeam(g, target, probe, '#246aab', phase)
   }
 
   g.fillStyle = g.strokeStyle = '#344758'
@@ -98,7 +106,7 @@ export function relativisticFlow(path: readonly string[], radiusCm: number): Flo
       const lift = 110 - 22 * (radiusCm - 4)
       const magnetY = bends ? baseline - lift / 2 : height * .28
       return (g, phase) => {
-        if (direct) straightBeam(g, source, detector, '#a95d28', phase)
+        if (direct) gammaBeam(g, source, detector, '#a95d28', phase)
         if (bends) {
           g.strokeStyle = g.fillStyle = '#246aab'
           g.lineWidth = 1.5
@@ -126,6 +134,34 @@ export function relativisticFlow(path: readonly string[], radiusCm: number): Flo
   }
 }
 
+export function scintillationFlow(path: readonly string[], absorberPresent: boolean): FlowDiagram {
+  const throughStand = path.includes('absorber')
+  return {
+    placement: 'overlay',
+    label: path.length === 0 ? '空源座'
+      : throughStand ? 'Cs-137 γ 源经铅吸收片架照射 NaI(Tl) 探测器'
+        : 'γ 刻度参考源直达 NaI(Tl) 探测器',
+    prepare: (root, bounds) => {
+      const source = portPosition(root, bounds, 'source', true)
+      const detector = portPosition(root, bounds, 'detector', false)
+      const foilIn = portPosition(root, bounds, 'absorber', false)
+      const foilOut = portPosition(root, bounds, 'absorber', true)
+      return (context, phase) => {
+        if (!path.length || !source || !detector) return
+        if (throughStand && absorberPresent && foilIn && foilOut) {
+          gammaBeam(context, source, foilIn, '#a95d28', phase)
+          gammaBeam(context, foilOut, detector, '#246aab', phase)
+        } else {
+          // Draw the reference path clear of the absorber in the schematic.
+          const bend = throughStand ? undefined : {
+            x: (source.x + detector.x) / 2, y: Math.max(12, source.y - .28 * bounds.height),
+          }
+          gammaBeam(context, source, detector, '#a95d28', phase, bend)
+        }
+      }
+    },
+  }
+}
 function beam(g: CanvasRenderingContext2D, from: Point, to: Point, phase: number, color: string) {
   g.fillStyle = color; g.globalAlpha = .72
   for (let i = 0; i < 6; i++) {

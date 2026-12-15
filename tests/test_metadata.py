@@ -79,9 +79,11 @@ class OptionalMetadataTests(unittest.TestCase):
 
     def test_all_builtin_devices_declare_their_native_axis_in_catalogue(self):
         for experiment in discover().values():
-            expected = Axis("energy", "MeV") if experiment.short_code in {"AEL", "COMP", "REL"} else None
             for device, info in zip(experiment.devices, describe(experiment)["devices"]):
                 with self.subTest(experiment=experiment.id, device=device.id):
+                    expected = (Axis("energy", "MeV")
+                                if device.id == "mca" and experiment.short_code in {"AEL", "COMP", "REL", "GSC"}
+                                else None)
                     self.assertEqual(device.axis, expected)
                     self.assertEqual(info["axis"], {"quantity": "energy", "unit": "MeV"} if expected else None)
 

@@ -83,7 +83,7 @@ export interface State {
   instruments: Record<string, NonNullable<State['instrument']> & {running: boolean; exposure_s: number; remaining_s: number | null}>
   counter_windows: Record<string, {number: number; start_exposure_s: number; end_exposure_s: number; counts: number[]; complete: boolean; parts: {start_s: number; end_s: number; settings: Record<string, number>}[]}[]>
   particle_flow: {thickness_um?: number; areal_density_g_cm2?: number; scattering_angle_deg?: number;
-    target?: 'Au' | 'Al' | null; scattering?: boolean; path?: string[]} | null
+    target?: 'Au' | 'Al' | null; scattering?: boolean; kind?: string; path?: string[]; absorber_present?: boolean} | null
   calibration_context: CalibrationContext
   unsaved: {
     measurements: {index: number; device: string; end_s: number}[]
