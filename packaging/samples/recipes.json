@@ -58,6 +58,29 @@
       "devices": {
         "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 1, "window_counts": [131, 140, 127]}
       }
+    },
+    "REL": {
+      "course": "relativistic",
+      "settings": ["source_mode=1", "magnetic_field_mt=80", "bend_radius_cm=5"],
+      "outputs": ["rel_detector"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "energy", "unit": "MeV"}, "window_s": 1, "window_counts": [91, 79, 73]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 1023],
+        "experiment": "relativistic",
+        "device": "mca",
+        "channels": 1024,
+        "channel1": 204.50333333333333,
+        "value1": 0.511,
+        "channel2": 734.1504045692527,
+        "value2": 1.8361,
+        "quantity": "energy",
+        "unit": "MeV",
+        "conditions": {}
+      }
     }
   }
 }
