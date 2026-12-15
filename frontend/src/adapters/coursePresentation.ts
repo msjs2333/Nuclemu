@@ -1,10 +1,7 @@
 import type {Course, State} from '../types'
 import type {Scene} from './flowTypes'
 import {bench, magnetic, rotary} from './scene'
-import {rigImage} from './rigAssets'
-import type {RigImage} from './rigAssets'
 
-export type RigFigures = Readonly<Record<string, RigImage>>
 interface Presentation {
   statuses: Readonly<Record<string, string>>
   summaries?: Readonly<Record<string, readonly {label: string; value: string}[]>>
@@ -12,8 +9,7 @@ interface Presentation {
   note?: string
 }
 interface CourseAdapter {
-  figures: RigFigures
-  cover?: {src: string; alt: string}
+  cover: {src: string; alt: string}
   setup(context: SetupContext): Presentation
 }
 interface SetupContext {
@@ -21,21 +17,6 @@ interface SetupContext {
   settings: Record<string, number>
   particleFlow?: State['particle_flow']
 }
-
-const source = rigImage('source')
-const foil = rigImage('foil', {material: 'Al'})
-const silicon = rigImage('silicon')
-const spectrum = rigImage('mca')
-const singleCounter = rigImage('counter')
-const doubleCounter = rigImage('counter', {asset: 'counter-dual'})
-const alphaFigures = {source, foil, detector: silicon, mca: spectrum}
-const betaFigures = {source, foil, detector: rigImage('beta-probe'), counter: doubleCounter}
-const countingFigures = {source, detector: rigImage('beta-probe'), counter: singleCounter}
-const comptonFigures = {source, target: foil, detector: silicon, mca: spectrum}
-const relativisticFigures = {source, magnet: rigImage('foil'), detector: silicon, mca: spectrum}
-const rutherfordFigures = {source, target: rigImage('foil'), detector: silicon, counter: singleCounter}
-const lead = rigImage('foil', {material: 'Pb'})
-const scintillationFigures = {source, absorber: lead, detector: silicon, mca: spectrum, counter: singleCounter}
 
 function sourceStatus(present: boolean) {
   return present ? '已装源' : '空源座'
@@ -63,17 +44,15 @@ function absorberSetup({settings, particleFlow}: SetupContext, spectrum: boolean
 
 const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
   ['alpha', {
-    figures: alphaFigures,
     cover: {src: '/cover-alpha-energy-loss.webp', alt: 'α 粒子符号进入铝原子结构，跨尺度示意，非按比例。'},
     setup: context => absorberSetup(context, true),
   }],
   ['beta', {
-    figures: betaFigures,
     cover: {src: '/cover-beta-absorption.webp', alt: 'β 粒子穿过铝吸收片，跨尺度定性示意，非按比例，点数和路径不代表实测计数。'},
     setup: context => absorberSetup(context, false),
   }],
   ['counting', {
-    figures: countingFigures,
+    cover: {src: '/cover-counting-statistics.webp', alt: '间隔不均的脉冲射向圆形接收面，表面各处分别闪光。定性示意，非按比例。'},
     setup: ({settings}) => {
       const present = settings.source_present !== 0
       return {
@@ -83,7 +62,7 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
     },
   }],
   ['compton', {
-    figures: comptonFigures,
+    cover: {src: '/cover-compton-scattering.webp', alt: 'γ 光子向上散射，波长变长，电子向下反冲。定性示意，非按比例。'},
     setup: context => {
       const {source_mode: sourceMode, target_present, scattering_angle_deg: angleDeg} = context.settings
       const targetPresent = target_present === 1
@@ -98,7 +77,7 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
     },
   }],
   ['relativistic', {
-    figures: relativisticFigures,
+    cover: {src: '/cover-relativistic-electrons.webp', alt: '电子在磁场中沿圆弧飞向探测器表面。定性示意，非按比例。'},
     setup: context => {
       const {source_mode: mode, magnetic_field_mt: field, bend_radius_cm: radius} = context.settings
       return {
@@ -113,7 +92,7 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
     },
   }],
   ['rutherford', {
-    figures: rutherfordFigures,
+    cover: {src: '/cover-rutherford-scattering.webp', alt: '多数 α 粒子从金原子核之间近乎直线穿过，一颗在靠近金核时发生大角偏转。跨尺度定性示意，非按比例。'},
     setup: context => {
       const {source_present: source, target, scattering_angle_deg: angle} = context.settings
       return {
@@ -128,7 +107,7 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
     },
   }],
   ['scintillation', {
-    figures: scintillationFigures,
+    cover: {src: '/cover-gamma-scintillation.webp', alt: '穿过铅板的 γ 光子变少，其中一个进入晶体，晶体内发出蓝白色闪光。定性示意，非按比例。'},
     setup: context => {
       const {source_mode: mode, lead_mm: thickness} = context.settings
       return {

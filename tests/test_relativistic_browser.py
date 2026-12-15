@@ -50,7 +50,7 @@ class RelativisticBrowserTests(unittest.TestCase):
         card = page.locator('.course').filter(has=page.locator('[data-experiment=relativistic]'))
         expect(card.locator('h3')).to_have_text('相对论电子的动量与动能')
         expect(card.locator('.course-intro')).to_contain_text('γ 刻度参考源独立标定')
-        expect(card.locator('.rig-figure img')).to_have_count(4)
+        expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-relativistic-electrons.webp')
         self.enter('relativistic')
         page.get_by_role('checkbox', name='动画').uncheck()
         source = page.locator('#setup [data-part=source]')

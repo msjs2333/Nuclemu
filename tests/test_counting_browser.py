@@ -23,7 +23,7 @@ class CountingBrowserTests(unittest.TestCase):
         page = self.page
         card = page.locator('article').filter(has=page.locator('[data-experiment=counting]'))
         expect(card.locator('h3')).to_have_text('放射性计数统计')
-        expect(card.locator('.rig-figure img')).to_have_count(3)
+        expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-counting-statistics.webp')
         self.screenshot('counting-catalog')
         self.enter('counting')
         expect(page.locator('button[data-part]')).to_have_count(3)

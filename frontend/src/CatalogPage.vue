@@ -35,8 +35,8 @@ defineExpose({focusExperiment})
       <article v-for="{course, adapter, intro} in courses" :key="course.id" class="course">
         <div v-if="adapter || course.components.length" class="illustration" :class="{'schematic-preview': !adapter}"
           :style="!adapter ? {'--part-count': course.components.length} : undefined">
-          <img v-if="adapter?.cover" :src="adapter.cover.src" :alt="adapter.cover.alt">
-          <ApparatusFigure v-else :parts="course.components" :edges="course.connections" :figures="adapter?.figures"/>
+          <img v-if="adapter" :src="adapter.cover.src" :alt="adapter.cover.alt">
+          <ApparatusFigure v-else :parts="course.components" :edges="course.connections"/>
         </div>
         <div class="course-body"><h3>{{ course.title }}</h3><p class="course-question course-intro">{{ intro || course.question }}</p></div>
         <div class="course-actions"><button ref="entryButtons" class="primary" :data-experiment="course.id" @click="emit('open', {experiment: course.id})">进入实验</button></div>

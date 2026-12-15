@@ -52,11 +52,6 @@ function layout(root: HTMLElement) {
       left: `${(m.cellWidth-(m.right+m.left)*scale)/2}px`,
       top: `${top}px`,
     })
-    const material = m.image.parentElement!.querySelector<HTMLElement>('.foil-material')
-    if (material) Object.assign(material.style, {
-      left: `${(m.cellWidth-(m.right+m.left)*scale)/2 + m.width*scale*.53}px`,
-      top: `${top + m.height*scale*.44}px`,
-    })
   }
   for (const {symbol, height} of symbols) {
     // An unknown part remains a named schematic node on the particle axis.
@@ -73,13 +68,11 @@ function layout(root: HTMLElement) {
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {drawConnections} from '/draw.js'
 import type {Part, Edge} from './types'
-import type {RigFigures} from './adapters/coursePresentation'
 import {hasIllustration, rigImage} from './adapters/rigAssets'
 
-const props = defineProps<{parts: Part[]; edges?: Edge[]; figures?: RigFigures; labels?: ReadonlyMap<string, string>}>()
+const props = defineProps<{parts: Part[]; edges?: Edge[]; labels?: ReadonlyMap<string, string>}>()
 const nodes = computed(() => props.parts.map(part => ({
-  part, image: props.figures?.[part.id] ??
-    (hasIllustration(part.illustration) ? rigImage(part.illustration) : undefined),
+  part, image: hasIllustration(part.illustration) ? rigImage(part.illustration) : undefined,
 })))
 const figure = ref<HTMLElement>()
 const wiring = ref<HTMLCanvasElement>()
@@ -101,16 +94,11 @@ watch(() => props.edges, edges => {
   <div ref="figure" class="rig-figure" aria-hidden="true" @load.capture="paint">
     <canvas v-if="edges?.length" ref="wiring" class="rig-lines"></canvas>
     <div v-for="{part, image} in nodes" :key="part.id" class="rig-cell">
-      <img v-if="image" :data-node="part.id" :data-illustration="image.illustration" :data-asset="image.asset"
+      <img v-if="image" :data-node="part.id" :data-illustration="image.illustration" :data-asset="image.illustration"
         :data-in-x="image.port.inX" :data-out-x="image.port.outX" :data-beam-y="image.port.beamY" :data-out-y="image.port.outY"
         :data-bounds="image.bounds.join(',')" :data-align-beam="image.alignBeam"
-        :src="'/rig-' + image.asset + '.webp'" alt="" draggable="false">
+        :src="'/rig-' + image.illustration + '.webp'" alt="" draggable="false">
       <div v-else class="rig-symbol" :data-node="part.id">{{ labels?.get(part.id) ?? part.label }}</div>
-      <span v-if="image?.material" class="foil-material">{{ image.material }}</span>
     </div>
   </div>
 </template>
-
-<style scoped>
-.foil-material { position: absolute; transform: translate(-50%, -50%); color: #394354; font-size: 15px; font-weight: 600; pointer-events: none; }
-</style>
