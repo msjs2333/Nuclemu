@@ -87,7 +87,7 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
         expect(links).to_have_text([
-            'α学生章', '康普顿散射学生章', '闪烁探测器 γ 测量学生章',
+            'α学生章', '康普顿散射学生章', '相对论电子学生章', '闪烁探测器 γ 测量学生章',
             'β学生章', '计数统计学生章', '卢瑟福散射学生章',
         ])
         body.get_by_role('button', name='α学生章', exact=True).click()

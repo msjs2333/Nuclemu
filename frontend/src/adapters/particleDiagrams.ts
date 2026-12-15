@@ -89,6 +89,51 @@ function paintCompton(g: CanvasRenderingContext2D, {sourceMode, targetPresent, a
   }
 }
 
+export function relativisticFlow(path: readonly string[], radiusCm: number): FlowDiagram {
+  const bends = path.includes('magnet')
+  const direct = !bends && path.includes('detector')
+  const label = bends ? `β 电子经磁谱仪偏转，弯转半径 ${radiusCm} cm`
+    : direct ? 'γ 能量刻度参考源直达能量探测器' : '空源座，无入射束'
+  return {
+    placement: 'below',
+    label,
+    prepare: (_root, {width, height}) => {
+      const halfSpan = Math.min(width * .3, 210)
+      const center = width / 2
+      const baseline = height * .65
+      const source = {x: center - halfSpan, y: baseline}
+      const detector = {x: center + halfSpan, y: baseline}
+      const lift = 110 - 22 * (radiusCm - 4)
+      const magnetY = bends ? baseline - lift / 2 : height * .28
+      return (g, phase) => {
+        if (direct) gammaBeam(g, source, detector, '#a95d28', phase)
+        if (bends) {
+          g.strokeStyle = g.fillStyle = '#246aab'
+          g.lineWidth = 1.5
+          g.beginPath()
+          g.moveTo(source.x, source.y)
+          g.quadraticCurveTo(center, baseline - lift, detector.x, detector.y)
+          g.stroke()
+          for (let i = 0; i < 3; i++) {
+            const position = (phase + i / 3) % 1
+            const x = source.x + 2 * halfSpan * position
+            const y = baseline - 2 * lift * position * (1 - position)
+            g.beginPath()
+            g.arc(x, y, 2.4, 0, Math.PI * 2)
+            g.fill()
+          }
+        }
+        g.fillStyle = '#344758'
+        g.textAlign = 'center'
+        g.font = '13px system-ui, sans-serif'
+        g.fillText('源座', source.x, baseline + 22)
+        g.fillText('能量探测器', detector.x, baseline + 22)
+        g.fillText('磁谱仪偏转腔', center, magnetY - (bends ? 12 : 0))
+      }
+    },
+  }
+}
+
 export function scintillationFlow(path: readonly string[], absorberPresent: boolean): FlowDiagram {
   const throughStand = path.includes('absorber')
   return {

@@ -1,6 +1,6 @@
 import type {Course, State} from '../types'
 import type {FlowDiagram} from './flowTypes'
-import {comptonFlow, particleBeam, scintillationFlow} from './particleDiagrams'
+import {comptonFlow, particleBeam, relativisticFlow, scintillationFlow} from './particleDiagrams'
 import {rigImage} from './rigAssets'
 import type {RigImage} from './rigAssets'
 
@@ -37,6 +37,7 @@ const alphaFigures = {source, foil, detector: silicon, mca: spectrum}
 const betaFigures = {source, foil, detector: rigImage('beta-probe'), counter: doubleCounter}
 const countingFigures = {source, detector: rigImage('beta-probe'), counter: singleCounter}
 const comptonFigures = {source, target: foil, detector: silicon, mca: spectrum}
+const relativisticFigures = {source, magnet: rigImage('foil'), detector: silicon, mca: spectrum}
 const rutherfordFigures = {source, target: rigImage('foil'), detector: silicon, counter: singleCounter}
 const lead = rigImage('foil', {material: 'Pb'})
 const scintillationFigures = {source, absorber: lead, detector: silicon, mca: spectrum, counter: singleCounter}
@@ -106,6 +107,22 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
           detector: detectorStatus(context, sourceMode === 2 ? '刻度直达' : `${angleDeg}°`),
         },
         flow: comptonFlow({sourceMode, targetPresent, angleDeg}),
+      }
+    },
+  }],
+  ['relativistic', {
+    figures: relativisticFigures,
+    setup: context => {
+      const {source_mode: mode, magnetic_field_mt: field, bend_radius_cm: radius} = context.settings
+      return {
+        figures: {...relativisticFigures, source: mode === 0 ? emptySource : source},
+        statuses: {
+          source: selectedOption(context, 'source_mode'),
+          magnet: `${field} mT · R = ${radius} cm`,
+          detector: detectorStatus(context, mode === 2 ? '刻度直达' : mode === 1 ? '选动量束' : '本底'),
+        },
+        flow: relativisticFlow(context.particleFlow?.path ?? [], radius),
+        note: '路径示意，非按比例',
       }
     },
   }],

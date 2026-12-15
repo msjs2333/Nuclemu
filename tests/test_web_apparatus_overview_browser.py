@@ -20,7 +20,7 @@ class ApparatusOverviewBrowserTests(unittest.TestCase):
 
     def test_builtin_overviews_open_independently_and_return_to_selection(self):
         source = Path('docs/student/apparatus-overview.md').read_text(encoding='utf-8')
-        for course in ('alpha', 'beta', 'counting', 'compton', 'rutherford', 'scintillation'):
+        for course in ('alpha', 'beta', 'counting', 'compton', 'rutherford', 'relativistic', 'scintillation'):
             with self.subTest(course=course):
                 self.enter(course)
                 self.page.locator('[data-part=detector]').click()

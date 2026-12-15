@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射和闪烁探测器的 γ 射线测量六项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)与 [闪烁探测器的 γ 射线测量](../student/scintillation.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能和闪烁探测器的 γ 射线测量七项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)与 [闪烁探测器的 γ 射线测量](../student/scintillation.md)。
 
-α 能损、康普顿散射与闪烁探测器的 γ 射线测量输出 1024 道原始计数，谱仪物理轴均为能量（MeV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚或工作高压等自变量取自测点工况。
+α 能损、康普顿散射、相对论电子的动量与动能与闪烁探测器的 γ 射线测量输出 1024 道原始计数，谱仪物理轴均为能量（MeV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况或工作高压等自变量取自测点工况。
 
 <a id="alpha"></a>
 
@@ -93,6 +93,23 @@ R(θ₀) = 0.2 + I_0 · (n_t t) · ΔΩ · ⟨dσ_R / dΩ⟩(θ₀)    (s⁻¹)
 ```
 
 仅当 `source_present = 1` 且 `target ∈ {1, 2}` 时包含散射项；单窗计数器在各有效曝光区间内按 `Poisson(R · Δt)` 独立抽样。同角度下 Au/Al 期望净率比等于 `(79/13)² × (n_Au t / n_Al t) ≈ 36.20`。模型明确不模拟箔内能损、Molière 多次小角散射、核反冲修正（Al 在 `10°–20°` 区间 `< 2%`）、电子屏蔽与探测器死时间。详见 [卢瑟福散射技术参考](rutherford.md) 与 [教师用书](../teacher/rutherford.md)。
+
+<a id="relativistic"></a>
+
+## 相对论电子的动量与动能有效模型
+
+当前课程（ID `relativistic`，短码 `REL`）采用匀强磁谱仪选动量与独立能谱观测有效模型。电子静止能量取 CODATA 值 `m_e c² = 0.51099895 MeV`，磁刚度换算常数 `c_unit = 0.00299792458 MeV/(mT·cm)`，⁹⁰Y β 端点动能 `T_max = 2.280 MeV`（`p_max c ≈ 2.7438 MeV`），磁感应强度 `B ∈ [20, 180] mT`（整数，默认 `80`），弯转半径 `R ∈ {4, 5, 6} cm`（默认 `5`）：
+
+```text
+p₀ c = 0.00299792458 × B(mT) × R(cm)                              (MeV)
+T(p₀) = sqrt((p₀ c)² + (m_e c²)²) − m_e c²,   β₀ = (p₀ c) / (T + m_e c²)
+ΔE_loss(T) = S(T) × 0.025,    E_dep = max(0, T − ΔE_loss(T))      (MeV)
+R_beam(p₀) = 25.0 × (p₀ c)² × (T_max − T(p₀))²                    (s⁻¹，仅 T < T_max 且 E_dep > 0)
+```
+
+其中有效铝碰撞阻止本领 `S(T)`（MeV·cm²/g）采用本课程 9 节点有效阻止本领简表（`0.15–2.50 MeV`，参考 NIST ESTAR 铝电子碰撞阻止本领量级构建，动能 `T` 上分段线性插值、区间外夹持；真实实验可另查 NIST ESTAR 数据库），对应探测器前端 `25.0 mg/cm²`（`0.025 g/cm²`）等效铝窗。仅当 `source_mode = 1`（Sr-90/Y-90 β 源）且 `T(p₀) < T_max`、`E_dep > 0` 时产生透射峰（低动量端如 `B = 20–22 mT, R = 4 cm` 因电子动能 `0.0535–0.0641 MeV` 小于铝窗能损 `0.0654 MeV` 而在入口窗内完全阻停，`E_dep = 0` 无峰；高动量端超端点 `p₀ c ≥ p_max c` 同样无峰）；狭缝动量展宽 `σ_slit = β₀ × 0.025 × p₀ c` 与探测器固有分辨 `σ_det(E) = (0.030 MeV^(1/2)) × sqrt(E)` 平方合成总峰宽 `σ_tot`。`source_mode = 2`（γ 能量刻度参考源）绕开磁谱仪直达探测器（不受 `B, R` 影响），发射 Na-22（`0.5110 MeV`）、Co-60（`1.1732 MeV`）、Y-88（`1.8361 MeV`）三条单色参考线，每线期望计数率 `35.0 s⁻¹`。多道线性量化为 `0.0025 MeV/道`（0–1023 道覆盖 `0–2.5575 MeV`）；所有 `source_mode` 均含总率 `5.0 s⁻¹`、通道权重 `w_k ∝ exp(−k / 320)` 的平滑环境本底。
+
+模型不模拟 ⁹⁰Sr 低能分支（0.546 MeV）次级叠加、磁谱仪边缘漏磁、狭缝散射、探测器电子背散射低能尾、轫致辐射损失、死时间与脉冲堆积。冻结 `SignalOutput.response` 字符串、入口铝窗有效阻止本领简表与复验入口见 [相对论电子技术参考](relativistic.md)、[教师用书](../teacher/relativistic.md) 与 [设计稿](../design/relativistic-electrons.md)。公开物理依据见 [Marvel & Vineyard (arXiv:1108.5977)](https://arxiv.org/abs/1108.5977)、[NIST ESTAR](https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html)、[NIST CODATA](https://physics.nist.gov/cuu/Constants/) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
 
 <a id="scintillation"></a>
 
