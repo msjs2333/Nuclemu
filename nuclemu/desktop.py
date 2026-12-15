@@ -15,16 +15,20 @@ ACCENT, HOVER, PLANE, FOCUS = '#2956a1', '#204984', '#f7f9fa', '#376cc2'
 
 class _Launcher:
     def __init__(self, root, service, *, settings=None, settings_path=None,
-                 settings_error=None, service_factory=None, instance=None, startup=None):
+                 settings_error=None, service_factory=None, instance=None, startup=None,
+                 startup_updates=True):
         import tkinter as tk
         from tkinter import font
         from .launcher_settings import LauncherSettings
+        from .desktop_update import Updates
 
         self.root, self.service = root, service
         self.settings = settings if settings is not None else LauncherSettings()
         self.settings_path, self.settings_error = settings_path, settings_error
         self.service_factory, self.instance = service_factory, instance
         self.startup = startup
+        self.startup_updates = startup_updates
+        self.pending_installer = None
         self.start_plan = self.startup_window = None
         self._planning = self._startup_error = False
         self._startup_cancel = Event()
@@ -104,10 +108,11 @@ class _Launcher:
         self.retry_button = self.button(self.actions, '重试', self.retry, primary=True)
         self.retry_button.shell.grid(row=0, column=0, sticky='w')
         self.retry_button.shell.grid_remove()
+        self.updates = Updates(self)
         self.settings_button = self.button(self.actions, '设置', self.show_settings)
-        self.settings_button.shell.grid(row=0, column=1, sticky='e')
+        self.settings_button.shell.grid(row=0, column=2, sticky='e')
         self.close_button = self.button(self.actions, '关闭', self.request_close)
-        self.close_button.shell.grid(row=0, column=2, sticky='e')
+        self.close_button.shell.grid(row=0, column=3, sticky='e')
         if sys.platform == 'win32':
             self.close_button.shell.grid_remove()
         self.message.trace_add('write', self._message_changed)
@@ -137,6 +142,8 @@ class _Launcher:
     def _destroyed(self, event):
         if event.widget == self.root:
             self.closed = True
+            if self.updates.cancel:
+                self.updates.cancel.set()
             for job in self._jobs:
                 self.root.after_cancel(job)
             self._jobs.clear()
@@ -212,6 +219,7 @@ class _Launcher:
         self.address_entry.pack_configure(padx=self.px(8), pady=self.px(8))
         self.copy_button.shell.grid_configure(padx=(self.px(8), 0))
         self.actions.grid_configure(pady=(self.px(16), 0))
+        self.updates.layout()
         self.settings_button.shell.grid_configure(padx=(self.px(12), 0))
         self.close_button.shell.grid_configure(padx=(self.px(12), 0))
         if sys.platform == 'win32':
@@ -389,8 +397,8 @@ class _Launcher:
 
     def save_settings(self, settings):
         from .launcher_settings import save_settings
-        save_settings(settings, self.settings_path)
-        self.settings, self.settings_error = settings, None
+        self.settings = save_settings(settings, self.settings_path, retain_check_time=True)
+        self.settings_error = None
         self._notice('设置已保存，下次启动或重试时生效。当前工作台继续运行。'
                      if self.url else '设置已保存，下一次启动或重试时生效。')
 
@@ -454,6 +462,7 @@ class _Launcher:
             self.activate()
             return
         self.checking_close = True
+        self.updates.hide()
         self._startup_cancel.set()
         self._auto_pending = False
         self._close_controls(False)
@@ -465,6 +474,7 @@ class _Launcher:
         for button in (self.close_button, self.settings_button, self.retry_button,
                        self.open_button, self.copy_button):
             self._enable(button, enabled)
+        self._enable(self.updates.check_button, enabled and bool(self.url) and self.updates.action is None)
 
     def _close_call(self, action, operation):
         self._close_busy = True
@@ -487,6 +497,9 @@ class _Launcher:
         self._close_call(action, operations[action])
 
     def _return_from_close(self, notice, *, error=False):
+        if self.pending_installer is not None:
+            self.updates.show_download()
+        self.pending_installer = None
         if self.close_window is not None:
             self.close_window.destroy()
         self.close_context = None
@@ -508,6 +521,11 @@ class _Launcher:
     def _close_result(self, action, result, error):
         from .web_service import StaleCloseError
         self._close_busy = False
+        if action == 'install':
+            if error is not None:
+                from tkinter.messagebox import showerror
+                showerror('Nuclemu 更新', f'工作台已关闭，未能启动安装程序：{error}', parent=self.root)
+            return
         if error is not None:
             if action == 'begin' or isinstance(error, StaleCloseError):
                 self._return_from_close(f'未关闭：{error}', error=True)
@@ -535,9 +553,20 @@ class _Launcher:
                 self._startup_result(action, result, error)
             else:
                 self._close_result(action, result, error)
+        self.updates.poll()
         state = self.service.status()
         if self.closing:
-            if state.phase in ('stopped', 'failed') and self.service.join(0) and not self._planning:
+            if (state.phase in ('stopped', 'failed') and self.service.join(0)
+                    and not self._planning and not self._close_busy):
+                if self.pending_installer is not None:
+                    from .desktop_update import start_installer
+                    saved, self.pending_installer = self.pending_installer, None
+                    if state.phase == 'stopped':
+                        self._close_call('install', lambda: start_installer(saved))
+                        self._later(50, self.poll)
+                        return
+                    from tkinter.messagebox import showerror
+                    showerror('Nuclemu 更新', '无法确认服务已正常停止，未启动安装程序。', parent=self.root)
                 self.closed = True
                 self.root.destroy()
                 return
@@ -549,6 +578,8 @@ class _Launcher:
             self._notice(self.settings_error or '', error=bool(self.settings_error))
             self.ready.grid(row=2, sticky='ew')
             self.open_button.shell.grid()
+            if not self.checking_close:
+                self.updates.ready()
             self._schedule_fit()
         elif (state.phase == 'failed' and self.status.get() != '启动失败'
               and not self._planning and self.start_plan is None):
@@ -567,13 +598,14 @@ class _Launcher:
         self._later(50, self.poll)
 
 
-def launch(paths=(), *, port=None, directory=None, settings_path=None, instance_directory=None, new_instance=False):
+def launch(paths=(), *, port=None, directory=None, settings_path=None, instance_directory=None,
+           new_instance=False, startup_updates=True):
     """Show the launcher before discovering courses and starting its service."""
     _launch_owned(paths, port=port, directory=directory, settings_path=settings_path,
-                  instance_directory=instance_directory, new_instance=new_instance)
+                  instance_directory=instance_directory, new_instance=new_instance, startup_updates=startup_updates)
 
 
-def _launch_owned(paths, *, port, directory, settings_path, instance_directory, new_instance):
+def _launch_owned(paths, *, port, directory, settings_path, instance_directory, new_instance, startup_updates):
     enable_windows_dpi_awareness()
     try:
         import tkinter as tk
@@ -600,7 +632,7 @@ def _launch_owned(paths, *, port, directory, settings_path, instance_directory, 
         initial = WorkbenchService(paths, port=settings.port if port is None else port, directory=directory)
         window = _Launcher(root, initial,
             settings=settings, settings_path=settings_path, settings_error=settings_error,
-            service_factory=factory, startup=prepare)
+            service_factory=factory, startup=prepare, startup_updates=startup_updates)
         root.update_idletasks()
     except Exception:
         root.destroy()

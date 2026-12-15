@@ -71,33 +71,19 @@ class SettingsWindow:
             font=self.fonts['body'], foreground=MUTED, background='white', anchor='w', justify='left')
         self.help.grid(row=3, sticky='ew')
         self.open_browser = tk.BooleanVar(value=launcher.settings.open_browser)
-        self.browser_row = tk.Frame(self.body, background='white')
-        self.browser_row.grid(row=4, sticky='ew')
-        self.browser_row.columnconfigure(0, weight=1)
-        tk.Label(self.browser_row, text='启动时在浏览器中打开工作台', font=self.fonts['body'],
-                 foreground=INK, background='white').grid(row=0, column=0, sticky='w')
-        self.switch_shell = tk.Frame(self.browser_row, background='white')
-        self.switch_shell.grid(row=0, column=1, sticky='e')
-        self.open_check = tk.Checkbutton(self.switch_shell, variable=self.open_browser,
-            font=self.fonts['body'], foreground=INK, background='white',
-            activebackground='white', activeforeground=INK, indicatoron=False,
-            selectcolor='white', relief='flat', offrelief='flat', borderwidth=0,
-            highlightthickness=0, takefocus=True, cursor='hand2', compound='right')
-        self.open_check.pack()
-        self.open_check.bind('<FocusIn>', lambda event: self.switch_shell.configure(background=FOCUS))
-        self.open_check.bind('<FocusOut>', lambda event: self.switch_shell.configure(background='white'))
-        self.open_check.bind('<Return>', lambda event: (self.open_check.invoke(), 'break')[1])
+        self.check_updates = tk.BooleanVar(value=launcher.settings.check_updates)
+        self.browser_row, self.open_check = self._switch(4, '启动时在浏览器中打开工作台', self.open_browser)
+        self.update_row, self.update_check = self._switch(5, '启动时检查更新', self.check_updates)
         self.automatic.trace_add('write', self._port_mode)
-        self.open_browser.trace_add('write', self._browser_mode)
-        self.explanation = tk.Label(self.body, text='下次启动或重试时生效。',
+        self.explanation = tk.Label(self.body, text='仅独立桌面入口自动检查更新，每 24 小时至多一次。',
             font=self.fonts['body'], foreground=MUTED, background='white', justify='left', anchor='w')
-        self.explanation.grid(row=5, sticky='ew')
+        self.explanation.grid(row=6, sticky='ew')
         self.error = tk.StringVar(value=launcher.settings_error or '')
         self.error_label = tk.Label(self.body, textvariable=self.error, font=self.fonts['body'],
             foreground='#9b2c21', background='white', justify='left', anchor='w')
-        self.error_label.grid(row=6, sticky='ew')
+        self.error_label.grid(row=7, sticky='ew')
         self.actions = tk.Frame(self.body, background='white')
-        self.actions.grid(row=7, sticky='e')
+        self.actions.grid(row=8, sticky='e')
         self.cancel_button = launcher.button(self.actions, '取消', self.cancel)
         self.cancel_button.shell.grid(row=0, column=0)
         self.save_button = launcher.button(self.actions, '保存', self.save, primary=True)
@@ -131,9 +117,31 @@ class SettingsWindow:
             self.entry_shell.grid()
         self.help.configure(text='由系统分配可用端口。' if self.automatic.get() else '端口范围：1–65535。')
 
-    def _browser_mode(self, *args):
-        enabled = self.open_browser.get()
-        self.open_check.configure(text='开启' if enabled else '关闭', image=self.switch_images[enabled])
+    def _switch(self, row, label, variable):
+        import tkinter as tk
+        from .desktop import INK, FOCUS
+        frame = tk.Frame(self.body, background='white')
+        frame.grid(row=row, sticky='ew')
+        frame.columnconfigure(0, weight=1)
+        tk.Label(frame, text=label, font=self.fonts['body'], foreground=INK,
+                 background='white').grid(row=0, column=0, sticky='w')
+        shell = tk.Frame(frame, background='white')
+        shell.grid(row=0, column=1, sticky='e')
+        button = tk.Checkbutton(shell, variable=variable, font=self.fonts['body'],
+            foreground=INK, background='white', activebackground='white', activeforeground=INK,
+            indicatoron=False, selectcolor='white', relief='flat', offrelief='flat', borderwidth=0,
+            highlightthickness=0, takefocus=True, cursor='hand2', compound='right')
+        button.pack()
+        button.bind('<FocusIn>', lambda event: shell.configure(background=FOCUS))
+        button.bind('<FocusOut>', lambda event: shell.configure(background='white'))
+        button.bind('<Return>', lambda event: (button.invoke(), 'break')[1])
+        variable.trace_add('write', self._refresh_switches)
+        return frame, button
+
+    def _refresh_switches(self, *args):
+        for variable, button in ((self.open_browser, self.open_check), (self.check_updates, self.update_check)):
+            enabled = variable.get()
+            button.configure(text='开启' if enabled else '关闭', image=self.switch_images[enabled])
 
     def _switch_images(self, px):
         import tkinter as tk
@@ -153,7 +161,7 @@ class SettingsWindow:
                     image.put('white', to=(center - span, y, center + span, y + 1))
             images[enabled] = image
         self.switch_images = images
-        self._browser_mode()
+        self._refresh_switches()
 
     def _configured(self, event):
         if event.widget == self.root and abs(window_dpi(self.root) - self.dpi) > .5:
@@ -169,6 +177,8 @@ class SettingsWindow:
         self.port_label.grid_configure(pady=(0, px(8)))
         self.help.grid_configure(pady=(px(6), px(20)))
         self.browser_row.grid_configure(pady=(0, px(12)))
+        self.update_row.grid_configure(pady=(0, px(12)))
+        self.explanation.configure(wraplength=px(432))
         self.explanation.grid_configure(pady=(0, px(16)))
         self.error_label.configure(wraplength=px(440))
         self.error_label.grid_configure(pady=(0, px(16)))
@@ -182,8 +192,9 @@ class SettingsWindow:
         self.entry_inner.pack_configure(padx=px(1), pady=px(1))
         self.port_entry.pack_configure(padx=px(8), pady=px(6))
         self._switch_images(px)
-        self.open_check.configure(padx=px(6), pady=px(4))
-        self.open_check.pack_configure(padx=px(1), pady=px(1))
+        for button in (self.open_check, self.update_check):
+            button.configure(padx=px(6), pady=px(4))
+            button.pack_configure(padx=px(1), pady=px(1))
         self._port_mode()
         self.save_button.shell.grid_configure(padx=(px(12), 0))
         for button in (self.cancel_button, self.save_button):
@@ -208,7 +219,8 @@ class SettingsWindow:
             if not self.automatic.get() and (not text.isascii() or not text.isdecimal()
                                               or not 1 <= int(text) <= 65535):
                 raise ValueError('固定端口须为 1–65535 的整数。')
-            value = LauncherSettings(0 if self.automatic.get() else int(text), self.open_browser.get())
+            value = LauncherSettings(0 if self.automatic.get() else int(text), self.open_browser.get(),
+                                     self.check_updates.get())
             self.launcher.save_settings(value)
         except (ValueError, OSError) as error:
             self.error.set(str(error))
