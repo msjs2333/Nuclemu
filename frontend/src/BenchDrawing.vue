@@ -6,6 +6,8 @@ import type {Body, Scene} from './adapters/flowTypes'
 const props = defineProps<{scene: Scene}>()
 const plane = computed(() => props.scene.plane)
 const detector = computed(() => props.scene.parts.detector)
+const materialFill = {Al: 'url(#foil)', Cu: '#c78b68', Zr: '#8298ad', Pb: '#687484',
+  'α-Fe': '#485662', 'SS-310': '#d5dde2', 'SNP': '#8e4c35', 'α-Fe₂O₃': '#ad513f'}
 
 function pose(body: Body) {
   return `translate(${body.x} ${body.y}) rotate(${-body.angle})`
@@ -30,6 +32,10 @@ function arc(radius: number, from: number, to: number) {
 
     <g v-if="plane.kind === 'linear-bench'">
       <rect x="26" :y="plane.rail" width="629" height="6" rx="3" fill="#e7ecef" stroke="#bac6cd"/>
+      <g v-if="plane.axialDrive" data-axial-drive :transform="`translate(${scene.parts.source.x} ${plane.rail})`">
+        <rect x="-68" y="-1" width="136" height="9" rx="3" fill="#d2dde4" stroke="#8097a7"/>
+        <path d="M-52 16H52M-46 12l-6 4 6 4m92-8 6 4-6 4" stroke="#647f92" stroke-width="1.6"/>
+      </g>
       <g :transform="`translate(${detector.x - 7} ${plane.saddle})`">
         <rect x="-12" width="24" :height="plane.rail-plane.saddle" fill="url(#porcelain)"/>
         <rect x="-40" width="80" height="5" rx="2" fill="#ebeff1"/>
@@ -42,11 +48,11 @@ function arc(radius: number, from: number, to: number) {
           <path :d="`M-31 0V${scene.window.y-plane.sheet.center.y}M31 0V${scene.window.y-plane.sheet.center.y}`" stroke="#b4c1ca" stroke-width="3"/>
           <rect x="-36" width="72" height="5" rx="2" fill="url(#porcelain)"/>
         </g>
-        <g v-if="plane.sheet.count" :data-material="plane.sheet.material">
+        <g v-if="plane.sheet.material && plane.sheet.count" :data-material="plane.sheet.material">
           <rect :x="-plane.sheet.width/2" :width="plane.sheet.width"
             :y="1-plane.sheet.height/2" :height="plane.sheet.height-2"
-            :fill="plane.sheet.material === 'Pb' ? '#687484' : 'url(#foil)'"/>
-          <g v-if="plane.sheet.material === 'Al'">
+            :fill="materialFill[plane.sheet.material]"/>
+          <g v-if="!plane.axialDrive && plane.sheet.material !== 'Pb'">
             <path v-for="i in Math.min(plane.sheet.count, 12) - 1" :key="i"
               :d="`M${plane.sheet.width * (i / Math.min(plane.sheet.count, 12) - .5)} ${1-plane.sheet.height/2}v${plane.sheet.height-2}`"
               stroke="#9aabba" stroke-width="1"/>

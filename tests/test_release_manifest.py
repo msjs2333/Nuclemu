@@ -39,9 +39,9 @@ def test_reference_windows_and_calibration_match_the_retained_fixture(code):
     for measurement in measurements:
         device = measurement["snapshot"]["device"]
         VERIFY["check_product"](measurement, recipe, MANIFEST, [device])
-        assert measurement["snapshot"]["exposure_s"] == MANIFEST["duration_s"]
+        assert measurement["snapshot"]["exposure_s"] == recipe["duration_s"]
         VERIFY["check_windows"](measurement["windows"], recipe["devices"][device],
-                                MANIFEST["duration_s"], f"{code}/{device}")
+                                recipe["duration_s"], f"{code}/{device}")
 
 
 def test_window_check_detects_shifted_counts_even_if_total_matches():

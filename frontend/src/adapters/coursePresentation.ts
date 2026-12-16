@@ -1,5 +1,5 @@
 import type {Course, State} from '../types'
-import type {Scene} from './flowTypes'
+import type {MossbauerMaterial, Scene} from './flowTypes'
 import {bench, magnetic, rotary} from './scene'
 
 interface Presentation {
@@ -24,22 +24,28 @@ function selectedOption(context: SetupContext, key: string) {
   return context.course.parameters.find(parameter => parameter.key === key)
     ?.options?.find(option => option.value === context.settings[key])?.label ?? ''
 }
+function foilSummary(sample: string, particleFlow: SetupContext['particleFlow']) {
+  const thickness = particleFlow?.thickness_um
+  const density = particleFlow?.areal_density_g_cm2
+  if (thickness == null) return []
+  const summary = [{label: '样品', value: sample}, {label: '总厚度', value: `${thickness} µm`}]
+  if (density != null) {
+    summary.push({label: '面密度', value: `${Number((density * 1000).toPrecision(5))} mg/cm²`})
+  }
+  return summary
+}
 function absorberSetup({settings, particleFlow}: SetupContext, spectrum: boolean): Presentation {
   const present = settings.source_present !== 0
   const count = settings.foil_count
   const sample = count === 0 ? '空箔架' : `铝箔（Al）· ${count} 片`
-  const thickness = particleFlow?.thickness_um
-  const density = particleFlow?.areal_density_g_cm2
-  const summary = thickness == null ? [] : [{label: '样品', value: sample}, {label: '总厚度', value: `${thickness} µm`}]
-  if (summary.length && density != null) {
-    summary.push({label: '面密度', value: `${Number((density * 1000).toPrecision(5))} mg/cm²`})
-  }
   return {
     statuses: {source: sourceStatus(present), foil: sample},
-    summaries: {foil: summary},
+    summaries: {foil: foilSummary(sample, particleFlow)},
     scene: bench(spectrum ? 'alpha' : 'electron', Number(present), count),
   }
 }
+
+const mossbauerMaterials: readonly (MossbauerMaterial | null)[] = [null, 'α-Fe', 'SS-310', 'SNP', 'α-Fe₂O₃']
 
 const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
   ['alpha', {
@@ -72,6 +78,16 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
           detector: sourceMode === 2 ? '刻度直达' : `${angleDeg}°`,
         },
         scene: rotary(false, sourceMode, targetPresent ? 'Al' : null, angleDeg),
+      }
+    },
+  }],
+  ['mossbauer', {
+    cover: {src: '/cover-mossbauer-spectroscopy.webp', alt: '源沿光轴往复运动。γ 射线穿过铁吸收体后，到达探测器的光子减少。定性示意，非按比例。'},
+    setup: context => {
+      const {source_mode: mode, absorber} = context.settings
+      return {
+        statuses: {source: selectedOption(context, 'source_mode'), absorber: selectedOption(context, 'absorber')},
+        scene: bench('gamma', mode, undefined, {kind: 'mossbauer', sample: mossbauerMaterials[absorber] ?? null}),
       }
     },
   }],
@@ -111,6 +127,21 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
         statuses: {source: selectedOption(context, 'source_mode'),
           absorber: thickness ? `铅片 · ${thickness} mm` : '空片架'},
         scene: bench('gamma', mode, thickness),
+      }
+    },
+  }],
+  ['xray', {
+    cover: {src: '/cover-xray-spectroscopy.webp', alt: 'Mo Kα X 射线穿过薄铝箔后强度减弱，透射光到达硅探测器。定性示意，非按比例。'},
+    setup: ({settings, particleFlow}) => {
+      const {source_mode: mode, foil_count: count} = settings
+      const material = particleFlow?.material ?? 'Al'
+      const names = {Al: '铝箔', Cu: '铜箔', Zr: '锆箔'}
+      const sample = `${names[material]}（${material}）· ${count} 片`
+      const source = mode === 2 ? '刻度参考源' : mode === 1 ? 'Mo 靶 · 35 kV' : '空源座'
+      return {
+        statuses: {source, absorber: mode === 2 ? '已让开光路' : count ? sample : '空片架'},
+        summaries: {absorber: foilSummary(sample, particleFlow)},
+        scene: bench('xray', mode, count, {kind: 'xray', material}),
       }
     },
   }],

@@ -17,16 +17,17 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
     enter = fixtures.CatalogRecordsBrowserTests.enter
     screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
-    def test_seven_physics_covers_are_complete_and_uncropped(self):
+    def test_nine_physics_covers_are_complete_and_uncropped(self):
         page = self.page
         self.server.app.definitions = discover()
         page.reload()
         self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})
         covers = page.locator('.course .illustration > img')
-        expect(covers).to_have_count(7)
+        expect(covers).to_have_count(9)
         expect(page.locator('.course-caption')).to_have_count(0)
         self.assertNotIn('跨尺度定性示意，非按比例', page.locator('#catalog').inner_text())
-        for course, topic in [('alpha', 'alpha-energy-loss'), ('beta', 'beta-absorption')]:
+        for course, topic in [('alpha', 'alpha-energy-loss'), ('beta', 'beta-absorption'),
+                              ('mossbauer', 'mossbauer-spectroscopy'), ('xray', 'xray-spectroscopy')]:
             card = page.locator('.course').filter(has=page.locator(f'[data-experiment={course}]'))
             expect(card.locator('.illustration > img')).to_have_attribute('src', f'/cover-{topic}.webp')
         covers.evaluate_all('images => Promise.all(images.map(image => image.decode()))')
@@ -86,7 +87,9 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
                 self.page.keyboard.press('Tab')
         self.screenshot('catalog-twelve-1366')
         self.page.set_viewport_size({'width':1093, 'height':614})
-        self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 1093)
+        scroll_width, client_width = self.page.evaluate(
+            '() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+        self.assertEqual(scroll_width, client_width)
         self.screenshot('catalog-twelve-reduced-css-viewport')
         buttons.nth(11).press('Enter')
         expect(self.page.locator('#workspace')).to_be_visible()
@@ -107,9 +110,10 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(body).to_contain_text('选择课程与装置')
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
-        expect(links).to_have_text([
+        expect(links).to_have_count(9)
+        self.assertCountEqual(links.all_inner_texts(), [
             'α学生章', '康普顿散射学生章', '相对论电子学生章', '闪烁探测器 γ 测量学生章',
-            'β学生章', '计数统计学生章', '卢瑟福散射学生章',
+            'X 射线能谱与衰减学生章', '穆斯堡尔透射谱学生章', 'β学生章', '计数统计学生章', '卢瑟福散射学生章',
         ])
         body.get_by_role('button', name='α学生章', exact=True).click()
         expect(body).to_contain_text('实验简介与目的')
@@ -121,6 +125,13 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(self.page.locator('#student-page-title')).to_have_text('康普顿散射')
         expect(body).to_contain_text('Klein-Nishina')
         self.page.locator('#reader-back-to-lesson').click()
+        for title, content in [('X 射线能谱与衰减', 'Mo Kα'), ('穆斯堡尔透射谱', '无反冲的 γ 射线核共振吸收')]:
+            body.get_by_role('button', name='图形操作', exact=True).click()
+            body.get_by_role('button', name=f'{title}学生章', exact=True).click()
+            expect(self.page.locator('#student-page-title')).to_have_text(title)
+            expect(body).to_contain_text(content)
+            self.page.locator('#reader-back-to-lesson').click()
+            expect(body).to_contain_text('外部课程操作内容保留。')
         self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 1366)
         self.screenshot('external-student-materials-desktop')
         self.page.locator('#student-page-back').click()

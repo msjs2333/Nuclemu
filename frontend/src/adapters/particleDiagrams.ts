@@ -153,7 +153,8 @@ export class ParticlePool {
       const t = this.emit(scene)
       this.travel(t, scene, -this.nextSource * t.speed)
       this.tracks.push(t)
-      this.nextSource += this.delay(scene.particle === 'gamma' ? 6 : scene.plane.kind === 'magnetic-plane' ? 5 : 12)
+      this.nextSource += this.delay(scene.particle === 'gamma' || scene.particle === 'xray'
+        ? 6 : scene.plane.kind === 'magnetic-plane' ? 5 : 12)
     }
   }
 
@@ -197,8 +198,8 @@ export function drawParticles(g: CanvasRenderingContext2D, scene: Scene, pool: P
     g.translate(t.x, t.y)
     g.rotate(t.direction)
     g.globalAlpha = t.fade ? Math.min(1, t.remaining / 20) : 1
-    if (scene.particle === 'gamma') {
-      g.strokeStyle = t.scattered ? '#087d7b' : '#bc780c'
+    if (scene.particle === 'gamma' || scene.particle === 'xray') {
+      g.strokeStyle = scene.particle === 'xray' ? '#087f9c' : t.scattered ? '#087d7b' : '#bc780c'
       g.lineWidth = 2.4
       g.beginPath()
       const size = t.scattered ? 24 : 19

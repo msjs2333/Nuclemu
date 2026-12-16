@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)] [string]$Compiler,
     [string]$PayloadDirectory = "$PSScriptRoot/../../dist/Nuclemu",
     [string]$OutputDirectory = "$PSScriptRoot/../../dist/release",
-    [string]$Version = '0.3.1'
+    [string]$Version = '0.3.3'
 )
 $ErrorActionPreference = 'Stop'
 $compilerPath = (Resolve-Path -LiteralPath $Compiler).Path

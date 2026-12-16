@@ -1,1 +1,1 @@
-"""Built-in experiments discovered by the workbench."""
+"""Built-in courses discovered from module EXPERIMENT definitions."""

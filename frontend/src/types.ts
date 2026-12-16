@@ -83,7 +83,8 @@ export interface State {
   instruments: Record<string, NonNullable<State['instrument']> & {running: boolean; exposure_s: number; remaining_s: number | null}>
   counter_windows: Record<string, {number: number; start_exposure_s: number; end_exposure_s: number; counts: number[]; complete: boolean; parts: {start_s: number; end_s: number; settings: Record<string, number>}[]}[]>
   particle_flow: {thickness_um?: number; areal_density_g_cm2?: number; scattering_angle_deg?: number;
-    target?: 'Au' | 'Al' | null; scattering?: boolean; kind?: string; path?: string[]; absorber_present?: boolean} | null
+    target?: 'Au' | 'Al' | null; scattering?: boolean; kind?: string; path?: string[]; absorber_present?: boolean;
+    material?: 'Al' | 'Cu' | 'Zr'} | null
   calibration_context: CalibrationContext
   unsaved: {
     measurements: {index: number; device: string; end_s: number}[]
@@ -97,4 +98,4 @@ export interface State {
 export type Page = 'setup' | 'instrument' | 'records' | 'materials'
 export type Act = (name: string, fields?: Record<string, unknown>, session?: string) => Promise<State | null | void>
 export type Open = {experiment: string}
-export interface Series { label: string; counts: number[]; divisor: number; reference?: boolean; channelPosition?: (channel: number) => number }
+export interface Series { label: string; counts: number[]; divisor: number; reference?: boolean; splitAt?: number; channelPosition?: (channel: number) => number }

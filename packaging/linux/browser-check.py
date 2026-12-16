@@ -71,7 +71,7 @@ with (args.output / 'desktop.log').open('w') as log:
             post('action', session=state['id'], action='device', device=device)
             selected = post('action', session=state['id'], action='select', device=device, item_id=measurement['id'])
             observation = selected['selected_observation']
-            assert observation['exposure_s'] == manifest['duration_s']
+            assert observation['exposure_s'] == recipe['duration_s']
             assert sum(observation['counts']) == sum(expected['window_counts'])
             assert len(observation['counts']) == expected['channels']
         subprocess.run(['xdotool', 'windowactivate', '--sync', browser], check=True, timeout=10)

@@ -35,23 +35,37 @@ function selectSpectrum(event: Event, reference = false) {
     instrumentAction('analysis', value.startsWith('segment:') ? {reference: Number(value.slice(8)), reference_item_id: null} : {reference_item_id: value || null})
   } else instrumentAction('select', value.startsWith('segment:') ? {index: Number(value.slice(8))} : value ? {item_id: value} : {index: null})
 }
-function quantityLabel(quantity: string) { return quantity === 'energy' ? '能量' : quantity }
+const quantityLabels: ReadonlyMap<string, string> = new Map([['energy', '能量'], ['velocity', '速度']])
+function quantityLabel(quantity: string) { return quantityLabels.get(quantity) ?? quantity }
 const axisLabel = computed(() => props.device.axis ? quantityLabel(props.device.axis.quantity) + ' / ' + props.device.axis.unit : '')
 const calibrationFields = computed(() => {
   const axis = props.device.axis!
   const quantity = quantityLabel(axis.quantity)
   return ['参考道 1', quantity + ' 1 / ' + axis.unit, '参考道 2', quantity + ' 2 / ' + axis.unit]
 })
+const roundTrip = computed(() => {
+  if (props.course.id !== 'mossbauer') return false
+  const conditions = props.calibrationContext.settings
+  if (conditions) return conditions.drive_mode === 1
+  const segments = props.selectedObservation?.segments ?? props.segments.filter(segment =>
+    segment.acquisition === props.instrument?.acquisition && props.device.id in segment.readings)
+  return segments.length > 0 && segments.every(segment => segment.settings.drive_mode === 1)
+})
+const turnaround = computed(() => roundTrip.value ? props.device.channels / 2 : undefined)
+const canCalibrate = computed(() => !roundTrip.value && props.calibrationContext.settings !== null)
+const calibration = computed(() => roundTrip.value ? null : props.calibration)
 const physicalScale = computed(() => {
-  const calibration = props.calibration
-  if (!calibration || !props.analysis.physical_axis) return null
-  return {label: axisLabel.value, ...linearScale(calibration)}
+  const active = calibration.value
+  if (!active || !props.analysis.physical_axis) return null
+  return {label: axisLabel.value, ...linearScale(active)}
 })
 const referenceIssue = computed(() => {
   if (!physicalScale.value || !reference.value) return ''
-  const current = props.calibration!
+  const current = calibration.value!
   const saved = props.referenceCalibration
-  if (!saved) return '参考谱没有适用的刻度。切回道号轴可叠加两张谱。'
+  if (!saved || (props.course.id === 'mossbauer' && saved.conditions.drive_mode === 1)) {
+    return '参考谱没有适用的刻度。切回道号轴可叠加两张谱。'
+  }
   if (current.quantity !== saved.quantity || current.unit !== saved.unit) return '参考谱的物理量或单位不同。切回道号轴可叠加两张谱。'
   return ''
 })
@@ -59,14 +73,18 @@ const series = computed(() => {
   const lines: Series[] = []
   const current = sample.value, comparison = reference.value
   if (current?.counts && current.exposure_s > 0) {
-    lines.push({label: '当前谱：' + current.title, counts: current.counts,
+    lines.push({label: '当前谱：' + current.title, counts: current.counts, splitAt: turnaround.value,
       divisor: props.analysis.rate_axis ? current.exposure_s : 1})
   }
   if (comparison?.counts && !referenceIssue.value) {
     const scale = physicalScale.value
     const saved = props.referenceCalibration
     const coordinate = scale && saved ? linearScale(saved).coordinate : null
+    const referenceSegments = props.referenceObservation?.segments ?? [props.segments[props.analysis.reference ?? -1]]
+    const splitAt = props.course.id === 'mossbauer' && referenceSegments.length > 0 &&
+      referenceSegments.every(segment => segment?.settings.drive_mode === 1) ? props.device.channels / 2 : undefined
     lines.push({label: '参考谱：' + comparison.title, counts: comparison.counts, reference: true,
+      splitAt,
       divisor: props.analysis.rate_axis ? comparison.exposure_s : 1,
       channelPosition: scale && coordinate ? channel => scale.channel(coordinate(channel)) : undefined})
   }
@@ -76,16 +94,17 @@ const plot = ref<HTMLCanvasElement>()
 const extent = computed(() => spectrumExtent(series.value, props.device.channels))
 const heldRange = ref<[number, number] | null>(null)
 const visibleRange = computed<[number, number]>(() => heldRange.value ??
-  extent.value.range)
+  (roundTrip.value ? [0, props.device.channels - 1] : extent.value.range))
 function calculateRoi() {
   instrumentAction('calculate_roi', {roi: [first.value, last.value], roi_context: props.roiContext})
 }
 let observer: ResizeObserver
 function paint() {
   if (plot.value?.clientWidth) drawSpectrum(plot.value, series.value, props.device.channels, props.analysis.roi,
-    physicalScale.value, props.analysis.rate_axis ? '每道计数率 / s⁻¹' : '每道计数', visibleRange.value, extent.value.maximum)
+    physicalScale.value, props.analysis.rate_axis ? '每道计数率 / s⁻¹' : '每道计数',
+    visibleRange.value, extent.value.maximum, turnaround.value)
 }
-watch([series, physicalScale, visibleRange, () => props.analysis.roi, () => props.analysis.rate_axis], paint, {flush: 'post'})
+watch([series, physicalScale, visibleRange, turnaround, () => props.analysis.roi, () => props.analysis.rate_axis], paint, {flush: 'post'})
 onMounted(() => {
   observer = new ResizeObserver(paint)
   observer.observe(plot.value!)
@@ -116,10 +135,10 @@ let fileTarget: {context: CalibrationContext; session: string} | null = null
 watch(() => props.calibrationContext, context => {
   calibrationNotice.value = ''
   formContext = copyContext(context)
-  points.value = calibrationPoints(props.calibration)
+  points.value = calibrationPoints(calibration.value)
   submitted = null
 }, {immediate: true})
-watch(() => props.calibration, c => {
+watch(calibration, c => {
   calibrationNotice.value = ''
   const values = calibrationPoints(c)
   // An acknowledgement can arrive after the learner starts typing the next pair.
@@ -127,6 +146,7 @@ watch(() => props.calibration, c => {
   submitted = null
 }, {immediate: true})
 function applyCalibration() {
+  if (!canCalibrate.value) return
   calibrationNotice.value = ''
   const calibration = points.value.map(Number)
   const context = copyContext(formContext)
@@ -164,10 +184,12 @@ function cancelDrag() {
   heldRange.value = null
 }
 function chooseCalibrationFile() {
+  if (!canCalibrate.value) return
   fileTarget = {context: copyContext(formContext), session: props.session}
   calibrationFile.value?.click()
 }
 function nameCalibration() {
+  if (!calibration.value) return
   calibrationSaveError.value = ''
   const now = new Date(), pad = (n: number) => String(n).padStart(2, '0')
   calibrationName.value = `${props.course.short_code ?? props.course.id}_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_calibration`
@@ -177,7 +199,7 @@ function nameCalibration() {
 }
 function saveCalibration() {
   const target = calibrationSaveTarget, title = calibrationName.value.trim()
-  if (!target || !title || savingCalibration.value) return
+  if (!target || !title || savingCalibration.value || !calibration.value) return
   savingCalibration.value = true
   calibrationSaveError.value = ''
   calibrationNotice.value = ''
@@ -197,7 +219,7 @@ function load(e: Event) {
   const target = fileTarget ?? {context: copyContext(formContext), session: props.session}
   fileTarget = null
   input.value = ''
-  if (file) emit('task', async () => {
+  if (file && canCalibrate.value) emit('task', async () => {
     let calibration: unknown
     try { calibration = JSON.parse(await file.text()) }
     catch { throw Error('无法读取刻度文件，请选择有效的 JSON 文件。') }
@@ -219,10 +241,14 @@ function load(e: Event) {
         <optgroup v-if="saved.length" label="已保存道谱"><option v-for="item in saved" :key="item.id" :value="item.id">{{ item.title }} · {{ fmt(item.exposure_s) }} s</option></optgroup>
         <option v-if="!referenceItemId && referenceSegment" :value="referenceValue">{{ referenceSegment.title }}</option>
       </select></label>
-      <label><input type="checkbox" id="energy" :disabled="!calibration" :checked="!!physicalScale" @change="change('physical_axis', checked($event))"> {{ device.axis?.unit }} 横轴</label>
+      <label><input type="checkbox" id="energy" :disabled="!calibration" :checked="!!physicalScale" @change="calibration && change('physical_axis', checked($event))"> {{ device.axis?.unit }} 横轴</label>
       <label><input type="checkbox" id="rate" :checked="analysis.rate_axis" @change="change('rate_axis', checked($event))"> 按曝光归一</label>
     </div></Teleport>
-    <canvas id="plot" ref="plot" :aria-label="`道谱，显示 ${visibleRange[0]} 至 ${visibleRange[1]} 道。${physicalScale ? '横轴为' + physicalScale.label + '。' : ''}可在谱分析中输入选区道号。`" height="420"
+    <div v-if="turnaround" id="scan-directions" class="scan-directions">
+      <span>0–{{ turnaround - 1 }} 道　正向扫描 · 速度递增</span>
+      <span>{{ turnaround }}–{{ device.channels - 1 }} 道　反向扫描 · 速度递减</span>
+    </div>
+    <canvas id="plot" ref="plot" :aria-label="`道谱，显示 ${visibleRange[0]} 至 ${visibleRange[1]} 道。${physicalScale ? '横轴为' + physicalScale.label + '。' : ''}可在谱分析中输入选区道号。`" :aria-describedby="roundTrip ? 'scan-directions' : undefined" height="420"
       @pointerdown="startDrag" @lostpointercapture="cancelDrag" @pointerup="endDrag"></canvas>
     <div id="legend" class="legend"><span v-for="line in series" :key="line.label" :class="{'reference-series': line.reference}">{{ line.label }}</span></div>
     <p v-if="referenceIssue" id="reference-axis-notice" class="notice" role="status">{{ referenceIssue }}</p>
@@ -237,21 +263,22 @@ function load(e: Event) {
         <strong>ROI {{ roiResult.roi[0] }}–{{ roiResult.roi[1] }} 道 · 截止曝光 {{ fmt(roiResult.exposure_s) }} s</strong>
         <span>选区计数 {{ fmt(roiResult.readout.roi_counts ?? 0) }} 次</span>
         <span>重心 {{ roiResult.readout.centroid == null ? '无计数' : fmt(roiResult.readout.centroid) + ' 道' }}</span>
-        <span v-if="roiResult.readout.coordinate != null && roiResult.readout.quantity">{{ quantityLabel(roiResult.readout.quantity) }} {{ Number(roiResult.readout.coordinate.toPrecision(7)) }} {{ roiResult.readout.unit }}</span>
+        <span v-if="!roundTrip && roiResult.readout.coordinate != null && roiResult.readout.quantity">{{ quantityLabel(roiResult.readout.quantity) }} {{ Number(roiResult.readout.coordinate.toPrecision(7)) }} {{ roiResult.readout.unit }}</span>
       </template>
     </output>
     <details v-if="device.axis" class="calibration-tools"><summary>两点{{ quantityLabel(device.axis.quantity) }}刻度</summary>
-      <p v-if="calibrationContext.settings === null" class="notice">这份读数包含不同刻度工况。请选择工况一致的读数进行刻度。</p>
+      <p v-if="roundTrip" class="notice">往返谱按原始道号显示。请导出后分程分析，或选择单程谱建立两点速度刻度。</p>
+      <p v-else-if="calibrationContext.settings === null" class="notice">这份读数包含不同刻度工况。请选择工况一致的读数进行刻度。</p>
       <form id="calibrate" class="menu-fields" @submit.prevent="applyCalibration">
         <label v-for="(field, i) in calibrationFields" :key="field">{{ field }}
-          <input :name="['c1','e1','c2','e2'][i]" v-model.number="points[i]" type="number" step="any" required></label>
-        <button :disabled="calibrationContext.settings === null">应用刻度</button>
+          <input :name="['c1','e1','c2','e2'][i]" v-model.number="points[i]" type="number" step="any" :disabled="!canCalibrate" required></label>
+        <button :disabled="!canCalibrate">应用刻度</button>
       </form>
       <div class="calibration-file-actions">
-        <button id="load-calibration" type="button" :disabled="calibrationContext.settings === null" @click="chooseCalibrationFile">载入刻度</button>
+        <button id="load-calibration" type="button" :disabled="!canCalibrate" @click="chooseCalibrationFile">载入刻度</button>
         <button id="save-calibration" type="button" :disabled="!calibration" @click="nameCalibration">保存刻度</button>
       </div>
-      <input ref="calibrationFile" id="cal-file" type="file" accept=".json" hidden @cancel="fileTarget = null" @change="load">
+      <input ref="calibrationFile" id="cal-file" type="file" accept=".json" :disabled="!canCalibrate" hidden @cancel="fileTarget = null" @change="load">
       <output v-if="calibrationNotice" id="calibration-notice" role="status">{{ calibrationNotice }}</output>
     </details></Teleport>
     <dialog id="calibration-save-dialog" ref="calibrationSaveDialog" aria-labelledby="calibration-save-title"
@@ -273,6 +300,7 @@ function load(e: Event) {
 #spectrum { height:100%; min-height:0; display:flex; flex-direction:column; }
 #spectrum #plot { display:block; width:100%; height:0; flex:1; min-height:240px; background:#fff; border:2px solid #71818e; border-radius:0; }
 .legend { flex-shrink:0; padding:8px 0; }
+.scan-directions { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:4px 27px 6px 62px; text-align:center; font-size:13px; color:#485d6c; }
 .menu-fields { display:grid; gap:10px; }
 .menu-fields label { display:grid; gap:4px; }
 .spectrum-selection { grid-template-columns:repeat(2,minmax(0,1fr)); }

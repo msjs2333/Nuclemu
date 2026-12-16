@@ -95,6 +95,10 @@ class Calibration:
         if (any(not isinstance(key, str) or not key.strip() or not _finite_number(value)
                 for key, value in pairs) or len(dict(pairs)) != len(pairs)):
             raise ValueError("Invalid calibration conditions.")
+        if ((self.experiment, self.device, self.quantity) == ("mossbauer", "mca", "velocity")
+                and dict(pairs).get("drive_mode") == 1):
+            raise ValueError("MOSS round-trip spectra require separate scan directions. "
+                             "Apply a full-spectrum linear velocity calibration to a single-pass spectrum.")
         object.__setattr__(self, "conditions", tuple(sorted(pairs)))
 
     def coordinate(self, channel):

@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能和闪烁探测器的 γ 射线测量七项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)与 [闪烁探测器的 γ 射线测量](../student/scintillation.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量、X 射线能谱与衰减和穆斯堡尔透射谱九项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)、[闪烁探测器的 γ 射线测量](../student/scintillation.md)、[X 射线能谱与衰减](../student/xray.md)与 [穆斯堡尔透射谱](../student/mossbauer.md)。
 
-α 能损、康普顿散射、相对论电子的动量与动能与闪烁探测器的 γ 射线测量输出 1024 道原始计数，谱仪物理轴均为能量（MeV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况或工作高压等自变量取自测点工况。
+α 能损、康普顿散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量与 X 射线能谱与衰减输出 1024 道原始计数，前四者谱仪物理轴为能量（MeV），X 射线能谱与衰减为能量（keV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。穆斯堡尔透射谱输出 512 道多道定标计数，谱仪原生物理轴为速度（mm/s），速度刻度同时绑定最大驱动速度与驱动模式。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况、工作高压、吸收材料与片数或驱动扫描工况等自变量取自测点工况。
 
 <a id="alpha"></a>
 
@@ -129,3 +129,53 @@ c(E, V) = E × G(V) / 0.002,   ch = floor(c + 0.5)
 - **PMT 暗噪声与环境本底（所有 `source_mode` 均存在）**：暗噪声总率 $R_{\text{noise}}(V) = 120(V/800)^4 + \mathbf{1}_{V>900}\cdot 30(\exp((V-900)/28) - 1)\text{ s}^{-1}$，单脉冲道高服从均值 $14.0 \, G(V)$ 道的指数分布并向下取整 `floor(h)`；环境 γ 本底总率 `6.0 s⁻¹`，等效沉积能量服从均值 `0.50 MeV` 的指数分布并按 `floor(c + 0.5)` 量化。
 
 模型明确不模拟反散射峰、碘逃逸峰、铅特征 X 射线、单/双逃逸峰、宽束积聚因子（buildup）、死时间、脉冲堆积、余脉冲、放大器非线性与温度漂移。冻结 `SignalOutput.response` 字符串、双路绑定与复验入口见 [闪烁探测器技术参考](scintillation.md)、[教师用书](../teacher/scintillation.md) 与 [设计稿](../design/gamma-scintillation.md)。公开物理依据见 [NIST XCOM](https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
+
+<a id="xray"></a>
+
+## X 射线能谱与衰减有效模型
+
+当前课程（ID `xray`，短码 `XSA`）模拟 35 kV 钼（Mo）靶 X 射线管、可换材料吸收片架（铝 Al、铜 Cu、锆 Zr）与硅 PIN X 射线探测器配接 1,024 道多道谱仪（能量轴 `keV`，`calibration_parameters=()`）。开放参数为源模式 `source_mode ∈ {0, 1, 2}`（空源座 / Mo 靶 X 射线源 35 kV / X 射线刻度参考源）、吸收材料 `absorber_material ∈ {0, 1, 2}`（Al `250 µm/片` / Cu `20 µm/片` / Zr `25 µm/片`）与吸收片数 `foil_count ∈ [0, 8]`（整数）。
+
+标称道宽 `ΔE = 0.04 keV/道`，道心 `E_c = (c + 0.5) × 0.04 keV`（`c = 0..1023`，覆盖 `0.02–40.94 keV`）；硅 PIN 探测器高斯能量标准差与窄束透射因子为：
+
+```text
+σ(E) = sqrt(0.060² + 0.00046 × E)                        (keV)
+T_m(E, n) = exp(−(μ/ρ)_m(E) × ρ_m × n × d_m)
+```
+
+- **窄束质量衰减系数 $(\mu/\rho)_m(E)$**：直接采用 [NIST SRD 126](https://physics.nist.gov/PhysRefData/XrayMassCoef/tab3.html) 元素表节点做双对数线性插值，K 吸收边处保留下支（$E < E_K$）与上支（$E \ge E_K$）双节点，区间外（`< 5 keV` 或 `> 40 keV`）钳位至端点节点。密度与单片厚分别为 Al `2.6989 g/cm³ / 250 µm`、Cu `8.960 g/cm³ / 20 µm`（K 边 `8.9789 keV`）、Zr `6.506 g/cm³ / 25 µm`（K 边 `17.9976 keV`）。在 Mo Kα（`17.444 keV`）/ Mo Kβ（`19.608 keV`）处插值给出 $\mu/\rho$：Al `5.1248 / 3.6453 cm²/g`、Cu `49.0616 / 35.6643 cm²/g`、Zr `16.3405 / 76.1155 cm²/g`。
+- **Mo 靶 X 射线源（`source_mode = 1`，$E_{\max} = 35.0\text{ keV}$）**：Mo Kα（`17.444 keV`，无吸收率 `180.0 s⁻¹`）与 Mo Kβ（`19.608 keV`，无吸收率 `36.0 s⁻¹`）经 $T_m(E_i, n)$ 衰减后由标准正态 CDF $\Phi$ 逐道精确积分；滤波连续轫致辐射谱权函数 $S_0(E_c) \propto \frac{35.0 - E_c}{E_c}\exp(-(7.5 / E_c)^3)$ 在 $E_c \in [4.0, 35.0)\text{ keV}$ 上归一化至无吸收总率 `240.0 s⁻¹`，插入吸收片后各道独立乘以 $T_m(E_c, n)$。
+- **X 射线刻度参考源（`source_mode = 2`，不受吸收片影响）**：Fe-55 Mn Kα（`5.895 keV`）、Am-241 Np Lα（`13.946 keV`）、Am-241 γ（`26.345 keV`）三条孤立单色线，每线期望率 `50.0 s⁻¹`，按 $\sigma(E)$ 逐道积分。
+- **环境与电子学低计数本底（所有 `source_mode`）**：1,024 道均匀分布，每道 `0.0025 s⁻¹`，全谱总率 `2.56 s⁻¹`。每次 `measure` 对各道独立执行 `poisson(rate[c] * dt)`，复杂度恒为 $O(1024)$。
+
+模型明确不模拟硅逃逸峰、脉冲堆积、死时间、吸收片特征荧光再发射、宽束积聚因子（buildup）与 Kα1/Kα2 精细劈裂。冻结 `SignalOutput.response` 字符串、完整 NIST 节点表与复验入口见 [X 射线技术参考](xray.md)、[教师用书](../teacher/xray.md) 与 [设计稿](../design/xray-spectroscopy.md)。公开物理依据见 [NIST SRD 126](https://physics.nist.gov/PhysRefData/XrayMassCoef/tab3.html) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
+
+<a id="mossbauer"></a>
+
+## 穆斯堡尔透射谱有效模型
+
+当前课程（ID `mossbauer`，短码 `MOSS`）模拟轴向速度驱动的 $^{57}\text{Co}$(Rh) 穆斯堡尔源（`14.4 keV` 共振 γ 射线）与 512 道多道定标器（MCS），开放 `source_mode ∈ {0, 1}`（空源座 / Co-57(Rh) 源）、`velocity_max_mm_s ∈ [2.0, 12.0]`（浮点 mm/s，默认 `8.0`）、`drive_mode ∈ {0, 1}`（单程等加速度 / 往返等加速度，默认 `0`）与 `absorber ∈ {0, 1, 2, 3, 4}`（空吸收体 / α-Fe / 310 不锈钢 / SNP / α-Fe₂O₃，默认 `0`）。多道定标器原生轴为 `Axis("velocity", "mm/s")`，条件刻度声明 `calibration_parameters=("velocity_max_mm_s", "drive_mode")`。
+
+相位道 $k = 0\dots 511$ 的速度映射与非均匀驻留/几何基线权重（$x_k = 2u_k - 1$，$\frac{1}{512}\sum w_k = 1$）：
+
+```text
+单程 (drive_mode = 0):
+  u_k = (k + 0.5) / 512,   v_k = -v_max + 2 v_max u_k
+  w_raw(k) = 1 + 0.08 x_k^2
+
+往返 (drive_mode = 1):
+  k < 256:  u_k = (k + 0.5) / 256,       v_k = -v_max + 2 v_max u_k,   w_raw(k) = 1 + 0.08 x_k^2 - 0.04 (1 - x_k^2) = 0.96 + 0.12 x_k^2
+  k >= 256: u_k = (k - 256 + 0.5) / 256, v_k = +v_max - 2 v_max u_k,   w_raw(k) = 1 + 0.08 x_k^2 + 0.04 (1 - x_k^2) = 1.04 + 0.04 x_k^2
+
+期望计数率:
+  lambda_k = 102.4 / 512 + 1_{source_mode=1} * (25600.0 / 512) * w_k * T_nonres * T_res(v_k)    (s⁻¹)
+  T_res(v) = 1 - sum_j [ d_j * (Gamma_j / 2)^2 / ((v - v_j)^2 + (Gamma_j / 2)^2) ]
+```
+
+- **空吸收体（`absorber = 0`）**：$T_{\text{nonres}} = 1.00$，无共振谷（平均每道 `50.20 s⁻¹`，其中均匀本底 `0.20 s⁻¹`）。
+- **$\alpha\text{-Fe}$ 金属铁箔（`absorber = 1`）**：$T_{\text{nonres}} = 0.88$，6 线位 `-5.312, -3.076, -0.840, +0.840, +3.076, +5.312 mm/s`，深度 `0.18, 0.12, 0.06, 0.06, 0.12, 0.18`，$\Gamma = 0.28\text{ mm/s}$（$\Delta_g = 3.916$，$\Delta_e = 2.236\text{ mm/s}$，$\mu_e/\mu_g = -1.7130$，$B_{\text{hf}} = 33.0\text{ T}$）。
+- **310 不锈钢箔（`absorber = 2`）**：$T_{\text{nonres}} = 0.88$，单线 `-0.090 mm/s`，深度 `0.20`，$\Gamma = 0.34\text{ mm/s}$。
+- **亚硝基铁氰化钠 SNP（`absorber = 3`）**：$T_{\text{nonres}} = 0.90$，双峰 `-1.1095, +0.5955 mm/s`（$\delta = -0.257$，$\Delta E_Q = 1.705\text{ mm/s}$），深度各 `0.15`，$\Gamma = 0.28\text{ mm/s}$。
+- **$\alpha\text{-Fe}_2\text{O}_3$ 赤铁矿（`absorber = 4`）**：$T_{\text{nonres}} = 0.86$，6 线位 `-8.052, -4.349, -0.846, +1.786, +5.289, +8.592 mm/s`（$\delta = +0.370$，$\varepsilon = -0.100\text{ mm/s}$，$B_{\text{hf}} = 51.7\text{ T}$），深度 `0.16, 0.11, 0.055, 0.055, 0.11, 0.16`，$\Gamma = 0.30\text{ mm/s}$。
+
+模型明确不模拟厚吸收体饱和展宽、有限立体角余弦展宽、多普勒驱动非线性、杂散本底单道漂移与探测器死时间。冻结 `SignalOutput.response` 字符串、双参数条件刻度契约与复验入口见 [穆斯堡尔透射谱技术参考](mossbauer.md)、[教师用书](../teacher/mossbauer.md) 与 [设计稿](../design/mossbauer-spectroscopy.md)。公开物理依据见 [MIT 穆斯堡尔实验讲义](https://web.mit.edu/shawest/Public/jlab/Mossbauer/labguide.pdf) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
