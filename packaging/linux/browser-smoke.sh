@@ -10,7 +10,7 @@ test "$(ls /sys/class/net)" = lo
 mkdir -p "$output"
 chown student:student "$output"
 exec > >(tee "$output/acceptance.log") 2>&1
-dpkg -i "$artifacts/nuclemu_0.3.1-1_amd64.deb"
+dpkg -i "$artifacts/nuclemu_0.3.3-1_amd64.deb"
 cleanup() {
     pkill -u student -x nuclemu 2>/dev/null || true
     pkill -u student -f firefox-esr 2>/dev/null || true

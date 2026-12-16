@@ -1,6 +1,6 @@
 # macOS 离线应用
 
-Intel 使用 `Nuclemu-0.3.1-macos-x86_64.dmg`，Apple Silicon 使用 `Nuclemu-0.3.1-macos-arm64.dmg`。打开 DMG，把 **Nuclemu.app** 拖入 **Applications**，再从应用程序启动。应用包含 Python、Tcl/Tk、SQLite、内置课程及已构建的工作台资源；学生机无需 Python、Node 或联网安装依赖。
+Intel 使用 `Nuclemu-0.3.3-macos-x86_64.dmg`，Apple Silicon 使用 `Nuclemu-0.3.3-macos-arm64.dmg`。打开 DMG，把 **Nuclemu.app** 拖入 **Applications**，再从应用程序启动。应用包含 Python、Tcl/Tk、SQLite、内置课程及已构建的工作台资源；学生机无需 Python、Node 或联网安装依赖。
 
 命令行位于 `/Applications/Nuclemu.app/Contents/MacOS/nuclemu-cli`。例如：
 
@@ -23,7 +23,7 @@ Intel 使用 `Nuclemu-0.3.1-macos-x86_64.dmg`，Apple Silicon 使用 `Nuclemu-0.
 ```sh
 /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 \
   packaging/macos/smoke.py \
-  --dmg dist/macos/arm64/Nuclemu-0.3.1-macos-arm64.dmg \
+  --dmg dist/macos/arm64/Nuclemu-0.3.3-macos-arm64.dmg \
   --output build/macos-smoke-arm64
 ```
 
