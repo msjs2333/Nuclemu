@@ -13,6 +13,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{select: [part: Part]}>()
 const moving = ref<number>()
+const axialMotion = computed(() => props.animate && props.scene.loaded &&
+  props.scene.plane.kind === 'linear-bench' && props.scene.plane.axialDrive)
 let frame = 0
 const drawing = computed(() => {
   const {plane, loaded} = props.scene
@@ -82,6 +84,7 @@ function hit(body: Body) {
           <span class="part-caption" :style="caption(drawing.parts[p.id])">{{ label(p) }}<small>{{ status(p) }}</small></span>
           <span class="hit" :style="{transform: `rotate(${-drawing.parts[p.id].angle}deg)`}">
             <img v-if="drawing.parts[p.id].image" :src="drawing.parts[p.id].image"
+              :class="{'axial-motion': p.id === 'source' && axialMotion}"
               :data-loaded="p.id === 'source' ? scene.loaded : undefined" alt="" draggable="false">
             <img v-else-if="instruments[p.id]" :src="'/rig-' + instruments[p.id].asset + '.webp'"
               :data-asset="instruments[p.id].asset" :data-in-x="instruments[p.id].port.inX"
@@ -125,6 +128,8 @@ function hit(body: Body) {
 [data-kind=instrument] .hit::after { inset: 11% 1% 12%; }
 [data-plane=rotary-plane] [data-part=detector] .hit::after { inset: -7% 0; }
 .hit img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.hit img.axial-motion { animation: axial-motion 1.2s ease-in-out infinite alternate; }
+@keyframes axial-motion { from { translate: -5% 0; } to { translate: 5% 0; } }
 .entry { margin-top: clamp(48px, 5.5cqw, 68px); }
 .part-select:hover .part-caption, .part-select[aria-pressed=true] .part-caption {
   color: var(--accent); background: #e7effb; box-shadow: inset 0 -2px #7396ca;

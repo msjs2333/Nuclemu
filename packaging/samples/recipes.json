@@ -105,6 +105,53 @@
         "unit": "MeV",
         "conditions": {"high_voltage_v": 800}
       }
+    },
+    "XSA": {
+      "course": "xray",
+      "settings": ["source_mode=1", "absorber_material=0", "foil_count=2"],
+      "outputs": ["xsa_spectrum"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "energy", "unit": "keV"}, "window_s": 1, "window_counts": [178, 208, 208]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 1023],
+        "experiment": "xray",
+        "device": "mca",
+        "channels": 1024,
+        "channel1": 146.93048659384309,
+        "value1": 5.895,
+        "channel2": 658.1640677966102,
+        "value2": 26.345,
+        "quantity": "energy",
+        "unit": "keV",
+        "conditions": {}
+      }
+    },
+    "MOSS": {
+      "course": "mossbauer",
+      "duration_s": 10,
+      "settings": ["source_mode=1", "velocity_max_mm_s=8", "drive_mode=0", "absorber=1"],
+      "outputs": ["moss_spectrum"],
+      "devices": {
+        "mca": {"kind": "spectrum", "channels": 512, "axis": {"quantity": "velocity", "unit": "mm/s"}, "window_s": 1, "window_counts": [22127, 22354, 22426, 22262, 22149, 22252, 22164, 22155, 22217, 21857]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 511],
+        "experiment": "mossbauer",
+        "device": "mca",
+        "channels": 512,
+        "channel1": 86.037566,
+        "value1": -5.312,
+        "channel2": 425.771428,
+        "value2": 5.312,
+        "quantity": "velocity",
+        "unit": "mm/s",
+        "conditions": {"drive_mode": 0, "velocity_max_mm_s": 8.0}
+      }
     }
   }
 }

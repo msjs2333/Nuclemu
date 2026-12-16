@@ -78,14 +78,20 @@ class OptionalMetadataTests(unittest.TestCase):
         self.assertEqual(course.parameters[0].value(0.5), 0.5)
 
     def test_all_builtin_devices_declare_their_native_axis_in_catalogue(self):
+        axes = {
+            "AEL": Axis("energy", "MeV"),
+            "COMP": Axis("energy", "MeV"),
+            "REL": Axis("energy", "MeV"),
+            "GSC": Axis("energy", "MeV"),
+            "XSA": Axis("energy", "keV"),
+            "MOSS": Axis("velocity", "mm/s"),
+        }
         for experiment in discover().values():
             for device, info in zip(experiment.devices, describe(experiment)["devices"]):
                 with self.subTest(experiment=experiment.id, device=device.id):
-                    expected = (Axis("energy", "MeV")
-                                if device.id == "mca" and experiment.short_code in {"AEL", "COMP", "REL", "GSC"}
-                                else None)
+                    expected = axes.get(experiment.short_code) if device.id == "mca" else None
                     self.assertEqual(device.axis, expected)
-                    self.assertEqual(info["axis"], {"quantity": "energy", "unit": "MeV"} if expected else None)
+                    self.assertEqual(info["axis"], expected.document() if expected else None)
 
     def test_option_constraints_fail_at_definition_or_setting_boundary(self):
         exp = definition()

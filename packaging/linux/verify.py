@@ -16,7 +16,10 @@ from zipfile import ZipFile
 
 
 def read_manifest(samples):
-    return json.loads((samples / 'recipes.json').read_text(encoding='utf-8'))
+    manifest = json.loads((samples / 'recipes.json').read_text(encoding='utf-8'))
+    for recipe in manifest['samples'].values():
+        recipe.setdefault('duration_s', manifest['duration_s'])
+    return manifest
 
 
 def check_catalog(catalog, manifest):
@@ -36,7 +39,7 @@ def calibration_coordinate(calibration, channel):
 def run_sample(invoke, name, recipe, manifest, output):
     course = recipe['course']
     settings = [value for setting in recipe['settings'] for value in ('--set', setting)]
-    arguments = ['run', course, *settings, '--seed', manifest['seed'], '--duration', manifest['duration_s']]
+    arguments = ['run', course, *settings, '--seed', manifest['seed'], '--duration', recipe['duration_s']]
     for signal in recipe['outputs']:
         arguments.extend(('--enable-output', signal))
     for device, expected in recipe['devices'].items():
@@ -179,9 +182,9 @@ def inspect_record(invoke, source, record, name, recipe, manifest, output, stem)
     for product in measurements:
         device = product['snapshot']['device']
         check_product(product, recipe, manifest, (device,))
-        assert product['snapshot']['exposure_s'] == manifest['duration_s'], (name, device)
+        assert product['snapshot']['exposure_s'] == recipe['duration_s'], (name, device)
         windows = product['windows']
-        check_windows(windows, devices[device], manifest['duration_s'], f'{name}/{device}')
+        check_windows(windows, devices[device], recipe['duration_s'], f'{name}/{device}')
         readings[device] = [sum(channel) for channel in zip(*(row['counts'] for row in windows))]
     assert check_csv(csv_path, {d: devices[d] for d in record_devices}, calibration) == {
         device: sum(counts) for device, counts in readings.items()
@@ -189,7 +192,7 @@ def inspect_record(invoke, source, record, name, recipe, manifest, output, stem)
     return bundle, readings
 
 
-def reopen_sample(post, source, records, recipe, manifest, readings):
+def reopen_sample(post, source, records, recipe, readings):
     state = post('open_package', file=base64.b64encode(source.read_bytes()).decode())
     session = state['id']
     assert state['portable_loaded'] and state['definition']['id'] == recipe['course'], source
@@ -206,7 +209,7 @@ def reopen_sample(post, source, records, recipe, manifest, readings):
         selected = post('action', session=session, action='select', device=device, item_id=member['id'])
         observation = selected['selected_observation']
         assert observation['counts'] == readings[device] and sum(observation['counts']) == total
-        assert observation['exposure_s'] == manifest['duration_s']
+        assert observation['exposure_s'] == recipe['duration_s']
         assert selected['calibration'] == device_calibration
         assert selected['calibration_context']['settings'] == (device_calibration or {}).get('conditions', {})
         assert 'physical_axis' in selected['analysis'] and 'energy_axis' not in selected['analysis']
@@ -247,7 +250,7 @@ def check_samples(invoke, url, samples, manifest, output):
         fresh = run_sample(invoke, name, recipe, manifest, generated)
         _, _, _, fresh_readings = inspect_sample(invoke, fresh, name, recipe, manifest, generated)
         assert fresh_readings == readings, name
-        session = reopen_sample(post, source, records, recipe, manifest, readings)
+        session = reopen_sample(post, source, records, recipe, readings)
         copied = output / (name + '.nuclemu')
         copied.write_bytes(request('download', session=session, scope='experiment'))
         check_package(copied, recipe['course'])
@@ -259,7 +262,7 @@ def check_samples(invoke, url, samples, manifest, output):
             copied_json = output / f'{stem}-reopened.json'
             invoke('files', 'export', copied, '--item', record['id'], '--output', copied_json)
             assert json.loads(copied_json.read_text(encoding='utf-8'))['items'] == bundles[record['id']]['items'], name
-        measurements[name] = [dict(device=device, exposure_s=manifest['duration_s'], counts=sum(counts))
+        measurements[name] = [dict(device=device, exposure_s=recipe['duration_s'], counts=sum(counts))
                               for device, counts in readings.items()]
         token = post('action', session=session, action='freeze')['confirmation_id']
         post('action', session=session, action='discard', confirmation_id=token)

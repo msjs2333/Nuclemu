@@ -228,7 +228,7 @@ function horizontalTicks([lo,hi],axis,width) {
   return ticks;
 }
 
-export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
+export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum,splitAt) {
   const surface=prepare(canvas);if(!surface || n<1)return;
   const {g,width,height}=surface;
   const left=margin.left,right=width-margin.right,top=margin.top,bottom=height-margin.bottom;
@@ -262,6 +262,10 @@ export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
     line(g,[[column,top],[column,bottom]],"#e8ebf2",1);
   }
   line(g,[[left,top],[left,bottom],[right,bottom],[right,top],[left,top]],"#909aac",1);
+  if(splitAt>first && splitAt<=last) {
+    const split=x(splitAt-.5);
+    g.setLineDash([4,3]);line(g,[[split,top],[split,bottom]],"#71818e",1);g.setLineDash([]);
+  }
   series.forEach(item=>{
     if(!(item.divisor>0))return;
     g.beginPath();g.strokeStyle=item.reference?"#c65b35":accent;
@@ -269,16 +273,20 @@ export function drawSpectrum(canvas,series,n,roi,axis,label,range,maximum) {
     g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();g.beginPath();
     if(!item.reference && (lo>0 || hi<n-1) && hi>=first && lo<=last) {
       const start=Math.max(first,lo),end=Math.min(last,hi);
-      g.moveTo(x(start),bottom);
-      for(let channel=start;channel<=end && channel<item.counts.length;channel++)g.lineTo(x(channel),y(item.counts[channel]/item.divisor));
-      g.lineTo(x(end),bottom);g.closePath();g.fillStyle='rgba(56,89,217,.18)';g.fill();g.beginPath();
+      const spans=item.splitAt>start && item.splitAt<=end ? [[start,item.splitAt-1],[item.splitAt,end]] : [[start,end]];
+      for(const [a,b] of spans) {
+        g.moveTo(x(a),bottom);
+        for(let channel=a;channel<=b && channel<item.counts.length;channel++)g.lineTo(x(channel),y(item.counts[channel]/item.divisor));
+        g.lineTo(x(b),bottom);g.closePath();
+      }
+      g.fillStyle='rgba(56,89,217,.18)';g.fill();g.beginPath();
     }
     let started=false;
     for(let channel=0;channel<item.counts.length;channel++) {
       const position=item.channelPosition?item.channelPosition(channel):channel;
       const point=[x(position),y(item.counts[channel]/item.divisor)];
       if(!Number.isFinite(position) || !point.every(Number.isFinite)){started=false;continue;}
-      if(!started){g.moveTo(...point);started=true}else g.lineTo(...point);
+      if(!started || channel===item.splitAt){g.moveTo(...point);started=true}else g.lineTo(...point);
     }
     g.stroke();
     g.restore();

@@ -15,7 +15,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 expect = playwright.expect
 
 
-def velocity_course():
+def velocity_course(course_id="velocity-spectrum", axis=Axis("velocity", "mm/s")):
     def measure(settings, start, end, rng):
         counts = [0] * 1001
         counts[250] = round(20 * (end - start))
@@ -23,10 +23,10 @@ def velocity_course():
 
     output = "velocity-detector"
     return Experiment(
-        "velocity-spectrum", "速度谱", "测量带符号的速度坐标。",
+        course_id, "速度谱", "测量带符号的速度坐标。",
         (Parameter("bias", "刻度工况", "", 0, 0, 1, integer=True),),
         (Device("spectrometer", "spectrum", "速度谱仪", 1001, ("bias",), input=output,
-                axis=Axis("velocity", "mm/s")),), measure,
+                axis=axis),), measure,
         outputs=(SignalOutput(output, "速度分道计数", 1001, response="velocity-spectrum-v1"),),
         components=(Component("detector", "detector", "探测器", parameters=("bias",), output=output),
                     Component("display", "instrument", "速度谱仪", device="spectrometer")),
@@ -45,6 +45,8 @@ def desktop(tmp_path):
         server = make_server(directory=tmp_path, clock=lambda: now[0])
         course = velocity_course()
         server.app.definitions[course.id] = course
+        custom = velocity_course("custom-spectrum", Axis("arrival time", "ns"))
+        server.app.definitions[custom.id] = custom
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
@@ -139,21 +141,21 @@ def test_extreme_calibration_ticks_roi_and_overlay(desktop):
     expect(page.locator("#exposure")).to_have_text("2 s")
     action(page, "stop", page.locator("#stop").click)
     page.locator("#analysis-tool-tab").click()
-    page.get_by_text("两点velocity刻度", exact=True).click()
+    page.get_by_text("两点速度刻度", exact=True).click()
     page.locator("#first").fill("240")
     page.locator("#last").fill("260")
 
     def check_readout_and_ticks(end):
         readout = action(page, "calculate_roi", page.locator("#roi button").click)["roi_result"]["readout"]
         assert (readout["roi_counts"], readout["centroid"], readout["coordinate"]) == (40, 250, -end / 2)
-        expect(page.locator("#roi-result")).to_contain_text(f"velocity {-end / 2} mm/s")
+        expect(page.locator("#roi-result")).to_contain_text(f"速度 {-end / 2} mm/s")
         page.wait_for_function("""end => {
             const plot = document.querySelector('#plot');
             const labels = window.spectrumLabels;
             // The horizontal zero replaces the vertical zero in the shared label map.
             const ticks = [...labels].filter(([, {y}]) => y === plot.clientHeight - 43 + 18)
                 .sort((a, b) => a[1].x - b[1].x);
-            return labels.has('velocity / mm/s') && ticks.length >= 3 &&
+            return labels.has('速度 / mm/s') && ticks.length >= 3 &&
                 [...labels].every(([label, {x, y}]) => Number.isFinite(x) && Number.isFinite(y) &&
                     !/NaN|Infinity/.test(label)) &&
                 ticks.every(([label, {x}], i) => {
@@ -217,8 +219,8 @@ def test_signed_calibration_roi_overlay_and_closed_gate_on_reopen(desktop, tmp_p
     expect(page.locator("#exposure")).to_have_text("2 s")
     action(page, "stop", page.locator("#stop").click)
     page.locator("#analysis-tool-tab").click()
-    page.get_by_text("两点velocity刻度", exact=True).click()
-    expect(page.get_by_label("velocity 1 / mm/s")).to_be_visible()
+    page.get_by_text("两点速度刻度", exact=True).click()
+    expect(page.get_by_label("速度 1 / mm/s")).to_be_visible()
     ascending = calibrate(page, -5, 5)
     save_calibration(page, "正斜率刻度")
     reference = save_spectrum(page, "正斜率速度谱")
@@ -226,14 +228,14 @@ def test_signed_calibration_roi_overlay_and_closed_gate_on_reopen(desktop, tmp_p
     action(page, "analysis", page.locator("#energy").check)
     page.wait_for_function("""() => {
         const labels = window.spectrumLabels;
-        return labels.has('velocity / mm/s') && labels.get('-4')?.x < labels.get('4')?.x;
+        return labels.has('速度 / mm/s') && labels.get('-4')?.x < labels.get('4')?.x;
     }""")
     signed_roi = action(page, "calculate_roi", page.locator("#roi button").click)["roi_result"]
     readout = signed_roi["readout"]
     assert (readout["roi_counts"], readout["centroid"], readout["coordinate"]) == (40, 250, -2.5)
     assert (readout["quantity"], readout["unit"]) == ("velocity", "mm/s")
     assert signed_roi["calibration"] == ascending
-    expect(roi_result).to_contain_text("velocity -2.5 mm/s")
+    expect(roi_result).to_contain_text("速度 -2.5 mm/s")
     assert roi_result.bounding_box()["y"] + roi_result.bounding_box()["height"] <= 768
     assert page.evaluate("document.documentElement.scrollWidth") == 1366
 
@@ -243,7 +245,7 @@ def test_signed_calibration_roi_overlay_and_closed_gate_on_reopen(desktop, tmp_p
     page.locator("#analysis-tool-tab").click()
     page.wait_for_function("""() => {
         const labels = window.spectrumLabels;
-        return labels.has('velocity / mm/s') && labels.get('4')?.x < labels.get('-4')?.x;
+        return labels.has('速度 / mm/s') && labels.get('4')?.x < labels.get('-4')?.x;
     }""")
     calibration_file = page.locator("#cal-file")
     for content in (dict(descending, unit="m/s"), {
@@ -299,9 +301,24 @@ def test_signed_calibration_roi_overlay_and_closed_gate_on_reopen(desktop, tmp_p
     page.locator("#analysis-tool-tab").click()
     reopened_roi = action(page, "calculate_roi", page.locator("#roi button").click)["roi_result"]
     assert reopened_roi["readout"]["coordinate"] == 2.5
-    expect(roi_result).to_contain_text("velocity 2.5 mm/s")
+    expect(roi_result).to_contain_text("速度 2.5 mm/s")
     now[0] = 6
     started = action(page, "start", page.locator("#start").click)
     assert started["selected_item_id"] is None
     assert started["instrument"]["readable_exposure_s"] == 0
     expect(page.locator("#legend")).not_to_contain_text("当前谱")
+
+
+def test_external_quantity_label_passes_through(desktop):
+    page, _, _ = desktop
+    page.locator("[data-experiment=custom-spectrum]").click()
+    page.locator("[data-page=instrument]").click()
+    page.locator("#analysis-tool-tab").click()
+    page.get_by_text("两点arrival time刻度", exact=True).click()
+    expect(page.get_by_label("arrival time 1 / ns")).to_be_visible()
+    for field, value in zip(("c1", "e1", "c2", "e2"), (0, 0, 1000, 100)):
+        page.locator(f"#calibrate [name={field}]").fill(str(value))
+    state = action(page, "calibrate", page.locator("#calibrate button").click)
+    assert (state["calibration"]["quantity"], state["calibration"]["unit"]) == ("arrival time", "ns")
+    action(page, "analysis", page.locator("#energy").check)
+    expect(page.locator("#plot")).to_have_attribute("aria-label", re.compile("arrival time / ns"))

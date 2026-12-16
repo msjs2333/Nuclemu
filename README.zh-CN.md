@@ -17,12 +17,14 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 | 卢瑟福散射 | 在 10°–45° 测量薄金箔与薄铝箔的 α 散射计数与本底，检验 sin⁻⁴(θ/2) 角分布、有限接收角效应与靶核 Z² 依赖。 | [卢瑟福散射实验](docs/student/rutherford.md) |
 | 相对论电子的动量与动能 | 用三线 γ 参考源建立 1,024 道能量刻度，经磁谱仪选动量并作入口薄铝窗能损修正，检验相对论与经典动能关系并估算电子静止能量 m_e c²。 | [相对论电子实验](docs/student/relativistic.md) |
 | 闪烁探测器的 γ 射线测量 | 同一 NaI(Tl) 探测器联用积分计数器与 1,024 道谱仪，扫描高压坪曲线与甄别阈值，验证高压绑定能量刻度并测量铅对 Cs-137 全能峰的指数衰减。 | [闪烁探测器 γ 测量实验](docs/student/scintillation.md) |
+| X 射线能谱与衰减 | 用多线参考源建立 1,024 道 keV 能量刻度，识别 35 kV Mo 靶特征峰与滤波轫致辐射谱，扣除局部连续本底拟合 Al/Cu 窄束衰减并观测 Zr K 吸收边对 Mo Kβ 的选择性滤波。 | [X 射线能谱与衰减实验](docs/student/xray.md) |
+| 穆斯堡尔透射谱 | 使用轴向速度驱动 Co-57(Rh) 源与 512 道多道定标器，完成空吸收体基线归一、α-Fe 六线条件速度刻度（mm/s）、速度范围与往返镜像验证，以及 310 不锈钢、SNP 与赤铁矿的超精细参数提取。 | [穆斯堡尔透射谱实验](docs/student/mossbauer.md) |
 
-Nuclemu 0.3.1 内置这七门课。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
+当前源码仓库内置这九门课（下方已发布的 v0.3.1 桌面安装包包含前七门课程；X 射线能谱与衰减和穆斯堡尔透射谱目前可通过源码运行体验）。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
 ## 下载 0.3.1
 
-桌面安装包和发布说明见 [v0.3.1 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.1)。v0.3.1 安装包包含上方全部七门内置课程，支持教师自定义外部课程，新增桌面启动器与命令行更新检查及 SHA-256 校验下载，并采用 v2/v3 文件格式（不兼容 v0.0.1-pre.1 旧档）。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.3.1 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.1)。已发布的 v0.3.1 安装包包含上方前七门内置课程（α 能损至闪烁探测器的 γ 射线测量；新增的 X 射线能谱与衰减（XSA）与穆斯堡尔透射谱（MOSS）尚未打包入 v0.3.1，可从当前源码运行），支持教师自定义外部课程，新增桌面启动器与命令行更新检查及 SHA-256 校验下载，并采用 v2/v3 文件格式（不兼容 v0.0.1-pre.1 旧档）。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
@@ -42,7 +44,7 @@ Nuclemu 0.3.1 内置这七门课。完整范围见[实验目录规划](docs/desi
 3. 从目录进入实验，在装置页选择源。有箔架的实验还可设置箔片。开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
 4. 在仪器上点“**保存**”留存读数，再到“**实验记录**”下载所选数据或整场 `.nuclemu` 文件，带走本次实验。
 
-四门能谱课以 MeV 为能量单位。导出保留全部道号与计数，刻度适用时同时给出物理坐标。重开实验或导入记录时请使用当前格式的文件。参见[工作台说明](docs/student/gui.md)。
+五门能谱课使用 1,024 道（前四门以 MeV 为能量单位，X 射线能谱与衰减以 keV 为能量单位），穆斯堡尔透射谱使用 512 道、以 mm/s 为速度单位。导出保留全部道号与计数，刻度适用时同时给出物理坐标。重开实验或导入记录时请使用当前格式的文件。参见[工作台说明](docs/student/gui.md)。
 
 ### 从源码运行
 
@@ -86,8 +88,8 @@ python -m nuclemu serve --gui --path examples/courses
 
 | 读者或任务 | 入口 |
 |---|---|
-| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [康普顿散射](docs/student/compton.md) · [卢瑟福散射](docs/student/rutherford.md) · [相对论电子](docs/student/relativistic.md) · [闪烁探测器 γ 测量](docs/student/scintillation.md) · [工作台操作](docs/student/gui.md) |
-| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) · [康普顿散射](docs/teacher/compton.md) · [卢瑟福散射](docs/teacher/rutherford.md) · [相对论电子](docs/teacher/relativistic.md) · [闪烁探测器 γ 测量](docs/teacher/scintillation.md) |
+| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [康普顿散射](docs/student/compton.md) · [卢瑟福散射](docs/student/rutherford.md) · [相对论电子](docs/student/relativistic.md) · [闪烁探测器 γ 测量](docs/student/scintillation.md) · [X 射线能谱与衰减](docs/student/xray.md) · [穆斯堡尔透射谱](docs/student/mossbauer.md) · [工作台操作](docs/student/gui.md) |
+| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) · [康普顿散射](docs/teacher/compton.md) · [卢瑟福散射](docs/teacher/rutherford.md) · [相对论电子](docs/teacher/relativistic.md) · [闪烁探测器 γ 测量](docs/teacher/scintillation.md) · [X 射线能谱与衰减](docs/teacher/xray.md) · [穆斯堡尔透射谱](docs/teacher/mossbauer.md) |
 | 课程开发与维护 | [技术参考](docs/technical/README.md) · [框架与接口](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | 范围与后续实验 | [交付规划](docs/design/plan.md) · [实验目录规划](docs/design/experiments.md) |
 | 美术贡献 | [贡献指南](docs/art/art-contributing.md) · [资产说明](docs/art/art-assets.md)（英文） |

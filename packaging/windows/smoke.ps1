@@ -12,6 +12,11 @@ $exe = (Resolve-Path -LiteralPath $Executable).Path
 $fixtures = (Resolve-Path -LiteralPath $FixtureDirectory).Path
 $releaseManifest = Get-Content -LiteralPath "$fixtures/recipes.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $recipes = $releaseManifest.samples.PSObject.Properties
+foreach ($entry in $recipes) {
+    if (!$entry.Value.PSObject.Properties['duration_s']) {
+        Add-Member -InputObject $entry.Value -NotePropertyName duration_s -NotePropertyValue $releaseManifest.duration_s
+    }
+}
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -ErrorAction Stop).FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Runtime.Serialization
@@ -204,7 +209,7 @@ function Read-CountsCsv($path, $recipe, $analysis) {
 
 function New-Sample($name, $recipe, $directory) {
     $settings = @($recipe.settings | ForEach-Object { '--set'; $_ })
-    $arguments = @('run', $recipe.course, '--seed', $releaseManifest.seed, '--duration', $releaseManifest.duration_s) + $settings
+    $arguments = @('run', $recipe.course, '--seed', $releaseManifest.seed, '--duration', $recipe.duration_s) + $settings
     foreach ($signal in $recipe.outputs) { $arguments += @('--enable-output', $signal) }
     $devices = @($recipe.devices.PSObject.Properties.Name)
     foreach ($device in $devices) {
@@ -314,8 +319,8 @@ function Read-SampleRecord($path, $name, $recipe, $directory, $record, $stem) {
     foreach ($product in $products) {
         $device = $product.snapshot.device
         Assert-Product $product $recipe @($device)
-        if ($product.snapshot.exposure_s -ne $releaseManifest.duration_s) { throw "Unexpected exposure: $name/$device" }
-        Assert-Windows $product.windows $recipe.devices.$device $releaseManifest.duration_s "$name/$device"
+        if ($product.snapshot.exposure_s -ne $recipe.duration_s) { throw "Unexpected exposure: $name/$device" }
+        Assert-Windows $product.windows $recipe.devices.$device $recipe.duration_s "$name/$device"
         $channels = New-Object 'long[]' $product.devices.$device.channels
         foreach ($window in $product.windows) {
             for ($i = 0; $i -lt $channels.Length; $i++) { $channels[$i] += $window.counts[$i] }
@@ -381,7 +386,7 @@ try {
             $null = Post-Lab 'api/action' @{session=$state.id; action='device'; device=$device}
             $display = Post-Lab 'api/action' @{session=$state.id; action='select'; device=$device; item_id=$member.id}
             if (($display.selected_observation.counts -join ',') -ne $counts -or
-                $display.selected_observation.exposure_s -ne $releaseManifest.duration_s -or
+                $display.selected_observation.exposure_s -ne $recipe.duration_s -or
                 !$display.analysis.PSObject.Properties['physical_axis'] -or
                 $display.analysis.PSObject.Properties['energy_axis']) { throw "Web readout mismatch: $sample/$device" }
             Assert-JsonEqual $display.calibration $calibration "Unexpected web calibration: $sample/$device"

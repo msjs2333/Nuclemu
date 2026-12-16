@@ -13,11 +13,13 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 5. [卢瑟福散射](rutherford.md)：薄靶单次库仑散射方程、2.0° 等立体角有限接收角积分、单窗设备绑定与数据复验。
 6. [相对论电子的动量与动能](relativistic.md)：磁刚度选动量与相对论动能方程、课程有效阻止本领简表（25 mg/cm² 等效铝窗）、冻结输出响应与多道谱复验。
 7. [闪烁探测器的 γ 射线测量](scintillation.md)：PMT 幂律增益与暗噪声模型、单批脉冲双路投影（多道谱仪 + 积分计数器）、高压绑定条件刻度与铅窄束指数衰减复验。
-8. [公共架构与课程接口](../design/architecture.md)。
-9. [采集与保存语义](measurement-workflow.md)。
-10. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
-11. [课程文档编写原则与要求](documentation-guide.md)：三层读者边界、核物理自洽核验、内置阅读器约束与联动检查清单。
-12. [长会话实测基线](session-baseline.md)与[三平台发布验收清单](../../packaging/samples/README.md)。
+8. [X 射线能谱与衰减](xray.md)：35 kV Mo 靶特征峰与滤波轫致辐射谱、NIST SRD 126 双对数插值（含 Cu/Zr K 吸收边）、硅 PIN 高斯展宽、`keV` 能量轴与固定种子复验。
+9. [穆斯堡尔透射谱](mossbauer.md)：512 道多道定标器原生速度轴（mm/s）、单程与往返非均匀驻留基线权重、薄吸收体洛伦兹共振透射谷与双参数条件速度刻度复验。
+10. [公共架构与课程接口](../design/architecture.md)。
+11. [采集与保存语义](measurement-workflow.md)。
+12. [文件交换](exchange.md)与[CLI](../guides/cli.md)。
+13. [课程文档编写原则与要求](documentation-guide.md)：三层读者边界、核物理自洽核验、内置阅读器约束与联动检查清单。
+14. [长会话实测基线](session-baseline.md)与[三平台发布验收清单](../../packaging/samples/README.md)。
 
 ## 阅读与验证顺序
 
@@ -31,6 +33,6 @@ Nuclemu · **A Virtual Nuclear Physics Lab**
 
 课程作者可用 `python -m nuclemu gui --path D:\MyLabs` 加载可信课程模块；Python入口为 `from nuclemu.gui import launch`、`launch(paths=("课程目录",))`。
 
-Vue 3/TypeScript源码位于 `frontend/src/`。修改后在 `frontend/` 使用支持的Node.js版本运行 `npm ci`、`npm run build`，构建会检查类型并写入可离线资源 `nuclemu/static/`；源码和构建产物一起交付。学生机运行时从本机读取资源。学生正文为 `docs/student/alpha.md`、`docs/student/beta.md`、`docs/student/counting.md`、`docs/student/compton.md`、`docs/student/rutherford.md`、`docs/student/relativistic.md`、`docs/student/scintillation.md`；通用工作台操作为 `docs/student/gui.md`。上述文档由 `frontend/src/studentMaterials.ts` 导入，目录简介读取首节“实验简介与目的”。修改正文后也需重新构建。
+Vue 3/TypeScript源码位于 `frontend/src/`。修改后在 `frontend/` 使用支持的Node.js版本运行 `npm ci`、`npm run build`，构建会检查类型并写入可离线资源 `nuclemu/static/`；源码和构建产物一起交付。学生机运行时从本机读取资源。学生正文为 `docs/student/alpha.md`、`docs/student/beta.md`、`docs/student/counting.md`、`docs/student/compton.md`、`docs/student/rutherford.md`、`docs/student/relativistic.md`、`docs/student/scintillation.md`、`docs/student/xray.md`、`docs/student/mossbauer.md`；通用工作台操作为 `docs/student/gui.md`。上述文档由 `frontend/src/studentMaterials.ts` 导入，目录简介读取首节“实验简介与目的”。修改正文后也需重新构建。
 
 在仓库根目录运行 `python tools/check_frontend.py`，可复现源码 CI 的前端检查。脚本在临时目录按锁文件安装依赖并构建，逐字节比对 `index.html`、`app.js` 和 `assets/`。若样式哈希有变化，提交前移除旧 CSS。保留静态目录根部的 `draw.js`、`style.css`、图片和字体。构建输入和生成文本由 `.gitattributes` 统一使用 LF。

@@ -1,4 +1,4 @@
-import type {Body, Particle, Point, Readout, Rotary, Scene} from './flowTypes'
+import type {Body, MossbauerMaterial, Particle, Point, Readout, Rotary, Scene, SheetMaterial, XrayFoil} from './flowTypes'
 
 function body(x: number, y: number, width: number, height: number, captionY: number,
               captionX = x, angle = 0): Body {
@@ -53,8 +53,13 @@ function assemble(plane: Scene['plane'], particle: Particle, loaded: boolean, di
     window: source.beam, entrance: detector.beam, outlet: detector.cable!}
 }
 
-export function bench(particle: Particle, mode: number, count?: number): Scene {
-  const lead = particle === 'gamma', direct = mode === 2
+type BenchAbsorber = {kind: 'xray'; material: XrayFoil}
+  | {kind: 'mossbauer'; sample: MossbauerMaterial | null}
+
+export function bench(particle: Particle, mode: number, count?: number, absorber?: BenchAbsorber): Scene {
+  const sample = absorber?.kind === 'mossbauer' ? absorber.sample : undefined
+  const axialDrive = sample !== undefined
+  const xray = particle === 'xray', lead = particle === 'gamma' && !axialDrive, direct = mode === 2
   const axis = 248, scale = .60, caption = 415
   const source = cutout(mode ? 'source-side' : 'source-empty-side', scale, {x: 113, y: axis}, caption)
   const detector = cutout('detector-side', scale, {x: 548, y: axis}, caption)
@@ -64,16 +69,25 @@ export function bench(particle: Particle, mode: number, count?: number): Scene {
   const rack = cutout('holder-side', holderScale, {x: 318, y: direct ? 101 : axis}, caption)
   const [left, top, right, bottom] = holder.slot
   const slotWidth = (right - left) * holderScale
-  const sheet = count === undefined ? undefined : {
-    material: lead ? 'Pb' as const : 'Al' as const, count, center: rack.beam,
+  const material: SheetMaterial | null = sample !== undefined ? sample : absorber?.kind === 'xray' ? absorber.material : lead ? 'Pb' : 'Al'
+  const sheet = count === undefined && !axialDrive ? undefined : {
+    material, count: count ?? Number(!!sample), center: rack.beam,
     height: (bottom - top) * holderScale,
-    width: count ? Math.min(slotWidth - 2, 6 + (lead ? 2 * count : 6 * Math.sqrt(count))) : 0,
+    width: sample ? 22 : count ? Math.min(slotWidth - 2, 6 + (lead ? 2 * count : 6 * Math.sqrt(count))) : 0,
   }
-  const readouts: Readout[] = lead ? ['mca', 'counter'] : [particle === 'alpha' ? 'mca' : 'counter-dual']
-  const label = !lead ? undefined : !mode ? '空源座' : direct ? 'γ 刻度参考源直达 NaI(Tl) 探测器'
-    : 'Cs-137 γ 源经铅吸收片架照射 NaI(Tl) 探测器'
-  return assemble({kind: 'linear-bench', sheet, rail, saddle}, particle, !!mode, direct,
-    {source, detector, ...(sheet ? {[lead ? 'absorber' : 'foil']: rack} : {})}, readouts, label)
+  const readouts: Readout[] = lead ? ['mca', 'counter'] : [axialDrive || xray || particle === 'alpha' ? 'mca' : 'counter-dual']
+  let label: string | undefined
+  if (axialDrive) {
+    label = mode ? '穆斯堡尔源经吸收体支架照射比例计数器' : '空源座'
+  } else if (xray) {
+    label = !mode ? '空源座，无入射 X 射线束' : direct ? 'X 射线刻度参考源直达硅 PIN 探测器'
+      : 'Mo 靶 X 射线经吸收片架照射硅 PIN 探测器'
+  } else if (lead) {
+    label = !mode ? '空源座' : direct ? 'γ 刻度参考源直达 NaI(Tl) 探测器'
+      : 'Cs-137 γ 源经铅吸收片架照射 NaI(Tl) 探测器'
+  }
+  return assemble({kind: 'linear-bench', sheet, rail, saddle, axialDrive}, particle, !!mode, direct,
+    {source, detector, ...(sheet ? {[particle === 'gamma' || xray ? 'absorber' : 'foil']: rack} : {})}, readouts, label)
 }
 
 export function rotary(chamber: boolean, mode: number, target: Rotary['target'], degrees: number): Scene {

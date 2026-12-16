@@ -394,6 +394,54 @@
       "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
     },
     {
+      "id": "cover-mossbauer-spectroscopy",
+      "revision": 1,
+      "path": "nuclemu/static/cover-mossbauer-spectroscopy.webp",
+      "role": "course-cover",
+      "intended_topic": "Mössbauer transmission spectroscopy",
+      "course_id": "mossbauer",
+      "size_px": [
+        960,
+        600
+      ],
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 397634,
+      "sha256": "eaf564aa11132ce253bd09f0061a9b3b8730f36c82f40064571db634d8873581",
+      "transparent": false,
+      "exported_utc": "2026-12-15T15:57:33Z",
+      "description": "An amber source moves back and forth along the beam. Iron nuclei absorb resonant gamma rays, so fewer reach the detector. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in image generation tool with a revision to the source motion indicator. Pillow lossless WebP export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-gamma-scintillation.webp",
+          "role": "project reference for wave packets, lighting and composition"
+        },
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "project reference for the finish of the metal spheres"
+        },
+        {
+          "path": "nuclemu/static/cover-counting-statistics.webp",
+          "role": "project reference for the bare detector surface"
+        }
+      ],
+      "sources": [
+        "https://web.mit.edu/shawest/Public/jlab/Mossbauer/labguide.pdf"
+      ],
+      "limitations": [
+        "The horizontal arrows indicate axial motion. The oval gives no trajectory or speed scale.",
+        "The spheres suggest solid iron without specifying a lattice plane or atomic spacing.",
+        "The glows mark interactions. They give no light yield, line position, line depth or transmission fraction."
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Frontend candidate integrated. Independent review pending."
+    },
+    {
       "id": "part-source-side",
       "revision": 1,
       "path": "nuclemu/static/part-source-side.webp",
@@ -651,6 +699,58 @@
       "sources": [],
       "limitations": ["The clear box reserves space for an overlay. Its width does not specify physical thickness."],
       "review_state": "Projection, anchor and four-background checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-xray-spectroscopy",
+      "revision": 1,
+      "path": "nuclemu/static/cover-xray-spectroscopy.webp",
+      "role": "course-cover",
+      "intended_topic": "X-ray spectroscopy and attenuation",
+      "course_id": "xray",
+      "size_px": [
+        960,
+        600
+      ],
+      "width": 960,
+      "height": 600,
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 423452,
+      "sha256": "0ab99ae4a8e606738ed39805f3d2b0396471cfcbfc92d5900f776247f374f90d",
+      "transparent": false,
+      "exported_utc": "2026-12-15T15:56:45Z",
+      "description": "Mo Kα X-rays pass through thin aluminium foil, reducing the beam intensity. Transmitted X-rays reach a silicon detector. Qualitative illustration, not to scale.",
+      "alt": "Mo Kα X-rays pass through thin aluminium foil, reducing the beam intensity. Transmitted X-rays reach a silicon detector. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in image generation tool. Pillow lossless WebP export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-gamma-scintillation.webp",
+          "role": "project reference for wave packets, lighting and composition"
+        },
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "project reference for the thin foil"
+        },
+        {
+          "path": "nuclemu/static/cover-counting-statistics.webp",
+          "role": "project reference for the bare detector surface"
+        }
+      ],
+      "sources": [
+        "https://physics.nist.gov/PhysRefData/XrayMassCoef/chap2.html",
+        "https://physics.nist.gov/PhysRefData/XrayMassCoef/ElemTab/z13.html"
+      ],
+      "limitations": [
+        "Only one characteristic X-ray line is illustrated. The continuous spectrum and other lines are omitted.",
+        "Fewer uncollided photons reach the detector. Wave spacing and packet counts give no energy or transmission fraction.",
+        "Foil thickness and detector geometry are schematic. The glints carry no spectroscopic information."
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Local UI candidate. Export and thumbnail checks completed. Independent art review pending."
     }
   ],
   "updated_utc": "2026-12-15T09:40:25Z"

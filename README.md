@@ -17,14 +17,16 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Rutherford scattering | Scan scattered alpha counts across 10°–45° on thin Au and Al foils, test the sin⁻⁴(θ/2) law, finite circular aperture effects, and Z² scaling. | [Rutherford scattering](docs/student/rutherford.md) |
 | Relativistic electrons | Calibrate a 1,024-channel energy spectrum with γ reference lines, select β electron momentum with a magnetic spectrometer, apply entrance-window energy-loss correction, and compare relativistic vs. classical kinetic energy to estimate m_e c². | [Relativistic electrons](docs/student/relativistic.md) |
 | Gamma scintillation counting | Operate a NaI(Tl) scintillation detector with both an integral counter and a 1,024-channel MCA: scan HV plateau and discrimination threshold, verify HV-bound energy calibration, and measure exponential attenuation of the Cs-137 photopeak in lead. | [Gamma scintillation counting](docs/student/scintillation.md) |
+| X-ray spectroscopy and attenuation | Calibrate a 1,024-channel Si-PIN spectrum in keV with reference lines, identify 35 kV Mo Kα/Kβ peaks and filtered bremsstrahlung, subtract local continuum to fit narrow-beam attenuation in Al and Cu against NIST SRD 126, and observe Zr K-edge Kβ filtering. | [X-ray spectroscopy](docs/student/xray.md) |
+| Mössbauer spectroscopy | Acquire 512-channel transmission spectra with a velocity-driven Co-57(Rh) source: normalize non-uniform dwell baselines, calibrate velocity (mm/s) with α-Fe, test scan ranges and bidirectional mirroring, and extract hyperfine parameters of SS-310, SNP and α-Fe₂O₃. | [Mössbauer spectroscopy](docs/student/mossbauer.md) |
 
-These are the seven built-in courses in Nuclemu 0.3.1. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+The current source repository includes these nine built-in courses (the published v0.3.1 desktop packages below include the first seven courses; X-ray spectroscopy and attenuation and Mössbauer spectroscopy are currently available when running from source). For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
 ## Download 0.3.1
 
-See the [v0.3.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.1) for desktop packages and release notes. The v0.3.1 packages include all seven built-in courses above, support teacher-defined external courses, add desktop launcher and CLI update checks with SHA-256 verification, and use the v2/v3 file formats (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
+See the [v0.3.1 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.1) for desktop packages and release notes. The published v0.3.1 packages include the first seven built-in courses above (alpha energy loss through gamma scintillation counting; X-ray spectroscopy and attenuation (XSA) and Mössbauer spectroscopy (MOSS) are not yet bundled in v0.3.1 and can be run from the current source tree), support teacher-defined external courses, add desktop launcher and CLI update checks with SHA-256 verification, and use the v2/v3 file formats (incompatible with v0.0.1-pre.1 files). Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
@@ -44,7 +46,7 @@ The packages include Python and the workbench resources. Target machines need a 
 3. Choose an experiment from the catalogue. In the apparatus view, set the source and, where available, the foil. Switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
 4. Use **保存** (save) on the instrument to keep readings in the current experiment. In **实验记录** (experiment records), download the selected readings or the whole `.nuclemu` file to take your work away.
 
-The four spectrum courses use energy in MeV. Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
+The five energy-spectrum courses use 1,024 channels (energy in MeV for the first four, and keV for X-ray spectroscopy and attenuation), and Mössbauer spectroscopy uses 512 channels (velocity in mm/s). Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
 
 ### Run from source
 
@@ -88,8 +90,8 @@ Course modules execute Python code. Load only directories you trust. The [techni
 
 | Reader or task | Entry points |
 |---|---|
-| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Relativistic electrons](docs/student/relativistic.md) · [Gamma scintillation](docs/student/scintillation.md) · [Workbench operations](docs/student/gui.md) |
-| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) · [Relativistic electrons](docs/teacher/relativistic.md) · [Gamma scintillation](docs/teacher/scintillation.md) |
+| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Relativistic electrons](docs/student/relativistic.md) · [Gamma scintillation](docs/student/scintillation.md) · [X-ray spectroscopy](docs/student/xray.md) · [Mössbauer spectroscopy](docs/student/mossbauer.md) · [Workbench operations](docs/student/gui.md) |
+| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) · [Relativistic electrons](docs/teacher/relativistic.md) · [Gamma scintillation](docs/teacher/scintillation.md) · [X-ray spectroscopy](docs/teacher/xray.md) · [Mössbauer spectroscopy](docs/teacher/mossbauer.md) |
 | Course authors and maintainers | [Technical reference](docs/technical/README.md) · [Architecture and interfaces](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | Scope and future experiments | [Delivery plan](docs/design/plan.md) · [Experiment catalogue](docs/design/experiments.md) |
 | Artwork contributors | [Contribution guide](docs/art/art-contributing.md) · [Asset notes](docs/art/art-assets.md) (English) |

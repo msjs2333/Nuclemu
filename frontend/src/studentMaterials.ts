@@ -5,13 +5,15 @@ import compton from '../../docs/student/compton.md?raw'
 import relativistic from '../../docs/student/relativistic.md?raw'
 import rutherford from '../../docs/student/rutherford.md?raw'
 import scintillation from '../../docs/student/scintillation.md?raw'
+import mossbauer from '../../docs/student/mossbauer.md?raw'
+import xray from '../../docs/student/xray.md?raw'
 import gui from '../../docs/student/gui.md?raw'
 import type {Course} from './types'
 
 type StudentCourse = Pick<Course, 'id' | 'description' | 'guide'>
 const lessons: ReadonlyMap<string, string> = new Map([
   ['alpha', alpha], ['beta', beta], ['counting', counting], ['compton', compton], ['rutherford', rutherford],
-  ['relativistic', relativistic], ['scintillation', scintillation],
+  ['relativistic', relativistic], ['scintillation', scintillation], ['mossbauer', mossbauer], ['xray', xray],
 ])
 const documents: ReadonlyMap<string, string> = new Map([
   ...[...lessons].map(([id, markdown]): [string, string] => [`${id}.md`, markdown]),

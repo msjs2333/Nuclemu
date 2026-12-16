@@ -141,6 +141,8 @@ def test_products_declare_axes_independently_of_count_and_time_units():
     definitions = discover()
     assert {d.axis for e in definitions.values() for d in e.devices if d.kind == "spectrum"} == {
         Axis("energy", "MeV"),
+        Axis("energy", "keV"),
+        Axis("velocity", "mm/s"),
     }
     for experiment in definitions.values():
         product = collect(experiment, (), seed=42)
