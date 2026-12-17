@@ -1,78 +1,10 @@
 <script lang="ts">
 import {computed, defineComponent, h} from 'vue'
-import type {VNodeChild} from 'vue'
+import type {PropType, VNodeChild} from 'vue'
+import {parseMarkdown} from './markdown'
+import type {MarkdownBlock} from './markdown'
 import {studentDocument} from './studentMaterials'
 
-type ListItem = {text: string; code?: string}
-type Block = {kind: 'heading'; level: number; text: string; id: string}
-  | {kind: 'image'; alt: string; src: string}
-  | {kind: 'paragraph' | 'code'; text: string}
-  | {kind: 'list'; start?: number; items: ListItem[]}
-  | {kind: 'table'; rows: string[][]}
-const fence = /^(\s*)```/
-const listItem = /^(\s*)(?:(\d+)\. |[-*] )(.+)$/
-function fencedCode(lines: string[], start: number, indent: number) {
-  const text: string[] = []
-  let end = start + 1
-  while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) {
-    const line = lines[end++]
-    text.push(line.slice(Math.min(indent, /^\s*/.exec(line)![0].length)))
-  }
-  return {text: text.join('\n'), next: Math.min(end + 1, lines.length)}
-}
-function blocks(source: string): Block[] {
-  const lines = source.split(/\r?\n/), result: Block[] = []
-  let i = 0, heading = 0
-  const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
-  const startsBlock = (line: string) => /^(#{1,6}\s|!\[|\s*(?:```|[-*] |\d+\. )|\|)/.test(line)
-  while (i < lines.length) {
-    const line = lines[i]
-    if (!line.trim()) { i++; continue }
-    const picture = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/.exec(line)
-    if (picture && /^(?:https?:\/\/|\/(?!\/))/.test(picture[2])) {
-      result.push({kind:'image', alt:picture[1], src:picture[2]}); i++; continue
-    }
-    const title = /^(#{1,6})\s+(.+)$/.exec(line)
-    if (title) {
-      if (title[1].length > 1) result.push({kind: 'heading', level: title[1].length,
-        text: title[2], id: 'student-section-' + heading++})
-      i++; continue
-    }
-    const opening = fence.exec(line)
-    if (opening) {
-      const code = fencedCode(lines, i, opening[1].length)
-      result.push({kind: 'code', text: code.text}); i = code.next; continue
-    }
-    if (line.trim().startsWith('|') && i + 1 < lines.length && cells(lines[i + 1]).every(cell => /^:?-+:?$/.test(cell))) {
-      const rows = [cells(line)]; i += 2
-      while (i < lines.length && lines[i].trim().startsWith('|')) rows.push(cells(lines[i++]))
-      result.push({kind: 'table', rows}); continue
-    }
-    const list = listItem.exec(line)
-    if (list) {
-      const start = list[2] === undefined ? undefined : Number(list[2]), ordered = start !== undefined
-      const items: ListItem[] = []
-      while (i < lines.length) {
-        const item = listItem.exec(lines[i])
-        if (!item || !!item[2] !== ordered) break
-        const entry: ListItem = {text: item[3]}
-        i++
-        const nestedFence = fence.exec(lines[i] ?? '')
-        const contentIndent = item[1].length + (item[2] ? item[2].length + 2 : 2)
-        if (nestedFence && nestedFence[1].length >= contentIndent) {
-          const code = fencedCode(lines, i, nestedFence[1].length)
-          entry.code = code.text; i = code.next
-        }
-        items.push(entry)
-      }
-      result.push({kind: 'list', start, items}); continue
-    }
-    const paragraph = [line]; i++
-    while (i < lines.length && lines[i].trim() && !startsBlock(lines[i])) paragraph.push(lines[i++])
-    result.push({kind: 'paragraph', text: paragraph.join(' ')})
-  }
-  return result
-}
 function inline(text: string, openDocument?: (path: string) => void): VNodeChild[] {
   const parts: VNodeChild[] = [], token = /(`[^`]+`|\*\*[^*]+\*\*|\[([^\]]+)\]\(([^)]+)\))/g
   let from = 0
@@ -90,13 +22,17 @@ function inline(text: string, openDocument?: (path: string) => void): VNodeChild
 }
 export default defineComponent({
   emits: ['document'],
-  props: {source: {type: String, required: true}},
+  props: {
+    source: {type: String, default: ''},
+    blocks: Array as PropType<readonly MarkdownBlock[]>,
+    headingPrefix: {type: String, default: ''},
+  },
   setup(props, {emit}) {
-    const content = computed(() => blocks(props.source))
+    const content = computed(() => props.blocks ?? parseMarkdown(props.source))
     const renderInline = (text: string) => inline(text, path => emit('document', path))
     return () => h('div', {class: 'markdown-body'}, content.value.map(block => {
       if (block.kind === 'image') return h('figure', [h('img', {src:block.src, alt:block.alt}), h('figcaption', block.alt)])
-      if (block.kind === 'heading') return h('h' + block.level, {id: block.id}, renderInline(block.text))
+      if (block.kind === 'heading') return h('h' + block.level, {id: props.headingPrefix + block.id}, renderInline(block.text))
       if (block.kind === 'paragraph') return h('p', renderInline(block.text))
       if (block.kind === 'code') return h('pre', [h('code', block.text)])
       if (block.kind === 'list') return h(block.start === undefined ? 'ul' : 'ol', {start: block.start}, block.items.map(item => h('li', [

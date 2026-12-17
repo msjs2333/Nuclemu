@@ -188,7 +188,7 @@ async function apply() {
           <button v-if="overview || course.components.length" id="show-connections" type="button" @click="help?.showModal()">装置与接线</button>
         </div>
         <ApparatusScene v-if="presentation" :scene="presentation.scene" :parts="course.components"
-          :selection="selection" :label="label" :status="status" :powered="powered"
+          :selection="selection" :label="label" :status="status" :powered="powered" :output-enabled="outputEnabled"
           :animate="animate && !reduced && !worldPaused" @select="choose">
           <template #entry="{part: p}">
             <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"

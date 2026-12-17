@@ -5,11 +5,13 @@ import {cable, rotary} from './adapters/scene'
 import type {Body, Point, Scene} from './adapters/flowTypes'
 import type {Part} from './types'
 import BenchDrawing from './BenchDrawing.vue'
+import MuonDrawing from './MuonDrawing.vue'
 import PalsDrawing from './PalsDrawing.vue'
 import ParticleFlow from './ParticleFlow.vue'
 
 const props = defineProps<{
   scene: Scene; parts: Part[]; selection: string | null; animate: boolean; powered: boolean
+  outputEnabled: Record<string, boolean>
   label: (part: Part) => string; status: (part: Part) => string
 }>()
 const emit = defineEmits<{select: [part: Part]}>()
@@ -41,8 +43,8 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
 const instruments = computed(() => {
   const scene = drawing.value
-  const ports = scene.plane.kind === 'coincidence-plane' ? scene.plane.readoutPorts : null
-  const readouts = ports ? Object.keys(ports).map(id => ({id, asset: 'mca' as const})) :
+  const ports = 'readoutPorts' in scene.plane ? scene.plane.readoutPorts : null
+  const readouts = ports ? Object.keys(ports).map(id => ({id, asset: id === 'counter' ? 'counter' as const : 'mca' as const})) :
     scene.readouts.map(asset => ({id: asset === 'mca' ? 'mca' : 'counter', asset}))
   return Object.fromEntries(readouts.map(({id, asset}) => {
     const port = rigImage(asset).port
@@ -53,6 +55,11 @@ const instruments = computed(() => {
     return [id, {asset, port, path}]
   }))
 })
+
+function wirePowered(id: string) {
+  if (props.scene.plane.kind !== 'muon-bench') return props.powered
+  return props.outputEnabled[id === 'time_mca' ? 'muon_time' : 'muon_angles']
+}
 
 function position(point: Point) {
   return {left: point.x / 10 + '%', top: point.y / 5.8 + '%'}
@@ -69,23 +76,24 @@ function hit(body: Body) {
 
 <template>
   <div id="apparatus" class="scene" :data-plane="scene.plane.kind" :data-direct="scene.direct"
-    :role="scene.plane.kind === 'coincidence-plane' ? 'group' : undefined"
-    :aria-label="scene.plane.kind === 'coincidence-plane' ? scene.label : undefined">
+    :role="'readoutPorts' in scene.plane ? 'group' : undefined"
+    :aria-label="'readoutPorts' in scene.plane ? scene.label : undefined">
     <div class="stage">
       <svg class="hardware" viewBox="0 0 1000 580" aria-hidden="true">
         <PalsDrawing v-if="drawing.plane.kind === 'coincidence-plane'" :plane="drawing.plane"
           :parts="drawing.parts" :source="drawing.window" :animate="animate" :powered="powered"/>
+        <MuonDrawing v-else-if="drawing.plane.kind === 'muon-bench'" :plane="drawing.plane" :parts="drawing.parts"/>
         <BenchDrawing v-else :scene="drawing"/>
-        <g v-for="({path}, id) in instruments" :key="id" :data-wire="id" :data-powered="powered">
+        <g v-for="({path}, id) in instruments" :key="id" :data-wire="id" :data-powered="wirePowered(id)">
           <path :d="path" fill="none" stroke="#fff" stroke-width="4"/>
-          <path :d="path" fill="none" :stroke="powered ? '#647e91' : '#a4b2bd'" stroke-width="2.2"
-            :stroke-dasharray="powered ? undefined : '8 5'" stroke-linecap="round"/>
-          <circle v-if="powered && animate" r="3" fill="#a4d7ea" stroke="#5d8298">
+          <path :d="path" fill="none" :stroke="wirePowered(id) ? '#647e91' : '#a4b2bd'" stroke-width="2.2"
+            :stroke-dasharray="wirePowered(id) ? undefined : '8 5'" stroke-linecap="round"/>
+          <circle v-if="wirePowered(id) && animate" r="3" fill="#a4d7ea" stroke="#5d8298">
             <animateMotion dur="2.4s" repeatCount="indefinite" :path="path"/>
           </circle>
         </g>
       </svg>
-      <ParticleFlow v-if="scene.plane.kind !== 'coincidence-plane'" :scene="scene" :enabled="animate"/>
+      <ParticleFlow v-if="!('readoutPorts' in scene.plane)" :scene="scene" :enabled="animate"/>
       <template v-for="p in parts" :key="p.id">
         <button class="part-select" type="button" :style="hit(drawing.parts[p.id])"
           :data-part="p.id" :data-kind="p.kind" :aria-pressed="selection === p.id"
@@ -142,6 +150,7 @@ function hit(body: Body) {
 .entry { margin-top: clamp(48px, 5.5cqw, 68px); }
 [data-plane=coincidence-plane] .entry { margin-top: clamp(24px, 3.4cqw, 35px); }
 [data-plane=coincidence-plane] .part-caption { font-size: clamp(13px, 1.55cqw, 18px); }
+[data-plane=muon-bench] .part-caption { font-size: clamp(13px, 1.55cqw, 18px); }
 .part-select:hover .part-caption, .part-select[aria-pressed=true] .part-caption {
   color: var(--accent); background: #e7effb; box-shadow: inset 0 -2px #7396ca;
 }

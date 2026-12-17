@@ -60,7 +60,7 @@ class CourseAdaptersBrowserTests(unittest.TestCase):
         expect(card.locator("h3")).to_have_text(course.title)
         expect(card.locator("img[data-illustration]")).to_have_count(2)
         expect(card.locator(".rig-symbol")).to_have_count(len(course.components) - 2)
-        expect(card.locator(".course-intro")).to_have_text(course.question)
+        expect(card.locator(".course-intro")).to_have_text(course.description)
         self.enter(course.id)
         expect(page.locator("#apparatus .particle-flow, .flow-note")).to_have_count(0)
         expect(page.locator("#apparatus img[data-illustration=source]")).to_have_count(1)
@@ -126,10 +126,10 @@ class CourseAdaptersBrowserTests(unittest.TestCase):
         self.page.reload()
         card = self.page.locator("article").filter(has=self.page.locator(f"[data-experiment='{course.id}']"))
         expect(card.locator("h3")).to_have_text(course.title)
-        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 1366)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
         self.enter(course.id)
         expect(self.page.locator("#lab-title")).to_have_text(course.title)
-        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 1366)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
 
     def test_default_parts_allow_instrument_entry_and_use_output_label_once(self):
         course = replace(mixed_course("自动接线"), components=(), connections=())

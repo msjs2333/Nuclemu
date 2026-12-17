@@ -47,7 +47,6 @@ class ComptonBrowserTests(unittest.TestCase):
         page = self.page
         card = page.locator('article').filter(has=page.locator('[data-experiment=compton]'))
         expect(card.locator('h3')).to_have_text('康普顿散射')
-        expect(card.locator('.course-intro')).to_contain_text('Klein-Nishina 微分截面')
         expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-compton-scattering.webp')
         self.enter('compton')
         page.get_by_role('checkbox', name='动画').uncheck()

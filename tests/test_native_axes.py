@@ -144,6 +144,7 @@ def test_products_declare_axes_independently_of_count_and_time_units():
         Axis("energy", "keV"),
         Axis("velocity", "mm/s"),
         Axis("time", "ns"),
+        Axis("time", "µs"),
     }
     for experiment in definitions.values():
         product = collect(experiment, (), seed=42)

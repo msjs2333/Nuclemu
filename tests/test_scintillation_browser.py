@@ -71,7 +71,6 @@ class ScintillationBrowserTests(unittest.TestCase):
         page = self.page
         card = page.locator('.course').filter(has=page.locator('[data-experiment=scintillation]'))
         expect(card.locator('h3')).to_have_text('闪烁探测器的 γ 射线测量')
-        expect(card.locator('.course-intro')).to_contain_text('铅吸收片')
         expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-gamma-scintillation.webp')
         self.enter('scintillation')
         self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})

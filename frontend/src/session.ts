@@ -1,5 +1,6 @@
 import {computed, onBeforeUnmount, onMounted, ref, shallowRef} from 'vue'
 import {api, ApiError, downloadExperiment, errorMessage, filePayload} from './api'
+import {documentLocation, findDocumentCourse} from './documentRoute'
 import type {Act, Catalog, Open, Page, State, Segment} from './types'
 
 type Snapshot = Omit<State, 'product' | 'counter_windows'> & (
@@ -180,8 +181,18 @@ export function useSession() {
     })
   }
   async function boot() {
-    const [menu, s] = await Promise.all([api<Catalog>('catalog'), api<Snapshot | null>('state')])
-    if (s) {
+    const requestedDocument = documentLocation().primary
+    const [menu, active] = await Promise.all([
+      api<Catalog>('catalog'),
+      requestedDocument ? null : api<Snapshot | null>('state'),
+    ])
+    const hasDocument = () => !!findDocumentCourse(menu, documentLocation().primary)
+    if (hasDocument()) {
+      catalog.value = menu
+      return
+    }
+    const s = requestedDocument ? await api<Snapshot | null>('state') : active
+    if (s && !hasDocument()) {
       const tab = pageName(location.hash.slice(1))
       if (history.state?.id !== s.id) history.replaceState(null, '', '/')
       enter(s, tab)

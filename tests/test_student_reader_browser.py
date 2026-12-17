@@ -37,14 +37,13 @@ class StudentReaderBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 1366)
         return body
 
-    def test_catalogue_intro_uses_student_source_and_reader_keeps_unsent_foil_draft(self):
-        for experiment in ('alpha', 'beta', 'counting', 'compton', 'rutherford', 'relativistic', 'scintillation'):
-            source = Path('docs', 'student', experiment + '.md').read_text(encoding='utf-8')
-            intro = re.split(r'## (?:实验)?简介与目的', source, maxsplit=1)[1].split('\n## ', 1)[0].strip()
-            intro = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', intro).replace('`', '').replace('*', '')
+    def test_catalogue_intro_is_brief_and_reader_keeps_unsent_foil_draft(self):
+        for experiment in ('alpha', 'beta', 'counting', 'compton', 'rutherford', 'relativistic', 'scintillation',
+                           'xray', 'mossbauer', 'activation', 'pals'):
             card = self.page.locator('article').filter(has=self.page.locator(f'[data-experiment={experiment}]'))
             actual = card.locator('.course-intro').inner_text()
-            self.assertEqual(' '.join(actual.split()), ' '.join(intro.split()))
+            self.assertTrue(30 <= sum(not char.isspace() for char in actual) <= 70, (experiment, actual))
+            self.assertTrue(1 <= len(re.findall(r'[。！？]', actual)) <= 2)
             self.assertNotIn('教师', actual)
             self.assertNotIn('golden', actual)
         self.enter('beta')

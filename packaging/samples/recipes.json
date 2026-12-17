@@ -163,6 +163,30 @@
         "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 10, "lab_start_s": 125, "window_counts": [856, 669, 581, 490, 421, 349]}
       }
     },
+    "MUON": {
+      "course": "muon",
+      "settings": [],
+      "outputs": ["muon_time", "muon_angles"],
+      "devices": {
+        "time_mca": {"kind": "spectrum", "channels": 512, "axis": {"quantity": "time", "unit": "µs"}, "window_s": 1, "window_counts": [45, 44, 57]},
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 10, "window_counts": [346]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 511],
+        "experiment": "muon",
+        "device": "time_mca",
+        "channels": 512,
+        "channel1": 61.55602988260406,
+        "value1": 2.0,
+        "channel2": 261.5811088295688,
+        "value2": 10.0,
+        "quantity": "time",
+        "unit": "µs",
+        "conditions": {}
+      }
+    },
     "PALS": {
       "course": "pals",
       "settings": ["source_mode=1", "start_half_width_kev=80", "stop_half_width_kev=45"],

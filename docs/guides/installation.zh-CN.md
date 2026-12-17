@@ -2,13 +2,13 @@
 
 [English](installation.md)
 
-本页说明的 Windows、macOS 和 Linux 桌面包面向 0.3.4 版本。使用时，请选择与操作系统、架构相符的包，并查看其验证记录和平台限制。
+本页说明的 Windows、macOS 和 Linux 桌面包面向 0.4.0 版本。使用时，请选择与操作系统、架构相符的包，并查看其验证记录和平台限制。
 
 桌面包包含运行时、实验和工作台资源，课机只需已有桌面浏览器，无须另装 Python 或 Node.js。安装后，工作台可断网在本机运行。
 
 ## Windows
 
-安装包为 `Nuclemu-0.3.4-windows-x64-setup.exe`，尚未作发布者签名。运行后选择安装范围：默认仅当前用户，也可用管理员权限为所有用户安装。安装后从开始菜单打开 **Nuclemu**；CLI 为安装目录中的 `nuclemu.exe`。
+安装包为 `Nuclemu-0.4.0-windows-x64-setup.exe`，尚未作发布者签名。运行后选择安装范围：默认仅当前用户，也可用管理员权限为所有用户安装。安装后从开始菜单打开 **Nuclemu**；CLI 为安装目录中的 `nuclemu.exe`。
 
 升级前保存实验，关闭启动器和终端服务，再运行新安装程序，沿用已有安装范围。卸载时从 Windows 的“已安装的应用”中找到 Nuclemu。若提示程序仍在运行，先完成保存并关闭，再重试；安装程序不会替你结束正在进行的实验。
 
@@ -18,7 +18,7 @@ Windows 安装器的系统门槛为 Windows 8.1，依据随包 Python 3.12 的�
 
 ## macOS
 
-Intel 包名为 `Nuclemu-0.3.4-macos-x86_64.dmg`，Apple Silicon 为 `Nuclemu-0.3.4-macos-arm64.dmg`。打开对应 DMG，将 `Nuclemu.app` 拖入 Applications，再从 Applications 启动。升级前关闭启动器，再用新应用替换旧应用；卸载时移除 Applications 中的 `Nuclemu.app`，保留自己的实验文件。
+Intel 包名为 `Nuclemu-0.4.0-macos-x86_64.dmg`，Apple Silicon 为 `Nuclemu-0.4.0-macos-arm64.dmg`。打开对应 DMG，将 `Nuclemu.app` 拖入 Applications，再从 Applications 启动。升级前关闭启动器，再用新应用替换旧应用；卸载时移除 Applications 中的 `Nuclemu.app`，保留自己的实验文件。
 
 应用内的 CLI 路径为：
 
@@ -30,12 +30,12 @@ Intel 预发布包已在 macOS 15.7.9、arm64 预发布包已在 macOS 15.8.2 �
 
 ## Linux
 
-Linux 包以 Debian 12、amd64、glibc 2.36 为基线，文件名为 `nuclemu_0.3.4-1_amd64.deb` 和 `nuclemu-0.3.4-1-linux-amd64.tar.gz`。便携 CLI 已在断网、无系统 Python 或 Node.js 的最小容器中通过非 root 检查。Debian 包修订0→1覆盖、Xvfb 下的菜单入口、卸载后保留偏好与实验文件，以及移动便携目录后重开 Windows 两份实验样本，则在另一带测试驱动的断网 Debian 容器中验证。范围限于 Debian 12 amd64，其他发行版待验，详见[交付记录](../release/desktop-release-delivery.md)。
+Linux 包以 Debian 12、amd64、glibc 2.36 为基线，文件名为 `nuclemu_0.4.0-1_amd64.deb` 和 `nuclemu-0.4.0-1-linux-amd64.tar.gz`。便携 CLI 已在断网、无系统 Python 或 Node.js 的最小容器中通过非 root 检查。Debian 包修订0→1覆盖、Xvfb 下的菜单入口、卸载后保留偏好与实验文件，以及移动便携目录后重开 Windows 两份实验样本，则在另一带测试驱动的断网 Debian 容器中验证。范围限于 Debian 12 amd64，其他发行版待验，详见[交付记录](../release/desktop-release-delivery.md)。
 
 在 `.deb` 所在目录执行安装或升级：
 
 ```sh
-sudo dpkg -i ./nuclemu_0.3.4-1_amd64.deb
+sudo dpkg -i ./nuclemu_0.4.0-1_amd64.deb
 ```
 
 从应用菜单打开 Nuclemu，或运行 `nuclemu-desktop`。已在 Xvfb、Openbox 虚拟 X11 容器中独立核对安装包从桌面菜单启动，并自动在默认 Firefox ESR 153.7.0 中打开工作台；实体桌面与 Wayland 会话仍待验。终端命令为 `nuclemu`，例如 `nuclemu serve --no-gui`。程序运行时位于 `/opt/nuclemu`。关闭 Nuclemu 后，可卸载程序包：
@@ -44,7 +44,7 @@ sudo dpkg -i ./nuclemu_0.3.4-1_amd64.deb
 sudo dpkg -r nuclemu
 ```
 
-压缩包可完整解压到用户可写目录，在其中的 `nuclemu-0.3.4` 目录运行 `./nuclemu-desktop` 或 `./nuclemu serve --no-gui`，保留同级的 `_internal`。目录包无需管理员账户；升级时解压到新目录，卸载时先关闭服务，再移除该程序目录。
+压缩包可完整解压到用户可写目录，在其中的 `nuclemu-0.4.0` 目录运行 `./nuclemu-desktop` 或 `./nuclemu serve --no-gui`，保留同级的 `_internal`。目录包无需管理员账户；升级时解压到新目录，卸载时先关闭服务，再移除该程序目录。
 
 两种格式均需系统已有 `libc6 >= 2.36`、`libx11-6`、`libxext6`、`libxft2`、`libxrender1`、`libfontconfig1`、`libfreetype6`、`libexpat1`、`zlib1g`。桌面使用还需 X11 或 XWayland、字体和浏览器，建议准备 `xdg-utils` 及中文字体。断网部署前，由管理员备齐这些组件；包内携带 Python 和 Tk，但不携带 glibc。详见[Linux 包说明](../../packaging/linux/README.md)。
 

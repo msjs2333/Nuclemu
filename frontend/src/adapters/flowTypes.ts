@@ -39,8 +39,14 @@ export interface Coincidence {
   arms: {id: 'start' | 'stop'; entrance: Point; outlet: Point}[]
   readoutPorts: Record<string, Point>
 }
+export interface MuonBench {
+  kind: 'muon-bench'
+  mode: number
+  zenith: number
+  readoutPorts: Record<string, Point>
+}
 export interface Scene {
-  plane: Bench | Rotary | Magnet | Coincidence | ActivationBench
+  plane: Bench | Rotary | Magnet | Coincidence | ActivationBench | MuonBench
   particle: Particle
   loaded: boolean
   direct: boolean

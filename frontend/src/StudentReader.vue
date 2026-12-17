@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed, nextTick, ref} from 'vue'
 import MarkdownBody from './MarkdownBody.vue'
-import {studentMarkdown, studentSections} from './studentMaterials'
+import {markdownSections, parseMarkdown} from './markdown'
+import {studentMarkdown} from './studentMaterials'
 import type {Course} from './types'
 
 const props = defineProps<{course: Course; status?: string}>()
@@ -9,7 +10,8 @@ const dialog = ref<HTMLDialogElement>()
 const closeButton = ref<HTMLButtonElement>()
 let returnFocus: HTMLElement | null = null
 const source = computed(() => studentMarkdown(props.course))
-const sections = computed(() => studentSections(source.value))
+const blocks = computed(() => parseMarkdown(source.value))
+const sections = computed(() => markdownSections(blocks.value))
 async function open() {
   if (dialog.value?.open) return
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -36,7 +38,7 @@ defineExpose({open, close})
         <button v-for="section in sections" :key="section.id" type="button" @click="jump(section.id)">{{ section.title }}</button>
       </nav>
       <article id="student-reader-body" class="reader-body">
-        <MarkdownBody v-if="source" :source="source"/>
+        <MarkdownBody v-if="source" :blocks="blocks"/>
         <p v-else>这门课程暂无学生资料。</p>
       </article>
     </div>

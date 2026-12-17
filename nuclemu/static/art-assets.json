@@ -4,7 +4,7 @@
   "license_file": "LICENSE",
   "documentation": "docs/art/art-assets.md",
   "contributor_guide": "docs/art/art-contributing.md",
-  "status": "Eleven course covers and eight apparatus assets. Item review notes describe the original exports.",
+  "status": "Twelve course covers and eight apparatus assets. Item review notes describe the original exports.",
   "exported_utc": "2026-11-12T17:08:17Z",
   "coordinate_system": {
     "origin": "top-left",
@@ -854,7 +854,59 @@
         "crop": "whole image"
       },
       "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-cosmic-ray-muons",
+      "revision": 1,
+      "path": "nuclemu/static/cover-cosmic-ray-muons.webp",
+      "role": "course-cover",
+      "intended_topic": "Cosmic-ray muon lifetime and angular distribution",
+      "course_id": "muon",
+      "size_px": [
+        960,
+        600
+      ],
+      "width": 960,
+      "height": 600,
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 343920,
+      "sha256": "40e69615257e7a6b2b6f979791415b2e36d27707d76ee39b34e1f4e48a85be96",
+      "transparent": false,
+      "exported_utc": "2026-12-17T11:26:07Z",
+      "description": "One cosmic-ray muon passes diagonally down through two parallel scintillator paddles. A flash in each paddle marks a coincidence. Qualitative illustration, not to scale.",
+      "alt": "One cosmic-ray muon passes diagonally down through two parallel scintillator paddles. A flash in each paddle marks a coincidence. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in image generation tool with a revision to widen the visible paddle faces. Pillow lossless WebP export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-gamma-scintillation.webp",
+          "role": "scintillator material, lighting and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-positron-annihilation-lifetime.webp",
+          "role": "matched scintillators and local flashes"
+        },
+        {
+          "path": "nuclemu/static/cover-rutherford-scattering.webp",
+          "role": "straight particle tracks"
+        }
+      ],
+      "sources": [
+        "https://courses.washington.edu/phys433/muon_counting/counting_telescope_F21.pdf",
+        "https://pdg.lbl.gov/2021/reviews/rpp2021-rev-cosmic-rays.pdf#page=8"
+      ],
+      "limitations": [
+        "The two flashes represent one through-going muon. The separate stopping and decay measurement is omitted.",
+        "The telescope points towards the incoming direction. Its zenith angle is measured from the upward vertical.",
+        "The perspective, track and flashes give no calibrated angle, acceptance, rate, flux, transit time or lifetime."
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
     }
   ],
-  "updated_utc": "2026-12-17T04:59:28Z"
+  "updated_utc": "2026-12-17T11:26:07Z"
 }

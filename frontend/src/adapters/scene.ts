@@ -140,6 +140,23 @@ export function magnetic(mode: number, radiusCm: number, field: number): Scene {
     }, ['mca'], label)
 }
 
+export function muonBench(mode: number, zenith: number): Scene {
+  const parts = {
+    stop_detector: body(170, 154, 146, 100, 235),
+    timing: body(500, 154, 160, 76, 227),
+    time_mca: body(812, 154, 174, 128, 240),
+    telescope: body(310, 401, 172, 174, 535),
+    counter: body(812, 401, 174, 128, 487),
+  }
+  return {
+    plane: {kind: 'muon-bench', mode, zenith,
+      readoutPorts: {time_mca: {x: 580, y: 154}, counter: {x: 446, y: 401}}},
+    parts, readouts: [], particle: 'pulse', loaded: mode === 0, direct: false,
+    window: parts.stop_detector, entrance: parts.timing, outlet: parts.timing,
+    label: '停止闪烁探测器与独立双层符合望远镜',
+  }
+}
+
 export function coincidence(mode: number, sample: number): Scene {
   const origin = {x: 135, y: 289}
   const detector = (y: number, labelY: number) => {
