@@ -161,6 +161,7 @@ class WebLab:
 
     def mark_saved(self):
         self._saved_settings = self.settings()
+        self._saved_physical_progress = self.work.session.physical_progress
         self._saved_analysis = deepcopy(self.analysis)
         self._saved_references = deepcopy(self.saved_analysis)
         self._saved_unresolved = deepcopy(self.portable_unresolved)
@@ -187,6 +188,7 @@ class WebLab:
                               or self.saved_analysis != self._saved_references
                               or self.portable_unresolved != self._saved_unresolved),
                     settings=self.settings() != self._saved_settings,
+                    physical_progress=w.session.physical_progress != self._saved_physical_progress,
                     active_exposure=dict(devices=active) if active else None,
                     cached_items=len(snapshots) + len(saved_calibrations))
 

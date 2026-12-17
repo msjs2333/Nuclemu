@@ -109,7 +109,8 @@ class Workbench:
         self.current = None
         self.paused = False
         self.speed = 1.0
-        self.switch(next(iter(self.definitions)))
+        initial = "alpha" if definitions is None and "alpha" in self.definitions else next(iter(self.definitions))
+        self.switch(initial)
 
     @property
     def lab(self):

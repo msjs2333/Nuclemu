@@ -39,7 +39,11 @@ def calibration_coordinate(calibration, channel):
 def run_sample(invoke, name, recipe, manifest, output):
     course = recipe['course']
     settings = [value for setting in recipe['settings'] for value in ('--set', setting)]
-    arguments = ['run', course, *settings, '--seed', manifest['seed'], '--duration', recipe['duration_s']]
+    arguments = ['run', course, *settings, '--seed', manifest['seed']]
+    if 'steps' in recipe:
+        arguments.extend(value for step in recipe['steps'] for value in ('--step', step))
+    else:
+        arguments.extend(('--duration', recipe['duration_s']))
     for signal in recipe['outputs']:
         arguments.extend(('--enable-output', signal))
     for device, expected in recipe['devices'].items():
@@ -135,6 +139,10 @@ def check_windows(windows, expected, duration, label):
         assert isclose(row['window_s'], preset), (label, row)
         assert row['complete'] is (start + preset <= duration), (label, row)
         assert len(row['counts']) == expected['channels'], (label, row)
+        if 'lab_start_s' in expected:
+            origin = expected['lab_start_s']
+            assert isclose(row['parts'][0]['start_s'], origin + start), (label, row)
+            assert isclose(row['parts'][-1]['end_s'], origin + end), (label, row)
 
 
 def inspect_sample(invoke, source, name, recipe, manifest, output):

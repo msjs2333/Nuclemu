@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {nextTick, ref} from 'vue'
 import {api, filePayload} from './api'
-import {fmt} from './display'
+import {fmt, quantityLabel} from './display'
 import {counterWindowName, deviceName} from './instrumentBindings'
 import type {Act, Axis, Course, State} from './types'
 const props = defineProps<{session: string; course: Course; act: Act}>()
@@ -16,7 +16,7 @@ function choiceLabel(choice: Choice) {
     ? deviceName(props.course, device) : '测量仪器'
   if (choice.kind === 'calibration') {
     const {quantity, unit} = choice.axis
-    return `${choice.title} · ${name(choice.device)} · ${quantity === 'energy' ? '能量' : quantity}刻度 (${unit})`
+    return `${choice.title} · ${name(choice.device)} · ${quantityLabel(quantity)}刻度 (${unit})`
   }
   if (choice.group) {
     const members = choice.group.members.map(device => {

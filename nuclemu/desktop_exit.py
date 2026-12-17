@@ -36,8 +36,12 @@ class ExitWindow:
         self.heading = tk.Label(self.body, text='关闭前是否保存实验？',
             font=self.fonts['brand'], foreground=INK, background='white', anchor='w')
         self.heading.grid(row=0, sticky='ew')
-        text = ('当前未保存的读数不会随文件带走。\n要保留这些读数，请取消后在仪器上保存。'
-                if context.has_uncached else '')
+        notes = []
+        if context.has_uncached:
+            notes.append('当前未保存的读数不会随文件带走。\n要保留这些读数，请取消后在仪器上保存。')
+        if context.physical_progress:
+            notes.append('尚有未保存的样品进度。保存整场实验可保留当前进度。')
+        text = '\n'.join(notes)
         self.description = tk.Label(self.body, text=text, font=self.fonts['body'],
             foreground=MUTED, background='white', justify='left', anchor='w')
         self.description.grid(row=1, sticky='ew')

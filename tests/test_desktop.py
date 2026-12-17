@@ -177,7 +177,7 @@ class DesktopTkTests(unittest.TestCase):
             window.show_settings()
             check(window.settings_window)
             window.settings_window.cancel()
-            closing = ExitWindow(window, SimpleNamespace(has_uncached=True))
+            closing = ExitWindow(window, SimpleNamespace(has_uncached=True, physical_progress=False))
             check(closing)
             closing.destroy()
             existing = StartupWindow(window, [SimpleNamespace(paths=(), url=window.url)])
@@ -193,7 +193,7 @@ class DesktopTkTests(unittest.TestCase):
             self.until(lambda: window.url is not None)
         with urlopen(window.url + 'api/catalog', timeout=3) as response:
             self.assertEqual({c['id'] for c in json.load(response)['experiments']},
-                             {'alpha', 'beta', 'compton', 'counting', 'mossbauer', 'relativistic',
+                             {'activation', 'alpha', 'beta', 'compton', 'counting', 'mossbauer', 'pals', 'relativistic',
                               'rutherford', 'scintillation', 'xray'})
         window.copy_button.invoke()
         self.assertEqual(self.root.clipboard_get(), window.url)

@@ -25,6 +25,10 @@ const measurementLoader = ref<InstanceType<typeof MeasurementLoader>>()
 function requestMeasurementLoad(device: string, source: 'cache' | 'file') { measurementLoader.value?.open(device, source) }
 const title = ref<HTMLHeadingElement>()
 const kind = computed(() => state.value?.definition.devices.find(d => d.id === state.value?.device)?.kind)
+function toggleWorldClock() {
+  const current = state.value
+  if (current) report(() => act('pause', {paused: !current.paused}))
+}
 const readingStatus = computed(() => {
   const s = state.value
   if (!s?.any_running) return undefined
@@ -116,9 +120,14 @@ function chooseExperiment() { commands.value?.close(); experimentFile.value?.cli
             <div class="menu-fields clock-settings">
               <label>仿真倍率 <select id="speed" :value="state.speed" @change="report(() => act('speed', {speed: Number(inputValue($event))}))">
                 <option v-for="n in [0.25, 1, 2, 5, 10, 60]" :key="n" :value="n">{{ n }}×</option></select></label>
+              <button v-if="state.definition.id === 'activation'" id="pause-world" :disabled="state.frozen"
+                @click="toggleWorldClock">{{ state.paused ? '恢复仿真' : '暂停仿真' }}</button>
             </div>
           </template>
         </CommandBar>
+        <span v-if="state.definition.id === 'activation'" id="lab-clock">
+          实验室时刻 {{ fmt(state.time_s) }} s{{ state.paused ? ' · 已暂停' : '' }}
+        </span>
 
       </header>
       <nav class="lab-rail" aria-label="实验工作区"><button v-for="tab in tabs" :key="tab.id" :data-page="tab.id"
@@ -132,7 +141,8 @@ function chooseExperiment() { commands.value?.close(); experimentFile.value?.cli
       <p v-if="state.portable_loaded && (state.selected_item_id || state.selected !== null)" id="portable-view" class="notice">正在查看文件中已保存的读数。仪器当前门关闭，开始后建立新的测量轮次。</p>
       <p v-if="state.portable_unresolved && Object.keys(state.portable_unresolved).length" class="notice">部分分析引用未对应完整保存的读数。请选择已保存的记录核对工况。</p>
       <SetupPage v-show="page === 'setup'" :course="state.definition" :settings="state.settings" :act="act"
-        :particle-flow="state.particle_flow" :output-enabled="state.output_enabled" :gates="state.gates" @device="toDevice" @notice="message = $event"/>
+        :particle-flow="state.particle_flow" :output-enabled="state.output_enabled" :gates="state.gates"
+        :world-paused="state.definition.id === 'activation' && state.paused" @device="toDevice" @notice="message = $event"/>
       <InstrumentPage ref="instruments" v-show="page === 'instrument'" :active="page === 'instrument'" :state="state" :act="act" @task="fn => { message = ''; report(fn) }"
         @load-measurement="requestMeasurementLoad"/>
       <RecordsPage v-show="page === 'records'" :session="state.id" :course="state.definition"
@@ -150,6 +160,7 @@ function chooseExperiment() { commands.value?.close(); experimentFile.value?.cli
   <dialog id="confirm" ref="dialog" aria-labelledby="exit-title" @cancel.prevent="report(cancelExit)">
     <h2 id="exit-title">{{ replacing ? '载入前是否保存实验？' : '退出前是否保存实验？' }}</h2>
     <p v-if="!exitDownloadStarted && hasUncachedReadings" id="exit-message">尚有未保存的测量读数。</p>
+    <p v-if="!exitDownloadStarted && state?.unsaved.physical_progress">尚有未保存的样品进度。保存整场实验可保留当前进度。</p>
     <p v-if="exitDownloadStarted" id="exit-download-status">请确认文件已保存，再{{ replacing ? '载入' : '退出' }}。</p>
     <p id="exit-error" role="alert" :hidden="!error">{{ error }}</p>
     <div class="dialog-actions">

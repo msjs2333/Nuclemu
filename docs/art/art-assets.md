@@ -1,6 +1,6 @@
 # Scientific artwork assets
 
-This collection supplies seven course covers, a dual-window counter and seven transparent apparatus parts. They are review-ready assets. Application bindings are delivered and checked separately from the artwork change.
+This collection indexes eleven course covers, a dual-window counter and seven transparent apparatus parts (nineteen WebP assets in total). This document records exported artwork metadata, provenance, physical scope and visual checks; application bindings and live UI acceptance are tracked separately from the artwork index.
 
 | File | Role | Dimensions | Transparency |
 |---|---|---|---|
@@ -11,6 +11,10 @@ This collection supplies seven course covers, a dual-window counter and seven tr
 | [cover-rutherford-scattering.webp](../../nuclemu/static/cover-rutherford-scattering.webp) | Rutherford scattering in gold | 960 × 600 | Opaque |
 | [cover-relativistic-electrons.webp](../../nuclemu/static/cover-relativistic-electrons.webp) | Magnetic deflection of a relativistic electron | 960 × 600 | Opaque |
 | [cover-gamma-scintillation.webp](../../nuclemu/static/cover-gamma-scintillation.webp) | Gamma attenuation and scintillation | 960 × 600 | Opaque |
+| [cover-mossbauer-spectroscopy.webp](../../nuclemu/static/cover-mossbauer-spectroscopy.webp) | Mössbauer transmission spectroscopy | 960 × 600 | Opaque |
+| [cover-xray-spectroscopy.webp](../../nuclemu/static/cover-xray-spectroscopy.webp) | X-ray spectroscopy and attenuation | 960 × 600 | Opaque |
+| [cover-activation-half-life.webp](../../nuclemu/static/cover-activation-half-life.webp) | Silver activation and half-life | 960 × 600 | Opaque |
+| [cover-positron-annihilation-lifetime.webp](../../nuclemu/static/cover-positron-annihilation-lifetime.webp) | Positron annihilation lifetime spectroscopy | 960 × 600 | Opaque |
 | [rig-counter-dual.webp](../../nuclemu/static/rig-counter-dual.webp) | One counter with A/B windows | 426 × 480 | RGBA |
 | [part-source-side.webp](../../nuclemu/static/part-source-side.webp) | Loaded source holder, side | 256 × 232 | RGBA |
 | [part-source-empty-side.webp](../../nuclemu/static/part-source-empty-side.webp) | Empty source holder, side | 256 × 232 | RGBA |
@@ -80,6 +84,38 @@ The wave count illustrates a reduction in flux without specifying a transmission
 
 Suggested accessible description: “Fewer gamma waves emerge from a dark lead slab. A transmitted wave reaches a crystal that flashes blue-white inside. Qualitative illustration, not to scale.”
 
+## Mössbauer transmission spectroscopy
+
+An amber source disc oscillates back and forth along the beam axis to modulate the γ-ray energy by the Doppler shift. Incoming warm-gold wave packets meet a packed layer of metallic spheres representing iron nuclei; resonant nuclear absorption leaves fewer transmitted photons reaching the bare circular detector surface on the right. See the [MIT Junior Lab Mössbauer spectroscopy guide](https://web.mit.edu/shawest/Public/jlab/Mossbauer/labguide.pdf).
+
+The horizontal arrows indicate axial motion, while the surrounding oval gives no trajectory or speed scale. The spheres suggest solid iron without specifying a crystal plane, lattice constant or atomic spacing. The glows at the absorber and detector mark interactions; they give no light yield, line position, line depth or transmission fraction.
+
+Suggested accessible description: “An amber source moves back and forth along the beam. Iron nuclei absorb resonant gamma rays, so fewer reach the detector. Qualitative illustration, not to scale.”
+
+## X-ray spectroscopy and attenuation
+
+Cyan-white wave packets representing characteristic Mo Kα X-rays strike a thin brushed-silver aluminium foil from the left, and fewer uncollided photons continue to a bare circular silicon detector surface. For attenuation definitions and aluminium mass attenuation coefficients, see [NIST X-ray Mass Attenuation Coefficients, Section 2](https://physics.nist.gov/PhysRefData/XrayMassCoef/chap2.html) and the [NIST aluminium attenuation table](https://physics.nist.gov/PhysRefData/XrayMassCoef/ElemTab/z13.html).
+
+Only one characteristic X-ray line is illustrated; the continuous spectrum and other lines are omitted. The wave spacing and packet counts give no calibrated photon energy or transmission fraction. Foil thickness and detector geometry are schematic, and the glints carry no spectroscopic information.
+
+Suggested accessible description: “Mo Kα X-rays pass through thin aluminium foil, reducing the beam intensity. Transmitted X-rays reach a silicon detector. Qualitative illustration, not to scale.”
+
+## Silver activation and half-life
+
+The arrow connects two views of the same silver foil. At the irradiation station on the left, silver nuclei capture neutrons, shown in gold. Radioactive nuclei form and decay during irradiation. Once the foil leaves the neutron field, production stops and decay continues, including during the transfer. See the [University of Iowa silver half-life demonstration](https://instructional-resources.physics.uiowa.edu/7d1033-half-life-silver-no-longer-available) and the [NNDC evaluation of silver-108, p. 1](https://www.nndc.bnl.gov/ensnds/108/Ag/adopted.pdf).
+
+On the right, the coral spheres represent electrons from beta-minus decay. The disc marks the sensitive region of a Geiger–Müller counter. Its glint indicates a detection. Only selected emissions are shown. The particles and their trails give no reaction yield, count rate, trajectory or half-life. Measuring the decay requires repeated counts over time.
+
+Suggested accessible description: “Gold neutron symbols approach silver foil. An arrow shows the same foil moving to a Geiger counter, where coral spheres represent emitted electrons. Qualitative illustration, not to scale.”
+
+## Positron annihilation lifetime spectroscopy
+
+Two sample pieces surround one sodium-22 source. The closely spaced cyan wave crests on the left represent the higher-energy prompt gamma ray that starts the timing interval. On the right, the gold wave represents one photon from the subsequent annihilation of the positron with an electron in the sample. Its detection stops the interval. The other annihilation photon is omitted. See [Marmara University’s explanation of start and stop signals](https://positron-fzk-fen.marmara.edu.tr/en/right-menu/general-information/positron-annihilation-lifetime-spectroscopy) and [NIST’s description of a lifetime spectrometer](https://www.nist.gov/laboratories/tools-instruments/positron-annihilation-lifetime-spectrometer).
+
+Each blue crystal represents the scintillator in one fast detector. The shared point locates the source and sample at the scale of the apparatus. It combines two emission times and leaves the positron’s microscopic travel unresolved. The V shape keeps the two arms distinct. The opening angle, wave spacing and flashes carry no calibrated geometry, energy or timing information.
+
+Suggested accessible description: “A prompt gamma ray reaches the left scintillator. One later annihilation photon reaches the right scintillator from the same sample assembly. Qualitative illustration, not to scale.”
+
 ## One counter, two windows
 
 The cutout depicts a fictional teaching instrument: one enclosure, one front panel and two equally prominent blank display windows, A at left and B at right. It does not document a commercial model, real-world dimensions, electrical wiring, input topology or implemented control functions. Its unmarked knobs are visual structure. Dynamic readings and operating controls must be supplied by a subsequent interface implementation.
@@ -138,22 +174,22 @@ For a common beam height above the rail, scale each side view uniformly by the d
 
 ## Creation, sources and license scope
 
-The alpha and beta covers and the counter were made with OpenAI's built-in ImageGen tool in November 2026 and exported as lossless WebP with Pillow. The alpha cover was generated and revised; the beta cover used the alpha cover only as a lighting, material and palette reference. The counter was generated and revised using the existing project counter as its visual input. The five additional covers were made in December 2026 with the same built-in tool and exported with Pillow. Their only visual references were the two project covers, which supplied the palette, lighting, material finish and particle conventions. The tool did not supply an exact public model identifier or reproducible seed, so neither is asserted here.
+The alpha and beta covers and the counter were made with OpenAI's built-in ImageGen tool in November 2026 and exported as lossless WebP with Pillow. The alpha cover was generated and revised; the beta cover used the alpha cover only as a lighting, material and palette reference. The counter was generated and revised using the existing project counter as its visual input. The nine subsequent covers—five core covers and the Mössbauer and X-ray covers on 15 December 2026, followed by the silver activation and positron annihilation lifetime covers on 17 December 2026—were made with the built-in image generation tool (with targeted revisions to the Mössbauer source-motion indicator and the silver activation particle trails and spacing) and exported as lossless WebP with Pillow. Their only visual references were existing project covers, which supplied the palette, lighting, material finish, foils, wave packets and detector conventions. The tool did not supply an exact public model identifier or reproducible seed, so neither is asserted here.
 
 The apparatus parts were generated and revised in December 2026 with built-in ImageGen. The project’s source, foil holder, probe and readout cutouts guided the finishes. Each top view used its side view as a reference. Pillow exports removed faint background pixels and registered the views. Each empty source uses the generated recess from its own view with the loaded holder’s silhouette. No commercial model or physical dimensions are specified.
 
 The scientific webpages above were consulted for facts, not used as image inputs. No image or diagram from those sources is reproduced in these assets. The counter's only visual input was the already tracked project counter image.
 
-These additions are supplied under the repository's [GNU GPL version 3 license](../../LICENSE). This note does not claim exclusive human authorship or make a determination about the copyright status of AI-generated content. Retain the repository license and this provenance note when redistributing these files. Other repository assets keep their existing notices; these fifteen files do not establish provenance for the entire asset collection.
+These additions are supplied under the repository's [GNU GPL version 3 license](../../LICENSE). This note does not claim exclusive human authorship or make a determination about the copyright status of AI-generated content. Retain the repository license and this provenance note when redistributing these files. Other repository assets keep their existing notices; these nineteen files do not establish provenance for the entire asset collection.
 
 ## Checks performed
 
-Decoded exports match the sizes above. All seven covers are opaque. All fifteen WebP files use lossless encoding and match the byte counts and SHA-256 hashes in the index. None contains an EXIF, XMP or ICC chunk. The counter has alpha values from 0 to 255, all four outer image borders fully transparent, and one connected opaque-body component at alpha greater than 180/255. Four-background composites were visually checked for edge halos and background rectangles.
+Decoded exports match the sizes above. All eleven covers are opaque (`960 × 600` RGB). All nineteen WebP files use lossless encoding (`VP8L`) and match the byte counts and SHA-256 hashes in the index. None contains an EXIF, XMP or ICC chunk. The counter has alpha values from 0 to 255, all four outer image borders fully transparent, and one connected opaque-body component at alpha greater than 180/255. Four-background composites were visually checked for edge halos and background rectangles.
 
-The alpha cover was inspected at 240 × 150, 320 × 200 and 384 × 240; the four-sphere particle remains distinguishable from the material. The beta cover was inspected at 240 × 150, 306 × 191 and 320 × 200; the aluminium sheets, single-particle symbols and sparser transmitted population remain distinguishable. The counter was inspected at 160 × 180 and 213 × 240; both windows and A/B remain distinguishable. A common-baseline comparison with the existing counter, MCA and detector was inspected for material and camera consistency. These are asset checks, not UI-integration acceptance or an independent scientific approval.
+The alpha cover was inspected at 240 × 150, 320 × 200 and 384 × 240; the four-sphere particle remains distinguishable from the material. The beta cover was inspected at 240 × 150, 306 × 191 and 320 × 200; the aluminium sheets, single-particle symbols and sparser transmitted population remain distinguishable. The counter was inspected at 160 × 180 and 213 × 240; both windows and A/B remain distinguishable. A common-baseline comparison with the existing counter, MCA and detector was inspected for material and camera consistency. These checks validate exported artwork properties rather than live UI-integration acceptance.
 
-All seven covers were compared in four-column contact sheets at 240 × 150 and 320 × 200. The five new covers keep their principal subjects inside an 8% margin. At the smaller size, the individual arrivals, change in wave spacing, deflected four-sphere cluster, single-electron arc and flash inside the crystal remain distinguishable. Keep the complete 16:10 frames visible. Independent review and desktop integration checks remain open for these additions.
+All eleven covers were compared in four-column contact sheets at 240 × 150 (`996 × 474` px) and 320 × 200 (`1316 × 624` px), with each tile matching the Lanczos-resampled cover pixel-for-pixel. The nine December 2026 covers keep their principal subjects inside an 8% margin and align in lighting, palette and surface finish across the family. At the smaller 240 × 150 size, the individual arrivals, change in wave spacing, deflected four-sphere cluster, single-electron arc, crystal flash, oscillating Mössbauer source and iron spheres, attenuated cyan X-ray beam, gold neutrons with foil-transfer arrow and coral beta electrons, and dual PALS scintillator crystals with shared sandwich origin and contrasting cyan/gold crest spacing all remain distinguishable. Keep the complete 16:10 frames visible. Independent visual, schematic and export review has been completed for the silver activation and positron annihilation lifetime covers and the eleven-cover grid; frontend wiring and desktop UI acceptance for individual courses are tracked separately by the application integration and release checks.
 
 The seven parts have alpha values from 0 to 255, fully transparent outer borders and one connected body each at alpha greater than 180. White, light grey (`#f7f9fa`), dark grey and checkerboard composites showed no visible fringe or background rectangle. The complete slot rectangle has zero alpha. The loaded and empty source in each view have identical alpha channels and differ only at the collar.
 
-Side and top views were compared alongside the project MCA, counter, source and silicon detector. A separate layout check aligned the three side views on a common rail and beam axis. The top detector was also inspected at 10°, 45°, 90° and 135°. These checks cover the exported artwork. Independent review and live interface checks remain separate.
+Side and top views were compared alongside the project MCA, counter, source and silicon detector. A separate layout check aligned the three side views on a common rail and beam axis. The top detector was also inspected at 10°, 45°, 90° and 135°. These checks cover the exported artwork; live interface and desktop layout checks remain separate.

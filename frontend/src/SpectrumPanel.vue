@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {linearScale, pointerChannels, drawSpectrum, spectrumExtent} from '/draw.js'
-import {exposure, fmt, segmentName} from './display'
+import {exposure, fmt, quantityLabel, segmentName} from './display'
 import {errorMessage} from './api'
 import type {Act, Calibration, CalibrationContext, Course, Device, Segment, Series, State} from './types'
 const props = defineProps<{
@@ -35,8 +35,6 @@ function selectSpectrum(event: Event, reference = false) {
     instrumentAction('analysis', value.startsWith('segment:') ? {reference: Number(value.slice(8)), reference_item_id: null} : {reference_item_id: value || null})
   } else instrumentAction('select', value.startsWith('segment:') ? {index: Number(value.slice(8))} : value ? {item_id: value} : {index: null})
 }
-const quantityLabels: ReadonlyMap<string, string> = new Map([['energy', '能量'], ['velocity', '速度']])
-function quantityLabel(quantity: string) { return quantityLabels.get(quantity) ?? quantity }
 const axisLabel = computed(() => props.device.axis ? quantityLabel(props.device.axis.quantity) + ' / ' + props.device.axis.unit : '')
 const calibrationFields = computed(() => {
   const axis = props.device.axis!

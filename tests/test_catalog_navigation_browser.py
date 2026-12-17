@@ -17,17 +17,18 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
     enter = fixtures.CatalogRecordsBrowserTests.enter
     screenshot = fixtures.CatalogRecordsBrowserTests.screenshot
 
-    def test_nine_physics_covers_are_complete_and_uncropped(self):
+    def test_eleven_physics_covers_are_complete_and_uncropped(self):
         page = self.page
         self.server.app.definitions = discover()
         page.reload()
         self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})
         covers = page.locator('.course .illustration > img')
-        expect(covers).to_have_count(9)
+        expect(covers).to_have_count(11)
         expect(page.locator('.course-caption')).to_have_count(0)
         self.assertNotIn('跨尺度定性示意，非按比例', page.locator('#catalog').inner_text())
-        for course, topic in [('alpha', 'alpha-energy-loss'), ('beta', 'beta-absorption'),
-                              ('mossbauer', 'mossbauer-spectroscopy'), ('xray', 'xray-spectroscopy')]:
+        for course, topic in [('activation', 'activation-half-life'), ('alpha', 'alpha-energy-loss'), ('beta', 'beta-absorption'),
+                              ('mossbauer', 'mossbauer-spectroscopy'), ('xray', 'xray-spectroscopy'),
+                              ('pals', 'positron-annihilation-lifetime')]:
             card = page.locator('.course').filter(has=page.locator(f'[data-experiment={course}]'))
             expect(card.locator('.illustration > img')).to_have_attribute('src', f'/cover-{topic}.webp')
         covers.evaluate_all('images => Promise.all(images.map(image => image.decode()))')
@@ -110,10 +111,12 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(body).to_contain_text('选择课程与装置')
         self.assertNotIn('界面维护', body.inner_text())
         links = body.locator('.reader-document-link')
-        expect(links).to_have_count(9)
+        expect(links).to_have_count(11)
         self.assertCountEqual(links.all_inner_texts(), [
             'α学生章', '康普顿散射学生章', '相对论电子学生章', '闪烁探测器 γ 测量学生章',
-            'X 射线能谱与衰减学生章', '穆斯堡尔透射谱学生章', 'β学生章', '计数统计学生章', '卢瑟福散射学生章',
+            'X 射线能谱与衰减学生章', '穆斯堡尔透射谱学生章', '正电子湮没寿命谱学生章',
+            'β学生章', '计数统计学生章', '卢瑟福散射学生章',
+            '活化与半衰期学生章',
         ])
         body.get_by_role('button', name='α学生章', exact=True).click()
         expect(body).to_contain_text('实验简介与目的')
@@ -125,7 +128,9 @@ class CatalogNavigationBrowserTests(unittest.TestCase):
         expect(self.page.locator('#student-page-title')).to_have_text('康普顿散射')
         expect(body).to_contain_text('Klein-Nishina')
         self.page.locator('#reader-back-to-lesson').click()
-        for title, content in [('X 射线能谱与衰减', 'Mo Kα'), ('穆斯堡尔透射谱', '无反冲的 γ 射线核共振吸收')]:
+        for title, content in [('X 射线能谱与衰减', 'Mo Kα'), ('穆斯堡尔透射谱', '无反冲的 γ 射线核共振吸收'),
+                               ('活化与半衰期', '计数就绪'),
+                               ('正电子湮没寿命谱', '偶然符合')]:
             body.get_by_role('button', name='图形操作', exact=True).click()
             body.get_by_role('button', name=f'{title}学生章', exact=True).click()
             expect(self.page.locator('#student-page-title')).to_have_text(title)

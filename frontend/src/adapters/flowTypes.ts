@@ -27,8 +27,20 @@ interface Magnet {
   center: Point
   radius: number
 }
+export type ActivationPhase = 'removed' | 'irradiating' | 'irradiated' | 'transferring' | 'waiting' | 'ready'
+interface ActivationBench {
+  kind: 'activation-bench'
+  phase: ActivationPhase
+}
+export interface Coincidence {
+  kind: 'coincidence-plane'
+  mode: number
+  sample: number
+  arms: {id: 'start' | 'stop'; entrance: Point; outlet: Point}[]
+  readoutPorts: Record<string, Point>
+}
 export interface Scene {
-  plane: Bench | Rotary | Magnet
+  plane: Bench | Rotary | Magnet | Coincidence | ActivationBench
   particle: Particle
   loaded: boolean
   direct: boolean

@@ -74,7 +74,7 @@ def parser():
             exposure = command.add_mutually_exclusive_group(required=True)
             exposure.add_argument("--duration", metavar="SECONDS", type=float)
             exposure.add_argument("--step", action="append", metavar="SECONDS[,KEY=VALUE,...]",
-                                  help="timed gate; settings persist into later steps (repeatable)")
+                                  help="timed gate; use wait:SECONDS for a closed gate in a timeline course (repeatable)")
             command.add_argument("--seed", type=int, default=0)
             command.add_argument("--change", action="append", default=[], metavar="SECONDS,KEY=VALUE,...",
                                  help="change settings within one --duration round, without closing gates")
@@ -239,16 +239,22 @@ def _run(args, experiment):
         raise ValueError("Net rate requires a counter device")
     if args.background is not None and len(devices) > 1:
         raise ValueError("Select one instrument with --device when using --background")
-    steps = [_step(step) for step in args.step] if args.step else [_step(str(args.duration))]
+    steps = [(step.startswith("wait:"), *_step(step.removeprefix("wait:")))
+             for step in args.step or [str(args.duration)]]
+    exposures = sum(not waiting for waiting, _, _ in steps)
+    if exposures == 0:
+        raise ValueError("At least one step must open an acquisition gate")
+    if exposures != len(steps) and experiment.timeline is None:
+        raise ValueError("Closed-gate wait steps require a laboratory timeline")
     changes = [_step(change) for change in args.change]
     if changes and (args.step or args.background is not None):
         raise ValueError("--change requires one --duration round without --background")
-    if any(not settings or time >= steps[0][0] for time, settings in changes):
+    if any(not settings or time >= steps[0][1] for time, settings in changes):
         raise ValueError("Each change requires settings and a time strictly inside the duration")
     if len({time for time, _ in changes}) != len(changes):
         raise ValueError("Combine settings at the same change time into one --change")
     changes.sort(key=lambda change: change[0])
-    if args.background is not None and not 1 <= args.background <= len(steps):
+    if args.background is not None and not 1 <= args.background <= exposures:
         raise ValueError("Background segment is outside the acquisition plan")
     session = Session(experiment, seed=args.seed)
     session.configure(dict(_assignment(setting) for setting in args.set))
@@ -262,9 +268,15 @@ def _run(args, experiment):
         session.configure_acquisition(instrument.id, window_s=seconds)
     view = MeasurementView(session)
     saved_steps = []
-    for index, (duration, settings) in enumerate(steps):
-        if index:
+    measured = False
+    for waiting, duration, settings in steps:
+        if waiting:
+            session.configure(dict(settings))
+            session.advance(Decimal(str(duration)))
+            continue
+        if measured:
             session.clear(device=selected.id if selected else None)
+        measured = True
         session.configure(dict(settings))
         session.start(duration, device=selected.id if selected else None)
         elapsed = Decimal(0)
@@ -323,7 +335,7 @@ def _run(args, experiment):
             item_ids = {(item["document"]["snapshot"]["device"], item["document"]["snapshot"]["id"]): item["id"]
                         for item in document["items"] if item["kind"] == "measurement"}
             background_step = args.background - 1
-            sample_step = next((i for i in reversed(range(len(steps))) if i != background_step), background_step)
+            sample_step = next((i for i in reversed(range(exposures)) if i != background_step), background_step)
             document["analysis"][counter.id] = dict(
                 background=item_ids[counter.id, saved_steps[background_step][counter.id]],
                 selected=item_ids[counter.id, saved_steps[sample_step][counter.id]], reference=None,

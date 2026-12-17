@@ -60,7 +60,7 @@ export class ParticlePool {
       track.remaining = plane.center.x - track.x
       if (plane.target) track.event = 'impact'
       else { track.remaining += plane.track; track.fade = true }
-    } else {
+    } else if (plane.kind === 'linear-bench') {
       // Fan out across the visible window, leaving room for deflection in the foil.
       const spread = scene.particle === 'electron' && plane.sheet?.count ? 10 : 17
       track.direction = Math.atan2((2 * this.random() - 1) * spread - jitter, track.remaining)

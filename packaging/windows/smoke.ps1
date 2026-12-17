@@ -130,6 +130,13 @@ function Assert-Windows($windows, $expected, $duration, $label) {
             $window.counts.Count -ne $expected.channels -or $count -ne $expected.window_counts[$i]) {
             throw "Unexpected window $($i + 1): $label, count=$count, expected=$($expected.window_counts[$i])"
         }
+        if ($expected.PSObject.Properties['lab_start_s']) {
+            $origin = $expected.lab_start_s
+            if (!$window.parts.Count -or [Math]::Abs($window.parts[0].start_s - ($origin + $start)) -gt 1e-12 -or
+                [Math]::Abs($window.parts[-1].end_s - ($origin + $end)) -gt 1e-12) {
+                throw "Unexpected laboratory window times: $label/$($i + 1)"
+            }
+        }
     }
 }
 
@@ -209,7 +216,12 @@ function Read-CountsCsv($path, $recipe, $analysis) {
 
 function New-Sample($name, $recipe, $directory) {
     $settings = @($recipe.settings | ForEach-Object { '--set'; $_ })
-    $arguments = @('run', $recipe.course, '--seed', $releaseManifest.seed, '--duration', $recipe.duration_s) + $settings
+    $arguments = @('run', $recipe.course, '--seed', $releaseManifest.seed) + $settings
+    if ($recipe.steps) {
+        foreach ($step in $recipe.steps) { $arguments += @('--step', $step) }
+    } else {
+        $arguments += @('--duration', $recipe.duration_s)
+    }
     foreach ($signal in $recipe.outputs) { $arguments += @('--enable-output', $signal) }
     $devices = @($recipe.devices.PSObject.Properties.Name)
     foreach ($device in $devices) {

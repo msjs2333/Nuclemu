@@ -1,5 +1,8 @@
 import type {Course, Parameter, Segment} from './types'
 
+const quantityLabels: ReadonlyMap<string, string> = new Map([['energy', '能量'], ['velocity', '速度'], ['time', '时间']])
+export function quantityLabel(quantity: string) { return quantityLabels.get(quantity) ?? quantity }
+
 const formatter = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 3})
 const smallNumber = new Intl.NumberFormat('zh-CN', {maximumSignificantDigits: 3})
 export function fmt(value: number) {

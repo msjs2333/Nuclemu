@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量、X 射线能谱与衰减和穆斯堡尔透射谱九项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)、[闪烁探测器的 γ 射线测量](../student/scintillation.md)、[X 射线能谱与衰减](../student/xray.md)与 [穆斯堡尔透射谱](../student/mossbauer.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量、X 射线能谱与衰减、穆斯堡尔透射谱、活化与半衰期和正电子湮没寿命谱十一项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)、[闪烁探测器的 γ 射线测量](../student/scintillation.md)、[X 射线能谱与衰减](../student/xray.md)、[穆斯堡尔透射谱](../student/mossbauer.md)、[活化与半衰期](../student/activation.md)与 [正电子湮没寿命谱](../student/pals.md)。
 
-α 能损、康普顿散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量与 X 射线能谱与衰减输出 1024 道原始计数，前四者谱仪物理轴为能量（MeV），X 射线能谱与衰减为能量（keV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。穆斯堡尔透射谱输出 512 道多道定标计数，谱仪原生物理轴为速度（mm/s），速度刻度同时绑定最大驱动速度与驱动模式。β 吸收、放射性计数统计和卢瑟福散射使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况、工作高压、吸收材料与片数或驱动扫描工况等自变量取自测点工况。
+α 能损、康普顿散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量与 X 射线能谱与衰减输出 1024 道原始计数，前四者谱仪物理轴为能量（MeV），X 射线能谱与衰减为能量（keV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。穆斯堡尔透射谱输出 512 道多道定标计数，谱仪原生物理轴为速度（mm/s），速度刻度同时绑定最大驱动速度与驱动模式。正电子湮没寿命谱联用三台独立谱仪（起始臂与停止臂各 512 道能量轴 keV，时间差谱仪 1024 道时间轴 ns，均为空条件固定映射刻度）。β 吸收、放射性计数统计、卢瑟福散射和活化与半衰期使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况、工作高压、吸收材料与片数、驱动扫描工况、样品与双能窗或照射/转移/等待操作历史等自变量取自测点工况与实验室时间线。
 
 <a id="alpha"></a>
 
@@ -179,3 +179,31 @@ T_m(E, n) = exp(−(μ/ρ)_m(E) × ρ_m × n × d_m)
 - **$\alpha\text{-Fe}_2\text{O}_3$ 赤铁矿（`absorber = 4`）**：$T_{\text{nonres}} = 0.86$，6 线位 `-8.052, -4.349, -0.846, +1.786, +5.289, +8.592 mm/s`（$\delta = +0.370$，$\varepsilon = -0.100\text{ mm/s}$，$B_{\text{hf}} = 51.7\text{ T}$），深度 `0.16, 0.11, 0.055, 0.055, 0.11, 0.16`，$\Gamma = 0.30\text{ mm/s}$。
 
 模型明确不模拟厚吸收体饱和展宽、有限立体角余弦展宽、多普勒驱动非线性、杂散本底单道漂移与探测器死时间。冻结 `SignalOutput.response` 字符串、双参数条件刻度契约与复验入口见 [穆斯堡尔透射谱技术参考](mossbauer.md)、[教师用书](../teacher/mossbauer.md) 与 [设计稿](../design/mossbauer-spectroscopy.md)。公开物理依据见 [MIT 穆斯堡尔实验讲义](https://web.mit.edu/shawest/Public/jlab/Mossbauer/labguide.pdf) 与 [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/)。
+
+<a id="activation"></a>
+
+## 活化与半衰期有效模型
+
+当前课程（ID `activation`，短码 `AHL`）模拟稳定中子源照射两片独立银箔（富集 $^{109}\text{Ag}$ 箔与天然银箔）及薄壁 GM 管单窗总计数（默认统计窗 `10 s`，物理轴为空）。开放参数为 `sample ∈ {1, 2}`（富集 / 天然，默认 `1`）、`position ∈ {0, 1, 2}`（移出 / 照射 / 转移至计数工位，默认 `0`）、`irradiation_s ∈ [1, 900]`（默认 `120 s`）、`transfer_s ∈ [0, 30]`（默认 `3 s`）与 `wait_s ∈ [0, 600]`（默认 `2 s`）。
+
+快组分 $^{110}\text{Ag}$ 半衰期 $T_1 = 24.6\text{ s}$（$\lambda_1 = \ln 2 / 24.6 \approx 0.02817671\text{ s}^{-1}$），慢组分 $^{108}\text{Ag}$ 半衰期 $T_2 = 142.92\text{ s}$（`2.382 min`，$\lambda_2 = \ln 2 / 142.92 \approx 0.00484990\text{ s}^{-1}$）。课程设定固定有效饱和净率（已吸收探测效率与几何，初态均为 `0`）为：富集 $^{109}\text{Ag}$ 箔 `(105, 0) s⁻¹`，天然银箔 `(85, 55) s⁻¹`，平稳本底 $b = 2.4\text{ s}^{-1}$。在恒定系数物理区间 $\Delta$ 及开门曝光分段 $[a, b_1)$（样品到达计数几何时刻 $c$，$v = \max(a, c)$）内：
+
+```text
+q_i(t + Δ) = q_i(t) exp(−λ_i Δ) + S_i [−expm1(−λ_i Δ)]
+μ = b (b_1 − a) + 1_{v < b_1} Σ_i q_i(v) [−expm1(−λ_i (b_1 − v))] / λ_i
+N ~ Poisson(μ)
+```
+
+两片银箔保留独立库存，换样时旧箔回储存位继续衰变；照射与转移/等待时长分别在切入对应位置时锁存，重复照射以残余库存为起点且需先离开再进入照射位。“暂停仿真”冻结实验室时钟与全部物理演化，“暂停采集”仅关闭采集门、样品继续衰变。模型明确省略长寿命亚稳态、靶核耗减、GM 管死时间、脉冲幅度分辨、照射位与计数位串扰及双箔串扰。冻结 `SignalOutput.response` 字符串、阶段契约与复验入口见 [活化与半衰期技术参考](activation.md)、[教师用书](../teacher/activation.md) 与 [设计稿](../design/activation.md)。公开物理依据见 [IAEA-TECDOC-1340](https://www-pub.iaea.org/MTCD/Publications/PDF/te_1340_web.pdf#page=13)、[哈佛教学演示](https://sciencedemonstrations.fas.harvard.edu/presentations/neutron-activation-silver)、[JAEA 银核素表](https://wwwndc.jaea.go.jp/cgi-bin/nucltab14?47=)、[NNDC $^{108}\text{Ag}$ 评估](https://www.nndc.bnl.gov/ensnds/108/Ag/adopted.pdf) 与 [Ludlum Model 2200 手册](https://ludlums.com/images/product_manuals/M2200.pdf)。
+
+<a id="pals"></a>
+
+## 正电子湮没寿命谱有效模型
+
+当前课程（ID `pals`，短码 `PALS`）模拟 $^{22}\text{Na}$ 夹层源（`1274.537 keV` 提示 γ 与 `511.0 keV` 湮没 γ）、双快闪烁探头、双连续能量门与三台独立谱仪：`start_mca`（512 道，`keV`）、`stop_mca`（512 道，`keV`）与 `time_mca`（1,024 道，`ns`），三者均采用空条件固定映射刻度，由定时链路开关 `pals_time` 原子启闭三输出组。开放 `source_mode ∈ {0, 1, 2}`（本底 / ²²Na / 提示参考）、`sample ∈ {0, 1, 2}`（铝 / PMMA / PE）、双能窗（中心 `0–1536 keV`，半宽 `1–1536 keV`，默认全开）、`reference_delay_ns ∈ [0, 8]`（ns）与 `timing_profile ∈ {0, 1}`（快定时 `0.270 ns` / 宽响应 `0.500 ns`）。
+
+- **能谱与双门筛选**：能量域 `[0, 1536) keV`、`3 keV/道`（`floor(E/3)`）。单能光子以峰概率 $P$（起始 `0.66`、停止 `0.70`）抽自 $\text{FWHM}(E_\gamma) = 0.08\sqrt{511 E_\gamma}\text{ keV}$ 高斯峰，余 $1 - P$ 抽自 `[0, E_C]` 均匀连续谱（$E_C = E_\gamma[1 - 1/(1 + 2E_\gamma/511)]$）。$^{22}\text{Na}$ 每秒抽 `600` 真对，两臂脉冲均计入各自单臂全能谱，再由连续能量交集 $|E_{\text{start}} - c_s| \le h_s \land |E_{\text{stop}} - c_t| \le h_t$ 筛选进入时间谱；同种子同时间线改门不改变随机数调用顺序。
+- **无关单脉冲与偶然符合**：$^{22}\text{Na}$ 无关单率 `24000 / 28000 s⁻¹`（1274.5 keV 占比 `0.56 / 0.28`），本底 `600 / 750 s⁻¹`（均匀 `[0, 1536) keV`）。偶然符合率 $R_{\text{acc}} = r_{\text{start}} r_{\text{stop}} W$（$W = 25.6\text{ ns}$）：$^{22}\text{Na}$ 宽窗 `17.2032 s⁻¹`（推荐紧窗 `1275±80 / 511±45 keV` 降至 `3.208 s⁻¹`），余量以 $r_{\text{arm}} - R_{\text{acc}}$ 补入单臂能谱避免重复计入。
+- **寿命与提示响应**：时间域 `[-3.2, 22.4) ns`、`0.025 ns/道`（`floor((t + 3.2)/0.025)`），$t = \tau_j + \varepsilon$，$\varepsilon \sim \mathcal{N}(0, \sigma^2)$（快 `0.270 ns` / 宽 `0.500 ns`）。`6%` 真对抽自 `0.380 ns` 源封装，余 `94%` 按样品抽取：铝 `(0.165, 1.00)`、PMMA `(0.140, 0.18), (0.400, 0.55), (1.850, 0.27)`、PE `(0.130, 0.17), (0.390, 0.57), (2.500, 0.26)`。提示参考每秒 `800` 对，纯高斯双峰、无偶然对，$t = \text{reference\_delay\_ns} + \varepsilon$。
+
+模型明确不模拟死时间、脉冲堆积、多重命中死区、真实探头几何开角与 $3\gamma$ 连续能谱。冻结 `SignalOutput.response` 字符串、三谱仪绑定与固定种子复验入口见 [正电子湮没寿命谱技术参考](pals.md)、[教师用书](../teacher/pals.md) 与 [设计稿](../design/pals.md)。公开物理依据见 [DDEP Na-22](https://www.bipm.org/documents/20126/53814638/Monographie%20BIPM-5%20-%20Volume%205%20%282010%29.pdf/16dbe6ec-914a-9228-ed5a-8dcb9cea7de0#page=29)、[NIST PALS](https://www.nist.gov/laboratories/tools-instruments/positron-annihilation-lifetime-spectrometer) 与 [ORTEC 567 手册](https://www.manualslib.com/manual/1875886/Ortec-567.html?page=15)。

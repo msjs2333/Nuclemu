@@ -1,6 +1,7 @@
 import type {Course, State} from '../types'
+import {fmt} from '../display'
 import type {MossbauerMaterial, Scene} from './flowTypes'
-import {bench, magnetic, rotary} from './scene'
+import {activationBench, bench, coincidence, magnetic, rotary} from './scene'
 
 interface Presentation {
   statuses: Readonly<Record<string, string>>
@@ -48,6 +49,25 @@ function absorberSetup({settings, particleFlow}: SetupContext, spectrum: boolean
 const mossbauerMaterials: readonly (MossbauerMaterial | null)[] = [null, 'α-Fe', 'SS-310', 'SNP', 'α-Fe₂O₃']
 
 const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
+  ['activation', {
+    cover: {src: '/cover-activation-half-life.webp', alt: '金色中子射向银箔。箭头表示同一银箔移至 GM 计数工位，红色小球表示衰变发出的电子。定性示意，非按比例。'},
+    setup: context => {
+      const flow = context.particleFlow
+      const phase = flow?.phase ?? 'removed'
+      const phases = {removed: '已移出', irradiating: '照射中', irradiated: '照射结束待移位',
+        transferring: '转移中', waiting: '等待就位', ready: '计数就绪'}
+      const summary = [{label: '样品状态', value: phases[phase]}]
+      if (flow?.phase_remaining_s) summary.push({label: '当前阶段剩余', value: `${fmt(flow.phase_remaining_s)} s`})
+      if (flow?.irradiation_end_s != null) summary.push({label: '停止照射时刻', value: `${fmt(flow.irradiation_end_s)} s`})
+      if (flow?.cooling_s != null) summary.push({label: '停止照射后', value: `${fmt(flow.cooling_s)} s`})
+      return {
+        statuses: {irradiator: phase === 'irradiating' ? '照射中' : '待机', sample: selectedOption(context, 'sample'),
+          detector: phase === 'ready' ? '样品已就位' : '空计数位'},
+        summaries: {sample: summary},
+        scene: activationBench(phase, phases[phase]),
+      }
+    },
+  }],
   ['alpha', {
     cover: {src: '/cover-alpha-energy-loss.webp', alt: 'α 粒子符号进入铝原子结构，跨尺度示意，非按比例。'},
     setup: context => absorberSetup(context, true),
@@ -88,6 +108,22 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
       return {
         statuses: {source: selectedOption(context, 'source_mode'), absorber: selectedOption(context, 'absorber')},
         scene: bench('gamma', mode, undefined, {kind: 'mossbauer', sample: mossbauerMaterials[absorber] ?? null}),
+      }
+    },
+  }],
+  ['pals', {
+    cover: {src: '/cover-positron-annihilation-lifetime.webp', alt: '探测臂分别记录提示与湮没光子产生的脉冲，用两次脉冲的时间差测量寿命。'},
+    setup: context => {
+      const {source_mode: mode, sample, start_center_kev, start_half_width_kev,
+        stop_center_kev, stop_half_width_kev, reference_delay_ns} = context.settings
+      return {
+        statuses: {
+          source: selectedOption(context, 'source_mode'),
+          start_gate: `${start_center_kev} ± ${start_half_width_kev} keV`,
+          stop_gate: `${stop_center_kev} ± ${stop_half_width_kev} keV`,
+          timing: mode === 2 ? `${reference_delay_ns} ns 延迟` : selectedOption(context, 'timing_profile'),
+        },
+        scene: coincidence(mode, sample),
       }
     },
   }],

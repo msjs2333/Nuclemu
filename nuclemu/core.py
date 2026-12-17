@@ -10,14 +10,30 @@ from math import isfinite
 from random import Random
 import re
 from types import MappingProxyType
+from typing import TYPE_CHECKING, Protocol
 
 from .axes import Axis as Axis
+
+if TYPE_CHECKING:
+    from .acquisition import ConfigurationChange
 
 
 Number = int | float
 Settings = Mapping[str, Number]
 Readings = Mapping[str, Sequence[int]]
 Model = Callable[[Settings, float, float, Random], Readings]
+
+
+class LaboratoryTimeline(Protocol):
+    """Prepared course state derived from timestamped configuration operations."""
+
+    def measure(self, start: float, end: float, rng: Random) -> Readings: ...
+
+    def particle_flow(self, time_s: float) -> Mapping: ...
+
+    def physical_progress(self, time_s: float) -> tuple[int, float]: ...
+
+
 _UNCHANGED = object()
 _RANDOM_STREAM_SCHEME = "python-random-sha256-v1"
 
@@ -128,8 +144,11 @@ class Device:
     background_conditions: tuple[tuple[str, Number], ...] = ()
     input: str | None = None
     axis: Axis | None = None
+    default_window_s: Number = 1
 
     def __post_init__(self):
+        if not _duration_decimal(self.default_window_s):
+            raise ValueError("Default statistical window must be positive")
         object.__setattr__(self, "calibration_parameters", tuple(self.calibration_parameters))
         conditions = self.background_conditions
         if isinstance(conditions, Mapping):
@@ -195,7 +214,7 @@ class Experiment:
     description: str
     parameters: tuple[Parameter, ...]
     devices: tuple[Device, ...]
-    model: Model
+    model: Model | None = None
     question: str = ""
     guide: tuple[str, ...] = ()
     components: tuple[Component, ...] = ()
@@ -206,10 +225,13 @@ class Experiment:
     particle_flow: Callable[[Settings], Mapping] | None = None
     short_code: str | None = None
     public_flow_fields: tuple[str, ...] = ()
+    timeline: Callable[[Sequence[ConfigurationChange]], LaboratoryTimeline] | None = None
 
     def __post_init__(self) -> None:
-        if not self.id or not self.title or not callable(self.model):
-            raise ValueError("Experiment requires an id, title and callable model")
+        if not self.id or not self.title or (self.model is None) == (self.timeline is None):
+            raise ValueError("Experiment requires an id, title and exactly one model or timeline")
+        if not callable(self.timeline if self.model is None else self.model):
+            raise ValueError("Experiment model or timeline must be callable")
         object.__setattr__(self, "short_code", resolve_short_code(self.id, self.short_code))
         if self.normalize_settings is not None and not callable(self.normalize_settings):
             raise ValueError(f"{self.id}: normalize_settings must be callable")
@@ -385,6 +407,7 @@ class Session:
         self._time = Decimal(0)
         self.records: list[Measurement] = []
         self._particle_flow = None
+        self._prepared_timeline = None
         from .acquisition import InstrumentAcquisition
         self._instruments = InstrumentAcquisition(self)
 
@@ -408,6 +431,8 @@ class Session:
     @property
     def particle_flow(self):
         """Deterministic apparatus display data, cached until settings change."""
+        if self.experiment.timeline is not None:
+            return self._timeline().particle_flow(self.time_s)
         if self.experiment.particle_flow is None:
             return None
         if self._particle_flow is None:
@@ -415,6 +440,23 @@ class Session:
             self._particle_flow = json.loads(json.dumps(
                 self.experiment.particle_flow(self.settings), allow_nan=False))
         return self._particle_flow
+
+    def _timeline(self):
+        if self._prepared_timeline is None:
+            self._prepared_timeline = self.experiment.timeline(self.configuration_history)
+        return self._prepared_timeline
+
+    @property
+    def physical_progress(self) -> tuple[int, float] | None:
+        """Compare the replayable physical state without inspecting the history."""
+        if self.experiment.timeline is not None:
+            return self._timeline().physical_progress(self.time_s)
+        return None
+
+    def _measure(self, settings, start, end):
+        if self.experiment.timeline is not None:
+            return self._timeline().measure(start, end, self._rng)
+        return self.experiment.model(settings, start, end, self._rng)
 
     @property
     def time_s(self) -> float:
@@ -426,8 +468,8 @@ class Session:
 
     @property
     def clock_running(self) -> bool:
-        """Whether an output or instrument currently needs laboratory time."""
-        return self._instruments.clock_running
+        """Whether the physical model or a readout needs laboratory time."""
+        return self.experiment.timeline is not None or self._instruments.clock_running
 
     @property
     def output_enabled(self) -> Mapping[str, bool]:
@@ -626,13 +668,17 @@ class Session:
             self._instruments.flush()
             self._settings.update(checked)
             self._particle_flow = None
+            self._prepared_timeline = None
             self._instruments.note_settings(changed)
 
     def advance(self, seconds: Number | Decimal, *, max_samples: int | None = None) -> None:
         """Advance by seconds, optionally stopping at the last settled boundary when the sampling budget is exhausted."""
         if max_samples is not None and (type(max_samples) is not int or max_samples < 0):
             raise ValueError("Sampling limit must be a nonnegative integer")
-        self._instruments.advance(self._future_time(seconds), max_samples=max_samples)
+        target = self._future_time(seconds)
+        self._instruments.advance(target, max_samples=max_samples)
+        if self.experiment.timeline is not None:
+            self._time = target
 
     def will_sample(self, seconds: Number | Decimal) -> bool:
         """Report whether advancing by these physical seconds reaches a sampling boundary."""

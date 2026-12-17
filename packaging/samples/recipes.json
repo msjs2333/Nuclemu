@@ -152,6 +152,41 @@
         "unit": "mm/s",
         "conditions": {"drive_mode": 0, "velocity_max_mm_s": 8.0}
       }
+    },
+    "AHL": {
+      "course": "activation",
+      "duration_s": 60,
+      "settings": [],
+      "steps": ["wait:120,sample=2,position=1", "wait:5,position=2", "60"],
+      "outputs": ["activation_counts"],
+      "devices": {
+        "counter": {"kind": "counter", "channels": 1, "axis": null, "window_s": 10, "lab_start_s": 125, "window_counts": [856, 669, 581, 490, 421, 349]}
+      }
+    },
+    "PALS": {
+      "course": "pals",
+      "settings": ["source_mode=1", "start_half_width_kev=80", "stop_half_width_kev=45"],
+      "outputs": ["pals_time"],
+      "devices": {
+        "start_mca": {"kind": "spectrum", "channels": 512, "axis": {"quantity": "energy", "unit": "keV"}, "window_s": 1, "window_counts": [24639, 24626, 24834]},
+        "stop_mca": {"kind": "spectrum", "channels": 512, "axis": {"quantity": "energy", "unit": "keV"}, "window_s": 1, "window_counts": [28649, 28617, 28680]},
+        "time_mca": {"kind": "spectrum", "channels": 1024, "axis": {"quantity": "time", "unit": "ns"}, "window_s": 1, "window_counts": [254, 282, 283]}
+      },
+      "calibration": {
+        "format": "nuclemu.calibration/3",
+        "mapping": "linear",
+        "domain": [0, 1023],
+        "experiment": "pals",
+        "device": "time_mca",
+        "channels": 1024,
+        "channel1": 127.45583039,
+        "value1": 0.0,
+        "channel2": 287.47735407,
+        "value2": 4.0,
+        "quantity": "time",
+        "unit": "ns",
+        "conditions": {}
+      }
     }
   }
 }
