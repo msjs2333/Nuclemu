@@ -5,6 +5,7 @@ import {cable, rotary} from './adapters/scene'
 import type {Body, Point, Scene} from './adapters/flowTypes'
 import type {Part} from './types'
 import BenchDrawing from './BenchDrawing.vue'
+import PalsDrawing from './PalsDrawing.vue'
 import ParticleFlow from './ParticleFlow.vue'
 
 const props = defineProps<{
@@ -40,12 +41,16 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
 const instruments = computed(() => {
   const scene = drawing.value
-  return Object.fromEntries(scene.readouts.map(asset => {
-    const id = asset === 'mca' ? 'mca' : 'counter'
+  const ports = scene.plane.kind === 'coincidence-plane' ? scene.plane.readoutPorts : null
+  const readouts = ports ? Object.keys(ports).map(id => ({id, asset: 'mca' as const})) :
+    scene.readouts.map(asset => ({id: asset === 'mca' ? 'mca' : 'counter', asset}))
+  return Object.fromEntries(readouts.map(({id, asset}) => {
     const port = rigImage(asset).port
     const body = scene.parts[id]
     const end = {x: body.x + body.width * (port.inX - .5), y: body.y + body.height * (port.beamY - .5)}
-    return [id, {asset, port, path: cable(scene, end)}]
+    const start = ports?.[id]
+    const path = start ? `M${start.x} ${start.y} C${start.x + 58} ${start.y} ${end.x - 60} ${end.y} ${end.x} ${end.y}` : cable(scene, end)
+    return [id, {asset, port, path}]
   }))
 })
 
@@ -63,10 +68,14 @@ function hit(body: Body) {
 </script>
 
 <template>
-  <div id="apparatus" class="scene" :data-plane="scene.plane.kind" :data-direct="scene.direct">
+  <div id="apparatus" class="scene" :data-plane="scene.plane.kind" :data-direct="scene.direct"
+    :role="scene.plane.kind === 'coincidence-plane' ? 'group' : undefined"
+    :aria-label="scene.plane.kind === 'coincidence-plane' ? scene.label : undefined">
     <div class="stage">
       <svg class="hardware" viewBox="0 0 1000 580" aria-hidden="true">
-        <BenchDrawing :scene="drawing"/>
+        <PalsDrawing v-if="drawing.plane.kind === 'coincidence-plane'" :plane="drawing.plane"
+          :parts="drawing.parts" :source="drawing.window" :animate="animate" :powered="powered"/>
+        <BenchDrawing v-else :scene="drawing"/>
         <g v-for="({path}, id) in instruments" :key="id" :data-wire="id" :data-powered="powered">
           <path :d="path" fill="none" stroke="#fff" stroke-width="4"/>
           <path :d="path" fill="none" :stroke="powered ? '#647e91' : '#a4b2bd'" stroke-width="2.2"
@@ -76,7 +85,7 @@ function hit(body: Body) {
           </circle>
         </g>
       </svg>
-      <ParticleFlow :scene="scene" :enabled="animate"/>
+      <ParticleFlow v-if="scene.plane.kind !== 'coincidence-plane'" :scene="scene" :enabled="animate"/>
       <template v-for="p in parts" :key="p.id">
         <button class="part-select" type="button" :style="hit(drawing.parts[p.id])"
           :data-part="p.id" :data-kind="p.kind" :aria-pressed="selection === p.id"
@@ -131,6 +140,8 @@ function hit(body: Body) {
 .hit img.axial-motion { animation: axial-motion 1.2s ease-in-out infinite alternate; }
 @keyframes axial-motion { from { translate: -5% 0; } to { translate: 5% 0; } }
 .entry { margin-top: clamp(48px, 5.5cqw, 68px); }
+[data-plane=coincidence-plane] .entry { margin-top: clamp(24px, 3.4cqw, 35px); }
+[data-plane=coincidence-plane] .part-caption { font-size: clamp(13px, 1.55cqw, 18px); }
 .part-select:hover .part-caption, .part-select[aria-pressed=true] .part-caption {
   color: var(--accent); background: #e7effb; box-shadow: inset 0 -2px #7396ca;
 }

@@ -1,4 +1,4 @@
-import type {Body, MossbauerMaterial, Particle, Point, Readout, Rotary, Scene, SheetMaterial, XrayFoil} from './flowTypes'
+import type {ActivationPhase, Body, MossbauerMaterial, Particle, Point, Readout, Rotary, Scene, SheetMaterial, XrayFoil} from './flowTypes'
 
 function body(x: number, y: number, width: number, height: number, captionY: number,
               captionX = x, angle = 0): Body {
@@ -90,6 +90,21 @@ export function bench(particle: Particle, mode: number, count?: number, absorber
     {source, detector, ...(sheet ? {[particle === 'gamma' || xray ? 'absorber' : 'foil']: rack} : {})}, readouts, label)
 }
 
+export function activationBench(phase: ActivationPhase, label: string): Scene {
+  const axis = 232
+  const source = cutout('source-side', .63, {x: 140, y: axis}, 391)
+  const detector = cutout('detector-side', .58, {x: 621, y: axis}, 391)
+  const sampleX = {removed: 380, irradiating: 265, irradiated: 265, transferring: 394, waiting: 433, ready: 475}
+  const sample = body(sampleX[phase], phase === 'removed' ? 154 : axis, 65, 90, 391)
+  const irradiating = phase === 'irradiating'
+  const scene = assemble({kind: 'activation-bench', phase}, irradiating ? 'pulse' : 'electron',
+    irradiating || phase === 'ready', false, {source, irradiator: source, detector, sample}, ['counter'], label)
+  const sampleCenter = {x: sample.x, y: sample.y}
+  if (irradiating) scene.entrance = sampleCenter
+  else scene.window = sampleCenter
+  return scene
+}
+
 export function rotary(chamber: boolean, mode: number, target: Rotary['target'], degrees: number): Scene {
   const direct = mode === 2, angle = direct ? 0 : degrees
   const center = {x: 342, y: 290}, track = 176, scale = .40
@@ -123,6 +138,44 @@ export function magnetic(mode: number, radiusCm: number, field: number): Scene {
         {x: center.x + offset, y: direct ? 392 : slit + (probeTop.width/2 - probeTop.beamX) * scale},
         531, center.x + offset, direct ? 0 : -90),
     }, ['mca'], label)
+}
+
+export function coincidence(mode: number, sample: number): Scene {
+  const origin = {x: 135, y: 289}
+  const detector = (y: number, labelY: number) => {
+    const x = 359
+    const angle = Math.atan2(origin.y - y, x - origin.x) * 180 / Math.PI
+    return cutout('detector-top', .47, {x, y}, labelY, x, angle)
+  }
+  const start = detector(153, 217), stop = detector(431, 490)
+  const instrument = (y: number) => body(863, y, 147, 109, y + 65)
+  const timing = body(652, 289, 138, 62, 362, 687)
+  const parts = {
+    source: body(origin.x, origin.y, 120, 113, 372),
+    start_detector: start,
+    stop_detector: stop,
+    // Leave room for the complete wide-window labels beside the timing box.
+    start_gate: body(535, 199, 116, 45, 257, 500),
+    stop_gate: body(535, 379, 116, 45, 437, 500),
+    timing,
+    start_mca: instrument(96),
+    time_mca: instrument(289),
+    stop_mca: instrument(478),
+  }
+  return {
+    plane: {
+      kind: 'coincidence-plane', mode, sample,
+      arms: [
+        {id: 'start', entrance: start.beam, outlet: start.cable!},
+        {id: 'stop', entrance: stop.beam, outlet: stop.cable!},
+      ],
+      readoutPorts: {start_mca: start.cable!, stop_mca: stop.cable!, time_mca: {x: timing.x + timing.width / 2, y: timing.y}},
+    },
+    parts, readouts: [], particle: 'gamma', loaded: mode === 1, direct: mode === 2,
+    window: origin, entrance: start.beam, outlet: start.cable!,
+    label: mode === 1 ? '同一源和样品位置分别向起始臂与停止臂送出光子' :
+      mode === 2 ? '共同提示参考向两条定时链路送出信号' : '源移出，测量本底',
+  }
 }
 
 // Keep the lead between the detector boot and the degree labels, then exit below zero.

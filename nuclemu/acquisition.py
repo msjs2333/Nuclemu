@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from .axes import Axis
 from .bindings import switch_output_groups
-from .core import Measurement, SignalBinding, _UNCHANGED
+from .core import Measurement, SignalBinding, _UNCHANGED, _duration_decimal
 from .responses import is_response_id, response_id
 
 
@@ -240,8 +240,9 @@ class InstrumentAcquisition:
         self._round_history = []
         self.configuration_history = []
         for device in session.experiment.devices:
-            self.gates[device.id].counts = (0,) * device.channels
-            self.gates[device.id].window_counts = (0,) * device.channels
+            gate = self.gates[device.id]
+            gate.counts = gate.window_counts = (0,) * device.channels
+            gate.window = gate.next_check = _duration_decimal(device.default_window_s)
 
     @property
     def running(self):
@@ -601,7 +602,7 @@ class InstrumentAcquisition:
         try:
             definitions = s.experiment.outputs
             if any(self.enabled.values()):
-                readings = s.experiment.model(settings, start, end, s._rng)
+                readings = s._measure(settings, start, end)
                 if not isinstance(readings, Mapping):
                     raise ValueError("output must be a mapping of declared output ids")
                 if readings.keys() != self.enabled.keys():

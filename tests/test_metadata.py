@@ -90,6 +90,9 @@ class OptionalMetadataTests(unittest.TestCase):
             for device, info in zip(experiment.devices, describe(experiment)["devices"]):
                 with self.subTest(experiment=experiment.id, device=device.id):
                     expected = axes.get(experiment.short_code) if device.id == "mca" else None
+                    if experiment.id == "pals":
+                        expected = {"start_mca": Axis("energy", "keV"), "stop_mca": Axis("energy", "keV"),
+                                    "time_mca": Axis("time", "ns")}[device.id]
                     self.assertEqual(device.axis, expected)
                     self.assertEqual(info["axis"], expected.document() if expected else None)
 

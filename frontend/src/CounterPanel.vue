@@ -18,6 +18,16 @@ const panels = computed(() => binding.value.devices.filter(d => d.kind === 'coun
 }))
 function windowExposure(window: Window) { return window.end_exposure_s - window.start_exposure_s }
 function counts(window: Window) { return window.counts.reduce((a, b) => a + b, 0) }
+const timeline = computed(() => props.course.id === 'activation')
+function physicalIntervals(window: Window) {
+  const intervals: {start: number; end: number}[] = []
+  for (const part of window.parts) {
+    const previous = intervals.at(-1)
+    if (previous?.end === part.start_s) previous.end = part.end_s
+    else intervals.push({start: part.start_s, end: part.end_s})
+  }
+  return intervals.map(({start, end}) => `${fmt(start)}–${fmt(end)}`)
+}
 const windowDraft = reactive<Record<string, {value: string; expected: number}>>({})
 function editWindow(device: string, value: string) {
   const instrument = props.state.instruments[device]
@@ -54,9 +64,10 @@ watch(() => panels.value.map(p => p.windows.length).join('/'), async () => {
       <p v-if="panel.instrument?.window_prefix_exposure_s" class="counter-history">含历史累计：<strong>{{ (panel.instrument.window_prefix_counts ?? []).reduce((a, b) => a + b, 0).toLocaleString('zh-CN') }}</strong> 次 / <span>{{ fmt(panel.instrument.window_prefix_exposure_s) }}</span> s（无逐窗明细）</p>
       <label v-if="group" class="window-setting">单次曝光 / s <input :id="'window-size-' + panel.device.id" type="number" min="0.000001" step="any" :value="windowDraft[panel.device.id]?.value ?? panel.instrument?.next_window_s ?? panel.instrument?.window_s" :disabled="panel.instrument?.clearing" @input="editWindow(panel.device.id, ($event.target as HTMLInputElement).value)" @change="configureWindow(panel.device.id, $event)"></label>
       <div :ref="el => { if (el) ledgers.set(panel.device.id, el as HTMLElement) }" class="window-ledger" tabindex="0" role="region" :aria-label="panel.label + ' 逐窗数据'" @scroll="follow(panel.device.id, $event)"><table>
-        <thead><tr><th>窗号</th><th>实际曝光 / s</th><th>计数 / 次</th></tr></thead>
-        <tbody><tr v-for="window in panel.windows" :key="window.number"><td>{{ window.number }}<small v-if="!window.complete" class="unfinished-window">{{ panel.running ? '未满窗' : '未满窗 · 已暂停' }}</small></td><td>{{ fmt(windowExposure(window)) }}</td><td>{{ counts(window).toLocaleString('zh-CN') }}</td></tr>
-          <tr v-if="!panel.windows.length"><td colspan="3">暂无逐窗读数</td></tr></tbody>
+        <thead><tr><th>窗号</th><th>实际曝光 / s</th><th>计数 / 次</th><th v-if="timeline">实验室时段 / s</th></tr></thead>
+        <tbody><tr v-for="window in panel.windows" :key="window.number"><td>{{ window.number }}<small v-if="!window.complete" class="unfinished-window">{{ panel.running ? '未满窗' : '未满窗 · 已暂停' }}</small></td><td>{{ fmt(windowExposure(window)) }}</td><td>{{ counts(window).toLocaleString('zh-CN') }}</td>
+          <td v-if="timeline"><div v-for="interval in physicalIntervals(window)" :key="interval">{{ interval }}</div></td></tr>
+          <tr v-if="!panel.windows.length"><td :colspan="timeline ? 4 : 3">暂无逐窗读数</td></tr></tbody>
       </table></div>
     </section>
   </div>

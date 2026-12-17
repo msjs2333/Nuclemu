@@ -62,6 +62,17 @@ function arc(radius: number, from: number, to: number) {
       </g>
     </g>
 
+    <g v-else-if="plane.kind === 'activation-bench'" :data-phase="plane.phase">
+      <rect x="40" y="326" width="275" height="9" rx="3" fill="#d4dfe6"/>
+      <rect x="446" y="326" width="271" height="9" rx="3" fill="#d4dfe6"/>
+      <path d="M315 330H446" class="axis"/>
+      <circle v-for="x in [265, 475]" :key="x" :cx="x" cy="232" r="11" stroke-dasharray="3 3"/>
+      <path v-if="scene.loaded" :d="`M${scene.window.x} ${scene.window.y}H${scene.entrance.x}`" class="axis"/>
+      <g :transform="pose(scene.parts.sample)">
+        <rect x="-14" y="-27" width="28" height="54" rx="3" fill="url(#foil)" stroke="#657e90"/>
+        <text y="5" class="material">Ag</text>
+      </g>
+    </g>
     <g v-else-if="plane.kind === 'rotary-plane'" :transform="`translate(${plane.center.x} ${plane.center.y})`">
       <circle r="275" fill="#eef1f3" stroke="#c4cfd6"/>
       <circle r="245" :fill="plane.chamber ? '#f1f7fa' : '#fcfdfe'" stroke="#d3dee4"/>

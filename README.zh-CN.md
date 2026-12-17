@@ -19,21 +19,23 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 | 闪烁探测器的 γ 射线测量 | 同一 NaI(Tl) 探测器联用积分计数器与 1,024 道谱仪，扫描高压坪曲线与甄别阈值，验证高压绑定能量刻度并测量铅对 Cs-137 全能峰的指数衰减。 | [闪烁探测器 γ 测量实验](docs/student/scintillation.md) |
 | X 射线能谱与衰减 | 用多线参考源建立 1,024 道 keV 能量刻度，识别 35 kV Mo 靶特征峰与滤波轫致辐射谱，扣除局部连续本底拟合 Al/Cu 窄束衰减并观测 Zr K 吸收边对 Mo Kβ 的选择性滤波。 | [X 射线能谱与衰减实验](docs/student/xray.md) |
 | 穆斯堡尔透射谱 | 使用轴向速度驱动 Co-57(Rh) 源与 512 道多道定标器，完成空吸收体基线归一、α-Fe 六线条件速度刻度（mm/s）、速度范围与往返镜像验证，以及 310 不锈钢、SNP 与赤铁矿的超精细参数提取。 | [穆斯堡尔透射谱实验](docs/student/mossbauer.md) |
+| 活化与半衰期 | 独立测空架本底，对富集 ¹⁰⁹Ag 箔与天然银箔分别照射并按等长时间窗连续计数，提取单组分与双组分半衰期，并检验等待时间、重复照射与关门衰变效应。 | [活化与半衰期实验](docs/student/activation.md) |
+| 正电子湮没寿命谱 | 联用起始臂与停止臂 512 道独立能谱仪及 1,024 道 ns 时间差谱仪，通过同对双能窗筛选抑制偶然本底，用 0/4 ns 提示延迟建立时间刻度与系统分辨，对比铝、PMMA 与 PE 的寿命特征。 | [正电子湮没寿命谱实验](docs/student/pals.md) |
 
-Nuclemu 0.3.3 内置以上九门课程。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
+Nuclemu 0.3.4 内置以下十一门课程。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
-## 下载 0.3.3
+## 下载 0.3.4
 
-桌面安装包和发布说明见 [v0.3.3 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.3)。安装包包含以上九门课程，支持教师自定义外部课程。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.3.4 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.4)。安装包包含以上十一门课程，支持教师自定义外部课程。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
-| Windows x64 | [Nuclemu-0.3.3-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.3.3-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.3.3-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.3.3-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu_0.3.3-1_amd64.deb) 或 [nuclemu-0.3.3-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu-0.3.3-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.4-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.4-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.4-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.4-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu_0.3.4-1_amd64.deb) 或 [nuclemu-0.3.4-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu-0.3.4-1-linux-amd64.tar.gz) |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/SHA256SUMS.txt) 核对文件。
+下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/SHA256SUMS.txt) 核对文件。
 
 包内已有 Python 和工作台资源，课机需有可用浏览器。Linux 还需备齐说明中列出的系统库。Windows 包未作发布者签名，macOS 包使用 ad-hoc 签名且尚未公证。安装步骤、已测系统、平台待验项、升级和卸载见[安装与启动](docs/guides/installation.zh-CN.md)。
 
@@ -44,7 +46,7 @@ Nuclemu 0.3.3 内置以上九门课程。完整范围见[实验目录规划](doc
 3. 从目录进入实验，在装置页选择源。有箔架的实验还可设置箔片。开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
 4. 在仪器上点“**保存**”留存读数，再到“**实验记录**”下载所选数据或整场 `.nuclemu` 文件，带走本次实验。
 
-五门能谱课使用 1,024 道（前四门以 MeV 为能量单位，X 射线能谱与衰减以 keV 为能量单位），穆斯堡尔透射谱使用 512 道、以 mm/s 为速度单位。导出保留全部道号与计数，刻度适用时同时给出物理坐标。重开实验或导入记录时请使用当前格式的文件。参见[工作台说明](docs/student/gui.md)。
+五门单臂能谱课使用 1,024 道（前四门以 MeV 为能量单位，X 射线能谱与衰减以 keV 为能量单位），穆斯堡尔透射谱使用 512 道、以 mm/s 为速度单位，正电子湮没寿命谱联用两台 512 道 keV 能谱仪与一台 1,024 道 ns 时间差谱仪。导出保留全部道号与计数，刻度适用时同时给出物理坐标。重开实验或导入记录时请使用当前格式的文件。参见[工作台说明](docs/student/gui.md)。
 
 ### 从源码运行
 
@@ -88,8 +90,8 @@ python -m nuclemu serve --gui --path examples/courses
 
 | 读者或任务 | 入口 |
 |---|---|
-| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [康普顿散射](docs/student/compton.md) · [卢瑟福散射](docs/student/rutherford.md) · [相对论电子](docs/student/relativistic.md) · [闪烁探测器 γ 测量](docs/student/scintillation.md) · [X 射线能谱与衰减](docs/student/xray.md) · [穆斯堡尔透射谱](docs/student/mossbauer.md) · [工作台操作](docs/student/gui.md) |
-| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) · [康普顿散射](docs/teacher/compton.md) · [卢瑟福散射](docs/teacher/rutherford.md) · [相对论电子](docs/teacher/relativistic.md) · [闪烁探测器 γ 测量](docs/teacher/scintillation.md) · [X 射线能谱与衰减](docs/teacher/xray.md) · [穆斯堡尔透射谱](docs/teacher/mossbauer.md) |
+| 学生实验 | [学生手册](docs/student/README.md) · [α 能损](docs/student/alpha.md) · [β 吸收](docs/student/beta.md) · [计数统计](docs/student/counting.md) · [康普顿散射](docs/student/compton.md) · [卢瑟福散射](docs/student/rutherford.md) · [相对论电子](docs/student/relativistic.md) · [闪烁探测器 γ 测量](docs/student/scintillation.md) · [X 射线能谱与衰减](docs/student/xray.md) · [穆斯堡尔透射谱](docs/student/mossbauer.md) · [活化与半衰期](docs/student/activation.md) · [正电子湮没寿命谱](docs/student/pals.md) · [工作台操作](docs/student/gui.md) |
+| 教师备课 | [教师用书](docs/teacher/README.md) · [α 能损](docs/teacher/alpha.md) · [β 吸收](docs/teacher/beta.md) · [计数统计](docs/teacher/counting.md) · [康普顿散射](docs/teacher/compton.md) · [卢瑟福散射](docs/teacher/rutherford.md) · [相对论电子](docs/teacher/relativistic.md) · [闪烁探测器 γ 测量](docs/teacher/scintillation.md) · [X 射线能谱与衰减](docs/teacher/xray.md) · [穆斯堡尔透射谱](docs/teacher/mossbauer.md) · [活化与半衰期](docs/teacher/activation.md) · [正电子湮没寿命谱](docs/teacher/pals.md) |
 | 课程开发与维护 | [技术参考](docs/technical/README.md) · [框架与接口](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | 范围与后续实验 | [交付规划](docs/design/plan.md) · [实验目录规划](docs/design/experiments.md) |
 | 美术贡献 | [贡献指南](docs/art/art-contributing.md) · [资产说明](docs/art/art-assets.md)（英文） |

@@ -1,3 +1,5 @@
+import type {ActivationPhase} from './adapters/flowTypes'
+
 export interface Parameter {
   key: string; label: string; unit: string; minimum: number; maximum: number; integer: boolean
   options?: {value: number; label: string}[]
@@ -84,11 +86,13 @@ export interface State {
   counter_windows: Record<string, {number: number; start_exposure_s: number; end_exposure_s: number; counts: number[]; complete: boolean; parts: {start_s: number; end_s: number; settings: Record<string, number>}[]}[]>
   particle_flow: {thickness_um?: number; areal_density_g_cm2?: number; scattering_angle_deg?: number;
     target?: 'Au' | 'Al' | null; scattering?: boolean; kind?: string; path?: string[]; absorber_present?: boolean;
-    material?: 'Al' | 'Cu' | 'Zr'} | null
+    material?: 'Al' | 'Cu' | 'Zr'; phase?: ActivationPhase; phase_remaining_s?: number;
+    irradiation_end_s?: number | null; cooling_s?: number | null} | null
   calibration_context: CalibrationContext
   unsaved: {
     measurements: {index: number; device: string; end_s: number}[]
     calibrations: string[]; analysis: boolean; settings: boolean; active_exposure: object | null
+    physical_progress: boolean
     cached_items?: number
   }
   analysis: { roi: [number, number]; reference: number | null; background: number | null; physical_axis: boolean; rate_axis: boolean }

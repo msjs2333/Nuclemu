@@ -22,6 +22,7 @@ class CloseContext:
     confirmation_id: int
     has_uncached: bool
     filename: str
+    physical_progress: bool = False
 
 
 class StaleCloseError(ValueError):
@@ -152,7 +153,8 @@ class WorkbenchService:
             from .download_names import download_prefix
             return CloseContext(lab.id, lab.confirmation_id,
                 bool(pending['measurements'] or pending['calibrations']),
-                download_prefix(lab.info) + '.nuclemu')
+                download_prefix(lab.info) + '.nuclemu',
+                physical_progress=pending['physical_progress'])
 
     def _close_server(self):
         with self._condition:

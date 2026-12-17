@@ -11,7 +11,8 @@ import {errorMessage} from './api'
 import type {Act, Course, InstrumentBinding, Parameter, Part, State, SwitchBinding} from './types'
 
 const props = defineProps<{course: Course; settings: Record<string, number>; act: Act;
-  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; particleFlow?: State['particle_flow']}>()
+  outputEnabled: Record<string, boolean>; gates: Record<string, boolean>; particleFlow?: State['particle_flow'];
+  worldPaused?: boolean}>()
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const reduced = ref(motion.matches)
 const animate = ref(true)
@@ -62,7 +63,8 @@ const controls = computed(() => {
   if (unbound.length) groups.push({part: null, parameters: unbound})
   return groups
 })
-const powered = computed(() => outputsByPart.value.get('detector')?.some(id => props.outputEnabled[id]) ?? false)
+const powered = computed(() => props.course.bindings.switches.some(toggle =>
+  toggle.outputs.some(id => props.outputEnabled[id])))
 const connections = computed(() => props.course.connections.map(edge => {
   const outputs = outputsByPart.value.get(edge.source)
   return {...edge, active: edge.kind === 'particle' || !outputs?.length || outputs.some(id => props.outputEnabled[id])}
@@ -178,7 +180,7 @@ async function apply() {
 </script>
 
 <template>
-  <section id="setup" class="page">
+  <section id="setup" class="page" :class="{'pals-setup': course.id === 'pals'}">
     <div class="rig">
       <div class="apparatus-scene">
         <div class="section-title">
@@ -187,7 +189,7 @@ async function apply() {
         </div>
         <ApparatusScene v-if="presentation" :scene="presentation.scene" :parts="course.components"
           :selection="selection" :label="label" :status="status" :powered="powered"
-          :animate="animate && !reduced" @select="choose">
+          :animate="animate && !reduced && !worldPaused" @select="choose">
           <template #entry="{part: p}">
             <button v-for="(binding, index) in instruments.get(p.id)" :key="binding.id" :id="index === 0 ? 'open-instrument' : undefined"
               type="button" @click="emit('device', binding.devices[0])">打开{{ instrumentLabel(binding, p) }}</button>
@@ -303,6 +305,11 @@ async function apply() {
 #setup #component fieldset + fieldset { padding-top: 16px; border-top: 1px solid #c6cdd5; }
 #setup #component legend { padding: 0; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
 #setup #component label { width: 100%; font-size: 14px; color: #283442; }
+#setup.pals-setup #component form { gap: 10px; }
+#setup.pals-setup #component fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#setup.pals-setup #component fieldset + fieldset { padding-top: 10px; }
+#setup.pals-setup #component legend { margin-bottom: 6px; }
+#setup.pals-setup #component fieldset label { align-self: end; }
 .setting-conflict { display: block; color: #765018; margin-top: 4px; }
 #setup #component, .connection-table { overflow-wrap: anywhere; }
 .part-description { white-space: pre-wrap; }

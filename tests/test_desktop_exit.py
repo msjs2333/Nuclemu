@@ -12,7 +12,9 @@ from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
 from nuclemu import desktop
-from nuclemu.exchange import load_package
+from nuclemu.core import Session
+from nuclemu.exchange import capture_session, load_package, package_bytes, reopen_session
+from nuclemu.experiments.activation import EXPERIMENT
 from nuclemu.web_service import WorkbenchService
 
 
@@ -250,6 +252,27 @@ class DesktopExitTkTests(unittest.TestCase):
                     self.assertLessEqual(right, dialog.root.winfo_width())
                     self.assertLessEqual(bottom, dialog.root.winfo_height())
                 self.assertFalse(dialog.message_label.winfo_ismapped())
+
+    def test_native_close_warns_and_saves_reopened_irradiation_progress(self):
+        token = self.action('freeze')['confirmation_id']
+        self.action('discard', confirmation_id=token)
+        session = Session(EXPERIMENT, 187)
+        session.configure({'sample': 2, 'position': 1})
+        session.advance(4)
+        source = package_bytes(capture_session(session))
+        state = self.post('open_package', file=b64encode(source).decode())
+        self.assertFalse(state['dirty'])
+        self.now += 116
+        dialog = self.close_dialog()
+        self.assertFalse(self.window.close_context.has_uncached)
+        self.assertTrue(self.window.close_context.physical_progress)
+        self.assertIn('尚有未保存的样品进度', dialog.description['text'])
+        with patch('tkinter.filedialog.asksaveasfilename', return_value=str(self.target)):
+            dialog.save_button.invoke()
+        self.until(lambda: self.window.closed)
+        saved = reopen_session(load_package(self.target), EXPERIMENT)
+        self.assertEqual(saved.time_s, 120)
+        self.assertEqual(saved.particle_flow['phase'], 'irradiated')
 
     def test_fully_cached_session_exits_without_unsaved_readings_warning(self):
         self.now = 3

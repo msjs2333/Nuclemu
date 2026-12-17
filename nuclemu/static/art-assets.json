@@ -4,7 +4,7 @@
   "license_file": "LICENSE",
   "documentation": "docs/art/art-assets.md",
   "contributor_guide": "docs/art/art-contributing.md",
-  "status": "review-ready; no application binding included",
+  "status": "Eleven course covers and eight apparatus assets. Item review notes describe the original exports.",
   "exported_utc": "2026-11-12T17:08:17Z",
   "coordinate_system": {
     "origin": "top-left",
@@ -161,7 +161,6 @@
         "Drawn particle counts do not encode transmission probability or measured count rate",
         "Streaks and curved paths are illustrative, not simulated events or scattering angles",
         "The cover does not specify an attenuation law, stopping range or electron energy",
-        "Visible gaps and curves do not specify motion or scattering locations in air",
         "Visible gaps and curves do not specify motion or scattering locations in air"
       ],
       "recommended_display": {
@@ -751,7 +750,111 @@
         "crop": "whole image"
       },
       "review_state": "Local UI candidate. Export and thumbnail checks completed. Independent art review pending."
+    },
+    {
+      "id": "cover-activation-half-life",
+      "revision": 1,
+      "path": "nuclemu/static/cover-activation-half-life.webp",
+      "role": "course-cover",
+      "intended_topic": "Silver activation and half-life",
+      "course_id": "activation",
+      "size_px": [
+        960,
+        600
+      ],
+      "width": 960,
+      "height": 600,
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 396020,
+      "sha256": "9f2868dcb3a1fa8eb05ec5624bf61cd4898c887c969fbf717be18474bd290428",
+      "transparent": false,
+      "exported_utc": "2026-12-17T04:59:27Z",
+      "description": "Gold neutron symbols approach silver foil. An arrow shows the same foil moving to a Geiger counter, where coral spheres represent emitted electrons. Qualitative illustration, not to scale.",
+      "alt": "Gold neutron symbols approach silver foil. An arrow shows the same foil moving to a Geiger counter, where coral spheres represent emitted electrons. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in image generation tool with a revision to particle trails and spacing. Pillow lossless WebP export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-beta-absorption.webp",
+          "role": "thin foil, electron symbols and lighting"
+        },
+        {
+          "path": "nuclemu/static/cover-counting-statistics.webp",
+          "role": "bare detector surface"
+        },
+        {
+          "path": "nuclemu/static/cover-alpha-energy-loss.webp",
+          "role": "ochre neutron symbol and material finish"
+        }
+      ],
+      "sources": [
+        "https://instructional-resources.physics.uiowa.edu/7d1033-half-life-silver-no-longer-available",
+        "https://www.nndc.bnl.gov/ensnds/108/Ag/adopted.pdf"
+      ],
+      "limitations": [
+        "The two foil images show the same sample at successive stations. Decay continues during transfer.",
+        "Only a selection of beta electrons is shown. The particles and trails give no reaction yield, count rate, trajectory or half-life.",
+        "The disc symbolises the sensitive region of a Geiger–Müller counter. Its glow marks detection."
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
+    },
+    {
+      "id": "cover-positron-annihilation-lifetime",
+      "revision": 1,
+      "path": "nuclemu/static/cover-positron-annihilation-lifetime.webp",
+      "role": "course-cover",
+      "intended_topic": "Positron annihilation lifetime spectroscopy",
+      "course_id": "pals",
+      "size_px": [
+        960,
+        600
+      ],
+      "width": 960,
+      "height": 600,
+      "format": "lossless WebP",
+      "mode": "RGB",
+      "bytes": 387004,
+      "sha256": "17ad315999fa417235261523b9c26043494018e100d1b699ca0ef0507f75b75a",
+      "transparent": false,
+      "exported_utc": "2026-12-17T04:59:28Z",
+      "description": "A prompt gamma ray reaches the left scintillator. One later annihilation photon reaches the right scintillator from the same sample assembly. Qualitative illustration, not to scale.",
+      "alt": "A prompt gamma ray reaches the left scintillator. One later annihilation photon reaches the right scintillator from the same sample assembly. Qualitative illustration, not to scale.",
+      "creation_method": "Built-in image generation tool. Pillow lossless WebP export.",
+      "visual_inputs": [
+        {
+          "path": "nuclemu/static/cover-gamma-scintillation.webp",
+          "role": "scintillator appearance, lighting and palette"
+        },
+        {
+          "path": "nuclemu/static/cover-compton-scattering.webp",
+          "role": "wave packets with different crest spacing"
+        },
+        {
+          "path": "nuclemu/static/cover-relativistic-electrons.webp",
+          "role": "finish and perspective of the sample discs"
+        }
+      ],
+      "sources": [
+        "https://positron-fzk-fen.marmara.edu.tr/en/right-menu/general-information/positron-annihilation-lifetime-spectroscopy",
+        "https://www.nist.gov/laboratories/tools-instruments/positron-annihilation-lifetime-spectrometer"
+      ],
+      "limitations": [
+        "The two rays represent a prompt photon and one later annihilation photon. The partner annihilation photon is omitted.",
+        "One shared sample symbol combines distinct microscopic emission sites and times.",
+        "The angle, crest spacing and flash brightness give no quantitative energy, timing or geometry."
+      ],
+      "recommended_display": {
+        "aspect_ratio": "16:10",
+        "object_fit": "contain",
+        "crop": "whole image"
+      },
+      "review_state": "Thumbnail and export checks completed. Independent review and UI integration pending."
     }
   ],
-  "updated_utc": "2026-12-15T09:40:25Z"
+  "updated_utc": "2026-12-17T04:59:28Z"
 }

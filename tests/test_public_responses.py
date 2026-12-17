@@ -81,8 +81,11 @@ def test_built_in_catalog_state_cli_and_archives_keep_only_response_ids(code, tm
     package_path = tmp_path / f"{code}.nuclemu"
     analysis_paths = [tmp_path / "analysis.csv", tmp_path / "analysis.json"]
     duration = recipe.get("duration_s", RELEASE_MANIFEST["duration_s"])
-    arguments = ["run", course.id, "--seed", str(RELEASE_MANIFEST["seed"]),
-                 "--duration", str(duration), "--package", str(package_path)]
+    arguments = ["run", course.id, "--seed", str(RELEASE_MANIFEST["seed"]), "--package", str(package_path)]
+    if "steps" in recipe:
+        arguments.extend(value for step in recipe["steps"] for value in ("--step", step))
+    else:
+        arguments.extend(("--duration", str(duration)))
     windows = [f"{device}={spec['window_s']}" for device, spec in recipe["devices"].items()]
     for option, values in (("--set", recipe["settings"]), ("--enable-output", recipe["outputs"]),
                            ("--window", windows),

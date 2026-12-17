@@ -10,7 +10,7 @@ if (Test-Path -LiteralPath $work) { throw 'Acceptance workspace already exists; 
 New-Item -ItemType Directory -Path $work | Out-Null
 Copy-Item -LiteralPath 'C:\NuclemuPackaging' -Destination "$work/scripts" -Recurse
 Copy-Item -LiteralPath 'C:\NuclemuInput\samples' -Destination "$work/fixtures" -Recurse
-Copy-Item -LiteralPath 'C:\ReleaseOutput\Nuclemu-0.3.3-windows-x64-setup.exe' -Destination "$work/current.exe"
+Copy-Item -LiteralPath 'C:\ReleaseOutput\Nuclemu-0.3.4-windows-x64-setup.exe' -Destination "$work/current.exe"
 Copy-Item -LiteralPath 'C:\BuildOutputs\Nuclemu-0.0.0-windows-x64-setup.exe' -Destination "$work/previous.exe"
 & "$work/scripts/verify-installer.ps1" -ExpectedComputerName $ExpectedComputerName -Mode AllUsers -Setup "$work/current.exe" -PreviousSetup "$work/previous.exe" -FixtureDirectory "$work/fixtures" -OutputDirectory "$work/all-users"
 Copy-Item -LiteralPath "$work/all-users" -Destination "$evidence/all-users" -Recurse

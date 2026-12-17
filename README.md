@@ -19,23 +19,25 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Gamma scintillation counting | Operate a NaI(Tl) scintillation detector with both an integral counter and a 1,024-channel MCA: scan HV plateau and discrimination threshold, verify HV-bound energy calibration, and measure exponential attenuation of the Cs-137 photopeak in lead. | [Gamma scintillation counting](docs/student/scintillation.md) |
 | X-ray spectroscopy and attenuation | Calibrate a 1,024-channel Si-PIN spectrum in keV with reference lines, identify 35 kV Mo Kα/Kβ peaks and filtered bremsstrahlung, subtract local continuum to fit narrow-beam attenuation in Al and Cu against NIST SRD 126, and observe Zr K-edge Kβ filtering. | [X-ray spectroscopy](docs/student/xray.md) |
 | Mössbauer spectroscopy | Acquire 512-channel transmission spectra with a velocity-driven Co-57(Rh) source: normalize non-uniform dwell baselines, calibrate velocity (mm/s) with α-Fe, test scan ranges and bidirectional mirroring, and extract hyperfine parameters of SS-310, SNP and α-Fe₂O₃. | [Mössbauer spectroscopy](docs/student/mossbauer.md) |
+| Activation and half-life | Measure independent empty-position background and timed GM window counts of irradiated enriched ¹⁰⁹Ag and natural Ag foils to extract single- and two-component half-lives and test wait time, re-irradiation, and gate-pause decay. | [Activation and half-life](docs/student/activation.md) |
+| Positron annihilation lifetime spectroscopy | Operate separate start/stop 512-channel energy spectra and a 1,024-channel ns time-difference spectrum with same-pair dual energy gates, calibrate time and resolution with 0/4 ns prompt delays, and compare lifetimes of Al, PMMA and PE. | [Positron annihilation lifetime spectroscopy](docs/student/pals.md) |
 
-Nuclemu 0.3.3 includes all nine courses. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+Nuclemu 0.3.4 includes eleven built-in courses. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
-## Download 0.3.3
+## Download 0.3.4
 
-See the [v0.3.3 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.3) for desktop packages and release notes. The desktop packages include all nine courses and support teacher-defined external courses. The launcher and CLI can check for updates and verify downloads with SHA-256. The v2/v3 file formats are incompatible with v0.0.1-pre.1 files. Choose the package for your system below.
+See the [v0.3.4 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.4) for desktop packages and release notes. The desktop packages include all eleven courses above and support teacher-defined external courses. The launcher and CLI can check for updates and verify downloads with SHA-256. The v2/v3 file formats are incompatible with v0.0.1-pre.1 files. Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
-| Windows x64 | [Nuclemu-0.3.3-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.3.3-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.3.3-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.3.3-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu_0.3.3-1_amd64.deb) or [nuclemu-0.3.3-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu-0.3.3-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.4-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.4-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.4-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.4-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu_0.3.4-1_amd64.deb) or [nuclemu-0.3.4-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu-0.3.4-1-linux-amd64.tar.gz) |
 
-Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/SHA256SUMS.txt) to verify the downloaded files.
+Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/SHA256SUMS.txt) to verify the downloaded files.
 
 The packages include Python and the workbench resources. Target machines need a suitable browser, and Linux also needs the listed system libraries. Windows packages have no publisher signature. macOS packages use ad-hoc signing without notarization. Read [installation and startup](docs/guides/installation.md) for installation steps, tested systems, remaining platform checks, upgrades and removal.
 
@@ -46,7 +48,7 @@ The packages include Python and the workbench resources. Target machines need a 
 3. Choose an experiment from the catalogue. In the apparatus view, set the source and, where available, the foil. Switch on the detector output, then open the instrument and start measuring. Open **实验资料** (experiment materials) for the procedure and blank tables.
 4. Use **保存** (save) on the instrument to keep readings in the current experiment. In **实验记录** (experiment records), download the selected readings or the whole `.nuclemu` file to take your work away.
 
-The five energy-spectrum courses use 1,024 channels (energy in MeV for the first four, and keV for X-ray spectroscopy and attenuation), and Mössbauer spectroscopy uses 512 channels (velocity in mm/s). Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
+The five single-arm energy-spectrum courses use 1,024 channels (energy in MeV for the first four, and keV for X-ray spectroscopy and attenuation), Mössbauer spectroscopy uses 512 channels (velocity in mm/s), and positron annihilation lifetime spectroscopy pairs two 512-channel energy spectra (keV) with a 1,024-channel time-difference spectrum (ns). Exports retain every channel and its count, and include physical coordinates when the selected calibration applies. Use files from the current format to reopen an experiment or import a record. [Workbench guide](docs/student/gui.md)
 
 ### Run from source
 
@@ -90,8 +92,8 @@ Course modules execute Python code. Load only directories you trust. The [techni
 
 | Reader or task | Entry points |
 |---|---|
-| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Relativistic electrons](docs/student/relativistic.md) · [Gamma scintillation](docs/student/scintillation.md) · [X-ray spectroscopy](docs/student/xray.md) · [Mössbauer spectroscopy](docs/student/mossbauer.md) · [Workbench operations](docs/student/gui.md) |
-| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) · [Relativistic electrons](docs/teacher/relativistic.md) · [Gamma scintillation](docs/teacher/scintillation.md) · [X-ray spectroscopy](docs/teacher/xray.md) · [Mössbauer spectroscopy](docs/teacher/mossbauer.md) |
+| Students | [Student handbook](docs/student/README.md) · [Alpha](docs/student/alpha.md) · [Beta](docs/student/beta.md) · [Counting statistics](docs/student/counting.md) · [Compton scattering](docs/student/compton.md) · [Rutherford scattering](docs/student/rutherford.md) · [Relativistic electrons](docs/student/relativistic.md) · [Gamma scintillation](docs/student/scintillation.md) · [X-ray spectroscopy](docs/student/xray.md) · [Mössbauer spectroscopy](docs/student/mossbauer.md) · [Activation and half-life](docs/student/activation.md) · [Positron annihilation lifetime spectroscopy](docs/student/pals.md) · [Workbench operations](docs/student/gui.md) |
+| Teachers | [Teacher handbook](docs/teacher/README.md) · [Alpha](docs/teacher/alpha.md) · [Beta](docs/teacher/beta.md) · [Counting statistics](docs/teacher/counting.md) · [Compton scattering](docs/teacher/compton.md) · [Rutherford scattering](docs/teacher/rutherford.md) · [Relativistic electrons](docs/teacher/relativistic.md) · [Gamma scintillation](docs/teacher/scintillation.md) · [X-ray spectroscopy](docs/teacher/xray.md) · [Mössbauer spectroscopy](docs/teacher/mossbauer.md) · [Activation and half-life](docs/teacher/activation.md) · [Positron annihilation lifetime spectroscopy](docs/teacher/pals.md) |
 | Course authors and maintainers | [Technical reference](docs/technical/README.md) · [Architecture and interfaces](docs/design/architecture.md) · [CLI](docs/guides/cli.md) |
 | Scope and future experiments | [Delivery plan](docs/design/plan.md) · [Experiment catalogue](docs/design/experiments.md) |
 | Artwork contributors | [Contribution guide](docs/art/art-contributing.md) · [Asset notes](docs/art/art-assets.md) (English) |
