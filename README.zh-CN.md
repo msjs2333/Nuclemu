@@ -23,20 +23,20 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 | 正电子湮没寿命谱 | 联用起始臂与停止臂 512 道独立能谱仪及 1,024 道 ns 时间差谱仪，通过同对双能窗筛选抑制偶然本底，用 0/4 ns 提示延迟建立时间刻度与系统分辨，对比铝、PMMA 与 PE 的寿命特征。 | [正电子湮没寿命谱实验](docs/student/pals.md) |
 | 宇宙线 μ 子寿命与角分布 | 以 512 道 µs 时间差谱仪完成 2/10 µs 电子参考刻度、偶然本底核对与有限接受窗寿命拟合，并用独立双层符合望远镜扫描 0°–75° 相对天顶角计数率分布。 | [宇宙线 μ 子实验](docs/student/muon.md) |
 
-当前源码已内置以上十二门课程；已发布的 Nuclemu 0.3.4 桌面安装包包含前十一门课程（宇宙线 μ 子寿命与角分布位于当前源码中，待下个版本打包发布）。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
+源码和桌面安装包均已内置以上十二门课程。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
-## 下载 0.3.4
+## 下载 0.4.0
 
-桌面安装包和发布说明见 [v0.3.4 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.4)。v0.3.4 安装包包含以上前十一门课程，支持教师自定义外部课程（从源码运行即可体验第十二门“宇宙线 μ 子寿命与角分布”）。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.4.0 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.4.0)。v0.4.0 安装包包含全部十二门课程，支持教师自定义外部课程。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
-| Windows x64 | [Nuclemu-0.3.4-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.3.4-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.3.4-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.3.4-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu_0.3.4-1_amd64.deb) 或 [nuclemu-0.3.4-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu-0.3.4-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.4.0-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/Nuclemu-0.4.0-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.4.0-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/Nuclemu-0.4.0-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.4.0-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/Nuclemu-0.4.0-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.4.0-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/nuclemu_0.4.0-1_amd64.deb) 或 [nuclemu-0.4.0-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/nuclemu-0.4.0-1-linux-amd64.tar.gz) |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/SHA256SUMS.txt) 核对文件。
+下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.4.0/SHA256SUMS.txt) 核对文件。
 
 包内已有 Python 和工作台资源，课机需有可用浏览器。Linux 还需备齐说明中列出的系统库。Windows 包未作发布者签名，macOS 包使用 ad-hoc 签名且尚未公证。安装步骤、已测系统、平台待验项、升级和卸载见[安装与启动](docs/guides/installation.zh-CN.md)。
 
@@ -44,7 +44,7 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 
 1. 安装对应平台的包，从开始菜单、Applications 或 Linux 应用菜单打开 **Nuclemu**。Linux 便携包在解压后的程序目录运行 `./nuclemu-desktop`。
 2. 启动器显示“**已就绪**”后，点“**在浏览器中打开**”。默认不自动打开浏览器，实验期间保持启动器打开。
-3. 在源码版目录中，点“**查看文档**”可直接阅读手册，无需开始实验。点“**对照阅读**”可并排查阅两门课程。从目录进入实验，在装置页选择源。有箔架的实验还可设置箔片。开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
+3. 在实验目录中，点“**查看文档**”可直接阅读手册，无需开始实验。点“**对照阅读**”可并排查阅两门课程。从目录进入实验，在装置页选择源。有箔架的实验还可设置箔片。开启探测器输出，再打开仪器开始测量。步骤与空白表格可从“**实验资料**”查阅。
 4. 在仪器上点“**保存**”留存读数，再到“**实验记录**”下载所选数据或整场 `.nuclemu` 文件，带走本次实验。
 
 五门单臂能谱课使用 1,024 道（前四门以 MeV 为能量单位，X 射线能谱与衰减以 keV 为能量单位），穆斯堡尔透射谱使用 512 道、以 mm/s 为速度单位，正电子湮没寿命谱联用两台 512 道 keV 能谱仪与一台 1,024 道 ns 时间差谱仪，宇宙线 μ 子寿命与角分布将 512 道 µs 时间差谱仪与独立单道天顶角符合计数器组合在同一工作台。导出保留全部道号与计数，刻度适用时同时给出物理坐标。重开实验或导入记录时请使用当前格式的文件。参见[工作台说明](docs/student/gui.md)。
