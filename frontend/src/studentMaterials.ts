@@ -33,11 +33,3 @@ export function studentSections(source: string) {
   return [...source.matchAll(/^(#{2,6})\s+(.+)$/gm)].flatMap((match, index) =>
     match[1].length === 2 ? [{id: 'student-section-' + index, title: match[2]}] : [])
 }
-export function studentIntro(course: StudentCourse): string {
-  const lines = (lessons.get(course.id) ?? '').split(/\r?\n/)
-  const start = lines.findIndex(line => /^##\s+(?:实验)?简介与目的\s*$/.test(line))
-  if (start < 0) return ''
-  const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line))
-  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim()
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[`*]/g, '')
-}

@@ -49,7 +49,6 @@ class RelativisticBrowserTests(unittest.TestCase):
         self.assertEqual(page.viewport_size, {'width': 1366, 'height': 768})
         card = page.locator('.course').filter(has=page.locator('[data-experiment=relativistic]'))
         expect(card.locator('h3')).to_have_text('相对论电子的动量与动能')
-        expect(card.locator('.course-intro')).to_contain_text('γ 刻度参考源独立标定')
         expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-relativistic-electrons.webp')
         self.enter('relativistic')
         expect(page.locator('.flow-note')).to_have_text('动画')

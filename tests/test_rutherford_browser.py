@@ -38,7 +38,6 @@ class RutherfordBrowserTests(unittest.TestCase):
         page = self.page
         card = page.locator('article').filter(has=page.locator('[data-experiment=rutherford]'))
         expect(card.locator('h3')).to_have_text('卢瑟福散射')
-        expect(card.locator('.course-intro')).to_contain_text('真空散射室')
         expect(card.locator('.illustration > img')).to_have_attribute('src', '/cover-rutherford-scattering.webp')
         self.enter('rutherford')
         page.locator('#show-connections').click()

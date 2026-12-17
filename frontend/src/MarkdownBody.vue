@@ -90,13 +90,13 @@ function inline(text: string, openDocument?: (path: string) => void): VNodeChild
 }
 export default defineComponent({
   emits: ['document'],
-  props: {source: {type: String, required: true}},
+  props: {source: {type: String, required: true}, headingPrefix: {type: String, default: ''}},
   setup(props, {emit}) {
     const content = computed(() => blocks(props.source))
     const renderInline = (text: string) => inline(text, path => emit('document', path))
     return () => h('div', {class: 'markdown-body'}, content.value.map(block => {
       if (block.kind === 'image') return h('figure', [h('img', {src:block.src, alt:block.alt}), h('figcaption', block.alt)])
-      if (block.kind === 'heading') return h('h' + block.level, {id: block.id}, renderInline(block.text))
+      if (block.kind === 'heading') return h('h' + block.level, {id: props.headingPrefix + block.id}, renderInline(block.text))
       if (block.kind === 'paragraph') return h('p', renderInline(block.text))
       if (block.kind === 'code') return h('pre', [h('code', block.text)])
       if (block.kind === 'list') return h(block.start === undefined ? 'ul' : 'ol', {start: block.start}, block.items.map(item => h('li', [

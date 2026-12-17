@@ -33,10 +33,11 @@
 
 ## 4. 内置阅读器与浏览器测试硬性约束
 
-工作台内置的“实验资料”和“装置与接线”直接打包 `docs/student/` 下的 Markdown 文件（见 `frontend/src/studentMaterials.ts` 与 `frontend/src/apparatusOverview.ts`），修订时必须满足以下约束：
+工作台内置的“课程文档”“实验资料”和“装置与接线”直接打包 `docs/student/` 下的 Markdown 文件（见 `frontend/src/studentMaterials.ts` 与 `frontend/src/apparatusOverview.ts`），内置课程的目录页卡片短简介则由 `frontend/src/catalogIntros.ts` 单独维护；修订时必须满足以下约束：
 
-1. **学生手册（`docs/student/<id>.md`）**：
-   - 必须保留 `## 实验简介与目的` 二级标题：目录页课程卡片会自动提取该节正文，内容须简洁、有物理画面感、避免复杂 Markdown 语法；
+1. **学生手册（`docs/student/<id>.md`）与目录短简介（`frontend/src/catalogIntros.ts`）**：
+   - 学生手册必须保留 `## 实验简介与目的` 作为开篇二级标题（供独立手册、目录页“课程文档”与实验内“实验资料”统一导航，内容须简洁、有物理画面感、避免复杂 Markdown 语法）；
+   - 内置课程的目录页卡片短简介在 `frontend/src/catalogIntros.ts` 中按 `course.id` 维护（外部课程回退读取课程 `description` / `question` 摘要）：去空格后大致 30–70 字、一至两句自然纯文本，**优先讲清物理现象和要探究的问题，仪器与操作可以省略、不要求写测量方式**（允许介绍基本原理，但不得直接给出待测数值或应得结论）；
    - 必须包含至少一个 Markdown 表格、多行正文段落以及**唯一一处** `[图形实验台](gui.md)` 链接（避免重复按钮文本触发严格定位冲突）；
    - 正文中不得出现 `教师`、`golden` 或内部代码常量名（如 `LINE_RATE_HZ`）。
 2. **装置总览（`docs/student/apparatus-overview.md`）**：
@@ -44,7 +45,7 @@
    - 小节正文**只能由空行分隔的纯段落组成**（禁止无序/有序列表与复杂行内格式），篇幅紧凑以确保在 1366×768 桌面视口弹窗内完整显示不溢出。
 3. **工作台说明（`docs/student/gui.md`）**：
    - 保留 `[α学生章](alpha.md)` 链接与多行正文段落，承接各课程通用的采集、保存截止点、载入与重开说明。
-4. **同步构建与实测**：凡修改 `docs/student/*.md` 或 `docs/student/apparatus-overview.md`，必须在 `frontend/` 执行 `npm run build` 重新生成 `nuclemu/static/`，并运行相关单元测试及浏览器阅读器/装置弹窗验收测试。
+4. **同步构建与实测**：凡修改 `docs/student/*.md`、`docs/student/apparatus-overview.md` 或 `frontend/src/catalogIntros.ts`，必须在 `frontend/` 执行 `npm run build` 重新生成 `nuclemu/static/`，并运行相关单元测试及浏览器阅读器/装置弹窗验收测试。
 
 ## 5. 新增或大改课程的联动检查清单
 
@@ -58,7 +59,8 @@
 - [ ] `docs/student/README.md`、`docs/teacher/README.md`、`docs/technical/README.md`（分册目录同步）
 - [ ] `docs/README.md`、`README.md`、`README.zh-CN.md`（文档总目录与双语首页正文及底部入口表同步）
 - [ ] `docs/technical/model-reference.md`、`docs/technical/equipment-copy.md`（模型参考与器材文案表同步）
-- [ ] `nuclemu/experiments/<id>.py`（目录简介、部件介绍与引导文案同步，不误改 `SignalOutput.response`）
+- [ ] `frontend/src/catalogIntros.ts`（内置课程目录页卡片短简介，优先讲清物理现象和要探究的问题，仪器与操作可省略、不要求测量方式，去空格大致 30–70 字纯文本、无剧透）
+- [ ] `nuclemu/experiments/<id>.py`（目录回退简介、部件介绍与引导文案同步，不误改 `SignalOutput.response`）
 - [ ] `frontend/` 构建产物 `nuclemu/static/`（已重跑构建并通过浏览器阅读器与装置弹窗测试）
 
 ## 6. 公开依据与出处规范
