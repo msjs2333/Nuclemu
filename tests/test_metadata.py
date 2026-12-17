@@ -93,6 +93,8 @@ class OptionalMetadataTests(unittest.TestCase):
                     if experiment.id == "pals":
                         expected = {"start_mca": Axis("energy", "keV"), "stop_mca": Axis("energy", "keV"),
                                     "time_mca": Axis("time", "ns")}[device.id]
+                    if experiment.id == "muon" and device.id == "time_mca":
+                        expected = Axis("time", "µs")
                     self.assertEqual(device.axis, expected)
                     self.assertEqual(info["axis"], expected.document() if expected else None)
 

@@ -193,7 +193,7 @@ class DesktopTkTests(unittest.TestCase):
             self.until(lambda: window.url is not None)
         with urlopen(window.url + 'api/catalog', timeout=3) as response:
             self.assertEqual({c['id'] for c in json.load(response)['experiments']},
-                             {'activation', 'alpha', 'beta', 'compton', 'counting', 'mossbauer', 'pals', 'relativistic',
+                             {'activation', 'alpha', 'beta', 'compton', 'counting', 'mossbauer', 'muon', 'pals', 'relativistic',
                               'rutherford', 'scintillation', 'xray'})
         window.copy_button.invoke()
         self.assertEqual(self.root.clipboard_get(), window.url)

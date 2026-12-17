@@ -1,7 +1,7 @@
 import type {Course, State} from '../types'
 import {fmt} from '../display'
 import type {MossbauerMaterial, Scene} from './flowTypes'
-import {activationBench, bench, coincidence, magnetic, rotary} from './scene'
+import {activationBench, bench, coincidence, magnetic, muonBench, rotary} from './scene'
 
 interface Presentation {
   statuses: Readonly<Record<string, string>>
@@ -108,6 +108,17 @@ const adapters: ReadonlyMap<string, CourseAdapter> = new Map([
       return {
         statuses: {source: selectedOption(context, 'source_mode'), absorber: selectedOption(context, 'absorber')},
         scene: bench('gamma', mode, undefined, {kind: 'mossbauer', sample: mossbauerMaterials[absorber] ?? null}),
+      }
+    },
+  }],
+  ['muon', {
+    cover: {src: '/cover-cosmic-ray-muons.webp', alt: '宇宙线 μ 子从斜上方依次穿过两片平行的薄闪烁片，两处闪光表示一次双层符合。'},
+    setup: context => {
+      const {lifetime_mode: mode, zenith_deg: zenith, acceptance_us: upper} = context.settings
+      return {
+        statuses: {timing: selectedOption(context, 'lifetime_mode'), telescope: `天顶角 ${zenith}°`},
+        summaries: {timing: [{label: '接受窗', value: `[0.4, ${upper}) µs`}]},
+        scene: muonBench(mode, zenith),
       }
     },
   }],

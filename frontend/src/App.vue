@@ -10,6 +10,7 @@ import StudentPage from './StudentPage.vue'
 import MeasurementLoader from './MeasurementLoader.vue'
 import {fmt, inputValue} from './display'
 import {useSession} from './session'
+import {documentLocation, findDocumentCourse} from './documentRoute'
 import {downloadExperiment} from './api'
 import type {Open, Page} from './types'
 import {deviceName} from './instrumentBindings'
@@ -18,14 +19,10 @@ const {state, catalog, page, confirming, replacing, message, error, act, report,
 const tabs = computed<{id: Page; label: string}[]>(() => [{id: 'setup', label: '实验装置'}, {id: 'instrument', label: kind.value === 'spectrum' ? '多道谱仪' : kind.value === 'counter' ? '计数器' : '仪器'}, {id: 'records', label: '实验记录'}, {id: 'materials', label: '实验资料'}])
 const dialog = ref<HTMLDialogElement>()
 const menu = ref<InstanceType<typeof CatalogPage>>()
-function documentLocation() {
-  const query = new URLSearchParams(location.search)
-  return {primary: query.get('docs'), secondary: query.get('compare')}
-}
 const documentRoute = ref(documentLocation())
-const primaryDocument = computed(() => catalog.value?.experiments.find(course => course.id === documentRoute.value.primary))
-const secondaryDocument = computed(() => catalog.value?.experiments.find(course =>
-  course.id === documentRoute.value.secondary && course.id !== primaryDocument.value?.id))
+const primaryDocument = computed(() => findDocumentCourse(catalog.value, documentRoute.value.primary))
+const secondaryDocument = computed(() => documentRoute.value.secondary === primaryDocument.value?.id
+  ? undefined : findDocumentCourse(catalog.value, documentRoute.value.secondary))
 const readingCatalog = computed(() => !state.value && !!primaryDocument.value)
 let catalogueReturn: {id: string; y?: number} | undefined = history.state?.catalogueReturn
 function readDocuments(primary: string, secondary?: string) {

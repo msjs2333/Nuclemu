@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import MarkdownBody from './MarkdownBody.vue'
-import {studentDocument, studentMarkdown, studentSections} from './studentMaterials'
+import {markdownSections, parseMarkdown} from './markdown'
+import {studentDocument, studentMarkdown} from './studentMaterials'
 import type {Course} from './types'
 
 const props = withDefaults(defineProps<{course: Course; status?: string; active: boolean;
@@ -70,7 +71,8 @@ watch(() => props.course.id, () => {
   lessonLink = -1
   scroller.value?.scrollTo(0, 0)
 })
-const sections = computed(() => studentSections(source.value).map(section =>
+const blocks = computed(() => parseMarkdown(source.value))
+const sections = computed(() => markdownSections(blocks.value).map(section =>
   ({...section, id: headingPrefix.value + section.id})))
 function jump(id: string) {
   current.value = id
@@ -105,7 +107,7 @@ function jump(id: string) {
       </nav>
       <div ref="scroller" class="student-page-scroll" tabindex="0" role="region" :aria-labelledby="readerId + '-title'" @scroll.passive="updateCurrent">
         <article ref="body" :id="readerId + '-body'" class="student-page-body">
-          <MarkdownBody v-if="source" :source="source" :heading-prefix="headingPrefix" @document="openDocument"/>
+          <MarkdownBody v-if="source" :blocks="blocks" :heading-prefix="headingPrefix" @document="openDocument"/>
           <p v-else>这门课程暂无学生资料。</p>
         </article>
       </div>

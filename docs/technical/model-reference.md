@@ -1,8 +1,8 @@
 # 教师与模型作者参考附录
 
-本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量、X 射线能谱与衰减、穆斯堡尔透射谱、活化与半衰期和正电子湮没寿命谱十一项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)、[闪烁探测器的 γ 射线测量](../student/scintillation.md)、[X 射线能谱与衰减](../student/xray.md)、[穆斯堡尔透射谱](../student/mossbauer.md)、[活化与半衰期](../student/activation.md)与 [正电子湮没寿命谱](../student/pals.md)。
+本页列出 α 能损、β 吸收、放射性计数统计、康普顿散射、卢瑟福散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量、X 射线能谱与衰减、穆斯堡尔透射谱、活化与半衰期、正电子湮没寿命谱和宇宙线 μ 子寿命与角分布十二项实验的模型设定、物理前提与期望读数。学生操作说明见 [α 能损](../student/alpha.md)、[β 吸收](../student/beta.md)、[放射性计数统计](../student/counting.md)、[康普顿散射](../student/compton.md)、[卢瑟福散射](../student/rutherford.md)、[相对论电子的动量与动能](../student/relativistic.md)、[闪烁探测器的 γ 射线测量](../student/scintillation.md)、[X 射线能谱与衰减](../student/xray.md)、[穆斯堡尔透射谱](../student/mossbauer.md)、[活化与半衰期](../student/activation.md)、[正电子湮没寿命谱](../student/pals.md)与[宇宙线 μ 子寿命与角分布](../student/muon.md)。
 
-α 能损、康普顿散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量与 X 射线能谱与衰减输出 1024 道原始计数，前四者谱仪物理轴为能量（MeV），X 射线能谱与衰减为能量（keV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。穆斯堡尔透射谱输出 512 道多道定标计数，谱仪原生物理轴为速度（mm/s），速度刻度同时绑定最大驱动速度与驱动模式。正电子湮没寿命谱联用三台独立谱仪（起始臂与停止臂各 512 道能量轴 keV，时间差谱仪 1024 道时间轴 ns，均为空条件固定映射刻度）。β 吸收、放射性计数统计、卢瑟福散射和活化与半衰期使用计数器，物理轴为空。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况、工作高压、吸收材料与片数、驱动扫描工况、样品与双能窗或照射/转移/等待操作历史等自变量取自测点工况与实验室时间线。
+α 能损、康普顿散射、相对论电子的动量与动能、闪烁探测器的 γ 射线测量与 X 射线能谱与衰减输出 1024 道原始计数，前四者谱仪物理轴为能量（MeV），X 射线能谱与衰减为能量（keV）；其中闪烁探测器的 γ 射线测量另配一路积分计数器（物理轴为空），且多道谱仪能量刻度绑定工作高压。穆斯堡尔透射谱输出 512 道多道定标计数，谱仪原生物理轴为速度（mm/s），速度刻度同时绑定最大驱动速度与驱动模式。正电子湮没寿命谱联用三台独立谱仪（起始臂与停止臂各 512 道能量轴 keV，时间差谱仪 1024 道时间轴 ns，均为空条件固定映射刻度）。β 吸收、放射性计数统计、卢瑟福散射和活化与半衰期使用计数器，物理轴为空。宇宙线 μ 子实验用 512 道时间差谱仪记录停止与衰变之间的时间差（µs），另用独立的望远镜计数器记录各天顶角下的符合计数和曝光。各课按 s 记录实际曝光。散射角、箔厚、磁谱仪工况、工作高压、吸收材料与片数、驱动扫描工况、样品与双能窗或照射/转移/等待操作历史等自变量取自测点工况与实验室时间线。
 
 <a id="alpha"></a>
 
@@ -207,3 +207,14 @@ N ~ Poisson(μ)
 - **寿命与提示响应**：时间域 `[-3.2, 22.4) ns`、`0.025 ns/道`（`floor((t + 3.2)/0.025)`），$t = \tau_j + \varepsilon$，$\varepsilon \sim \mathcal{N}(0, \sigma^2)$（快 `0.270 ns` / 宽 `0.500 ns`）。`6%` 真对抽自 `0.380 ns` 源封装，余 `94%` 按样品抽取：铝 `(0.165, 1.00)`、PMMA `(0.140, 0.18), (0.400, 0.55), (1.850, 0.27)`、PE `(0.130, 0.17), (0.390, 0.57), (2.500, 0.26)`。提示参考每秒 `800` 对，纯高斯双峰、无偶然对，$t = \text{reference\_delay\_ns} + \varepsilon$。
 
 模型明确不模拟死时间、脉冲堆积、多重命中死区、真实探头几何开角与 $3\gamma$ 连续能谱。冻结 `SignalOutput.response` 字符串、三谱仪绑定与固定种子复验入口见 [正电子湮没寿命谱技术参考](pals.md)、[教师用书](../teacher/pals.md) 与 [设计稿](../design/pals.md)。公开物理依据见 [DDEP Na-22](https://www.bipm.org/documents/20126/53814638/Monographie%20BIPM-5%20-%20Volume%205%20%282010%29.pdf/16dbe6ec-914a-9228-ed5a-8dcb9cea7de0#page=29)、[NIST PALS](https://www.nist.gov/laboratories/tools-instruments/positron-annihilation-lifetime-spectrometer) 与 [ORTEC 567 手册](https://www.manualslib.com/manual/1875886/Ortec-567.html?page=15)。
+
+<a id="muon"></a>
+
+## 宇宙线 μ 子寿命与角分布有效模型
+
+当前课程（ID `muon`，短码 `MUON`）组合两套彼此独立、拥有各自输出开关与独立随机数流的探测支路：固定停止闪烁探测器经寿命定时链路（`muon_time`）接 `time_mca`（512 道，`Axis("time", "µs")`，空条件固定线性映射），以及可从竖直向上转动天顶角的双层符合望远镜（`muon_angles`）接单道 `counter`（默认统计窗 `10 s`）。开放参数为 `lifetime_mode ∈ {0, 1, 2}`（宇宙线衰变 / 偶然参考 / 定时参考，默认 `0`）、`acceptance_us ∈ {8, 12, 20}`（µs，下限固定 `0.4 µs`，默认 `20`）、`reference_delay_us ∈ {2, 10}`（µs，默认 `2`）、`timing_profile ∈ {0, 1}`（快定时 `0.12 µs` / 宽响应 `0.28 µs`）与 `zenith_deg ∈ [0, 75]`（整数度，`0°` 竖直向上）。
+
+- **停止衰变与有限接受窗**：第 $k$ 道边界 $[(k-12)/25,\,(k-11)/25)\text{ µs}$（`0.04 µs/道`，`0.4 µs` 对齐第 `22` 道左边）。宇宙线衰变按 $\text{Poisson}(60\,T)$ 抽停止候选，同一停止事件抽 $U \sim \text{Exp}(1/\tau)$（$\tau = 2.1969811\text{ µs}$），测得 $t = U + \varepsilon$（$\varepsilon \sim \mathcal{N}(0, \sigma^2)$），落入 `[0.4, acceptance_us)` 才入谱不补采；叠加平坦偶然本底 $\text{Poisson}(0.22\,(\text{acceptance\_us} - 0.4)\,T)$ 均匀分入全部接受道。偶然参考仅保留本底项；定时参考按 $\text{Poisson}(100\,T)$ 抽 $t = \text{reference\_delay\_us} + \varepsilon$（无衰变无偶然项）。
+- **双层望远镜相对角分布**：相对光轴采用半角 `8°` 等权接收锥（$c = \cos 8^\circ$，$C = (1 + c + c^2)/3$，$S = (1 - C)/2$），天顶角 $\theta$ 的单道泊松期望为 $120\,T\,[\cos^2\theta + (S/C)\sin^2\theta]$（`120 s⁻¹` 为教学归一率，不含有效面积/效率标定，不可报绝对通量，不另加偶然本底）。
+
+模型明确不模拟 $\mu^-$ 核俘获与电荷比差异、能谱与海拔依赖、死时间、跨结算边界微秒关联、详细粒子输运与绝对通量标定。冻结 `SignalOutput.response` 字符串、双独立开关契约与固定种子复验入口见 [宇宙线 μ 子技术参考](muon.md)、[教师用书](../teacher/muon.md) 与 [设计稿](../design/muon.md)。公开物理依据见 [MIT Junior Lab Exp. 14](https://ocw.mit.edu/courses/8-13-14-experimental-physics-i-ii-junior-lab-fall-2016-spring-2017/dba397e119acfe92807caeb1509c401e_MIT8_13-14F16-S17exp14.pdf)、[TeachSpin Muon Physics](https://manualzilla.com/doc/5963717/teachspin-muon-physics-manual?page=15)、[PDG μ 子摘要](https://pdgprod.lbl.gov/pdgprod/pdgLiveJson/Particle.action?home=&node=S004) 与 [PDG 宇宙线综述](https://pdg.lbl.gov/2021/reviews/rpp2021-rev-cosmic-rays.pdf#page=8)。
