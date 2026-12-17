@@ -149,13 +149,14 @@ export function coincidence(mode: number, sample: number): Scene {
   }
   const start = detector(153, 217), stop = detector(431, 490)
   const instrument = (y: number) => body(863, y, 147, 109, y + 65)
-  const timing = body(652, 289, 138, 62, 334)
+  const timing = body(652, 289, 138, 62, 362, 687)
   const parts = {
     source: body(origin.x, origin.y, 120, 113, 372),
     start_detector: start,
     stop_detector: stop,
-    start_gate: body(535, 199, 116, 45, 242),
-    stop_gate: body(535, 379, 116, 45, 422),
+    // Leave room for the complete wide-window labels beside the timing box.
+    start_gate: body(535, 199, 116, 45, 257, 500),
+    stop_gate: body(535, 379, 116, 45, 437, 500),
     timing,
     start_mca: instrument(96),
     time_mca: instrument(289),

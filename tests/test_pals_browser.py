@@ -111,10 +111,48 @@ class PalsBrowserTests(unittest.TestCase):
         for term in ("起始臂能谱仪", "停止臂能谱仪", "两点线性时间刻度", "负时间侧带",
                      "非辐射双臂参考信号", "有效寿命估计值", "不要求逐道整数相等"):
             expect(reader).to_contain_text(term)
+        aluminum = reader.locator("li").filter(has_text="短寿命样品（如铝）")
+        expect(aluminum).to_contain_text("单独交付铝的有效寿命估计值")
+        expect(aluminum).to_contain_text("必须结合实测快定时提示响应做高斯-指数卷积拟合")
         for private in ("24000", "0.165 ns", "0.380 ns", "_TRUE_PAIR_RATE", "_SAMPLE_LIFETIMES_NS"):
             self.assertNotIn(private, reader.inner_text())
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 1366)
         self.screenshot("pals-reader")
+
+    def test_wide_gate_labels_clear_timing_box_at_desktop_scales(self):
+        page = self.page
+        self.enter("pals")
+        self.configure(source_mode=2)
+        self.set_part("timing", {"reference_delay_ns": 4})
+        setup = page.locator("#apparatus")
+        expect(setup.locator("[data-part=start_gate] small")).to_have_text("1275 ± 1536 keV")
+        expect(setup.locator("[data-part=stop_gate] small")).to_have_text("511 ± 1536 keV")
+        expect(setup.locator("[data-part=timing] small")).to_contain_text("4 ns 延迟")
+        page.evaluate("document.fonts.ready")
+        for width, height in ((1366, 768), (1093, 614)):
+            with self.subTest(width=width, height=height):
+                page.set_viewport_size({"width": width, "height": height})
+                gaps = setup.evaluate("""scene => {
+                    const part = id => scene.querySelector(`[data-part="${id}"]`);
+                    const box = id => part(id).querySelector('.hit').getBoundingClientRect();
+                    const text = (id, selector) => {
+                        const range = document.createRange();
+                        range.selectNodeContents(part(id).querySelector(selector));
+                        return range.getBoundingClientRect();
+                    };
+                    const timing = box('timing');
+                    return {
+                        startToTiming: timing.left - text('start_gate', 'small').right,
+                        stopToTiming: timing.left - text('stop_gate', 'small').right,
+                        startToOwnFrame: text('start_gate', '.part-caption').top - box('start_gate').bottom,
+                        stopToOwnFrame: text('stop_gate', '.part-caption').top - box('stop_gate').bottom,
+                        timingToOwnFrame: text('timing', '.part-caption').top - timing.bottom,
+                        timingToStopFrame: text('timing', '.part-caption').left - box('stop_gate').right,
+                    };
+                }""")
+                # Leave room for the SVG stroke outside each device box.
+                self.assertGreaterEqual(min(gaps.values()), 5, gaps)
+                self.screenshot(f"pals-wide-gate-labels-{width}")
 
     def test_time_scale_independent_gates_export_and_reopen(self):
         page = self.page
