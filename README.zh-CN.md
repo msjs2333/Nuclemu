@@ -22,20 +22,20 @@ Nuclemu 是面向本科实验课的本地核物理仿真软件。学生在浏览
 | 活化与半衰期 | 独立测空架本底，对富集 ¹⁰⁹Ag 箔与天然银箔分别照射并按等长时间窗连续计数，提取单组分与双组分半衰期，并检验等待时间、重复照射与关门衰变效应。 | [活化与半衰期实验](docs/student/activation.md) |
 | 正电子湮没寿命谱 | 联用起始臂与停止臂 512 道独立能谱仪及 1,024 道 ns 时间差谱仪，通过同对双能窗筛选抑制偶然本底，用 0/4 ns 提示延迟建立时间刻度与系统分辨，对比铝、PMMA 与 PE 的寿命特征。 | [正电子湮没寿命谱实验](docs/student/pals.md) |
 
-当前源码仓库内置这十一门课程（下方已发布的 v0.3.3 桌面安装包包含前九门课程；活化与半衰期（AHL）与正电子湮没寿命谱（PALS）目前可通过源码运行体验）。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
+Nuclemu 0.3.4 内置以下十一门课程。完整范围见[实验目录规划](docs/design/experiments.md)与[交付规划](docs/design/plan.md)。
 
-## 下载 0.3.3
+## 下载 0.3.4
 
-桌面安装包和发布说明见 [v0.3.3 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.3)。已发布的 v0.3.3 安装包包含以上前九门课程（α 能损至穆斯堡尔透射谱；新增的活化与半衰期（AHL）与正电子湮没寿命谱（PALS）尚未打包入 v0.3.3，可从当前源码运行），支持教师自定义外部课程。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
+桌面安装包和发布说明见 [v0.3.4 发布页面](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.4)。安装包包含以上十一门课程，支持教师自定义外部课程。桌面启动器和命令行可检查更新并用 SHA-256 校验下载文件。当前使用的 v2/v3 文件格式不兼容 v0.0.1-pre.1 旧档。请按系统与架构选择下列文件。
 
 | 系统与架构 | 下载 |
 |---|---|
-| Windows x64 | [Nuclemu-0.3.3-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.3.3-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.3.3-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.3.3-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu_0.3.3-1_amd64.deb) 或 [nuclemu-0.3.3-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu-0.3.3-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.4-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.4-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.4-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.4-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu_0.3.4-1_amd64.deb) 或 [nuclemu-0.3.4-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu-0.3.4-1-linux-amd64.tar.gz) |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/SHA256SUMS.txt) 核对文件。
+下载后可用 [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/SHA256SUMS.txt) 核对文件。
 
 包内已有 Python 和工作台资源，课机需有可用浏览器。Linux 还需备齐说明中列出的系统库。Windows 包未作发布者签名，macOS 包使用 ad-hoc 签名且尚未公证。安装步骤、已测系统、平台待验项、升级和卸载见[安装与启动](docs/guides/installation.zh-CN.md)。
 

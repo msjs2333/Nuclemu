@@ -22,22 +22,22 @@ Nuclemu is a local nuclear physics simulator for undergraduate laboratories. Stu
 | Activation and half-life | Measure independent empty-position background and timed GM window counts of irradiated enriched ¹⁰⁹Ag and natural Ag foils to extract single- and two-component half-lives and test wait time, re-irradiation, and gate-pause decay. | [Activation and half-life](docs/student/activation.md) |
 | Positron annihilation lifetime spectroscopy | Operate separate start/stop 512-channel energy spectra and a 1,024-channel ns time-difference spectrum with same-pair dual energy gates, calibrate time and resolution with 0/4 ns prompt delays, and compare lifetimes of Al, PMMA and PE. | [Positron annihilation lifetime spectroscopy](docs/student/pals.md) |
 
-The current source tree includes these eleven built-in courses (the published v0.3.3 desktop packages below include the first nine courses; Activation and half-life (AHL) and Positron annihilation lifetime spectroscopy (PALS) are currently available when running from source). For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
+Nuclemu 0.3.4 includes eleven built-in courses. For the full scope, see the [experiment catalogue](docs/design/experiments.md) and [delivery plan](docs/design/plan.md).
 
 The workbench interface and most experiment guides are currently in Chinese. This page and the installation guide are also available in English.
 
-## Download 0.3.3
+## Download 0.3.4
 
-See the [v0.3.3 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.3) for desktop packages and release notes. The published v0.3.3 desktop packages include the first nine courses above (alpha energy loss through Mössbauer spectroscopy; Activation and half-life (AHL) and Positron annihilation lifetime spectroscopy (PALS) are not yet bundled in v0.3.3 and can be run from the current source tree) and support teacher-defined external courses. The launcher and CLI can check for updates and verify downloads with SHA-256. The v2/v3 file formats are incompatible with v0.0.1-pre.1 files. Choose the package for your system below.
+See the [v0.3.4 release page](https://github.com/msjs2333/Nuclemu/releases/tag/v0.3.4) for desktop packages and release notes. The desktop packages include all eleven courses above and support teacher-defined external courses. The launcher and CLI can check for updates and verify downloads with SHA-256. The v2/v3 file formats are incompatible with v0.0.1-pre.1 files. Choose the package for your system below.
 
 | Your system | Download |
 |---|---|
-| Windows x64 | [Nuclemu-0.3.3-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-windows-x64-setup.exe) |
-| macOS · Intel | [Nuclemu-0.3.3-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-x86_64.dmg) |
-| macOS · Apple Silicon | [Nuclemu-0.3.3-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/Nuclemu-0.3.3-macos-arm64.dmg) |
-| Linux · Debian 12 amd64 | [nuclemu_0.3.3-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu_0.3.3-1_amd64.deb) or [nuclemu-0.3.3-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/nuclemu-0.3.3-1-linux-amd64.tar.gz) |
+| Windows x64 | [Nuclemu-0.3.4-windows-x64-setup.exe](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-windows-x64-setup.exe) |
+| macOS · Intel | [Nuclemu-0.3.4-macos-x86_64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-x86_64.dmg) |
+| macOS · Apple Silicon | [Nuclemu-0.3.4-macos-arm64.dmg](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/Nuclemu-0.3.4-macos-arm64.dmg) |
+| Linux · Debian 12 amd64 | [nuclemu_0.3.4-1_amd64.deb](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu_0.3.4-1_amd64.deb) or [nuclemu-0.3.4-1-linux-amd64.tar.gz](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/nuclemu-0.3.4-1-linux-amd64.tar.gz) |
 
-Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.3/SHA256SUMS.txt) to verify the downloaded files.
+Use [SHA256SUMS.txt](https://github.com/msjs2333/Nuclemu/releases/download/v0.3.4/SHA256SUMS.txt) to verify the downloaded files.
 
 The packages include Python and the workbench resources. Target machines need a suitable browser, and Linux also needs the listed system libraries. Windows packages have no publisher signature. macOS packages use ad-hoc signing without notarization. Read [installation and startup](docs/guides/installation.md) for installation steps, tested systems, remaining platform checks, upgrades and removal.
 
